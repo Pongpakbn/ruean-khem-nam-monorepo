@@ -1,0 +1,39 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useState } from 'react';
+import type { BookingDetail } from '@/shared';
+import { BookingForm } from '../../../_components/BookingForm';
+import { Waiting } from '../../../_components/ui';
+import { useBooking, useSettings } from '../../../_lib/api';
+
+export default function EditBookingPage() {
+  const { id } = useParams<{ id: string }>();
+  const settings = useSettings();
+  const booking = useBooking(id);
+  // จำรุ่นที่เริ่มแก้ไว้ ถ้ามีคนอื่นแก้ระหว่างนี้ api จะเตือนแทนที่จะเขียนทับ
+  const [start, setStart] = useState<BookingDetail | null>(null);
+  if (!start && booking.data && !booking.isPlaceholderData) setStart(booking.data);
+  return (
+    <main className="narrow has-bar">
+      <Link className="back" href={`/admin/bookings/${id}`}>
+        ‹ กลับ
+      </Link>
+      <h1>แก้การจอง</h1>
+      {!settings.data || !start ? (
+        <Waiting
+          error={settings.error ?? booking.error}
+          retry={() => {
+            void settings.refetch();
+            void booking.refetch();
+          }}
+        />
+      ) : start.editable ? (
+        <BookingForm settings={settings.data} booking={start} />
+      ) : (
+        <p>รายการนี้จบแล้ว แก้ไม่ได้</p>
+      )}
+    </main>
+  );
+}

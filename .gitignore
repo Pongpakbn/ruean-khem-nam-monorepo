@@ -1,9 +1,9 @@
 node_modules/
-dist/
-.wrangler/
-.cloudflare/
-.dev.vars*
-!.dev.vars.example
+.next/
+next-env.d.ts
+*.tsbuildinfo
+backups/
 .env*
+!.env.example
 *.log
 .DS_Store
