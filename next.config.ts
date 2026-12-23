@@ -2,7 +2,9 @@ import type { NextConfig } from 'next';
 
 export default {
   poweredByHeader: false,
+  // ไม่ให้ Next.js สร้างไฟล์ AGENTS.md เองทุกครั้งที่รัน
   agentRules: false,
+  experimental: { agentUpgrade: false },
   // ปุ่มของ Next.js ตอนพัฒนาบังเมนูล่างบนจอมือถือ
   devIndicators: false,
   headers: async () => [
