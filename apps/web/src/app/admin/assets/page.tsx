@@ -197,6 +197,7 @@ function ItemSheet({ item, onClose }: { item: Item | null; onClose: () => void }
 
 function Items({ onEdit }: { onEdit: (i: Item) => void }) {
   const items = useItems();
+  const repairs = useRepairs().data;
   const adjust = useAdjustItem();
   const toast = useToast();
   const list = items.data;
@@ -232,6 +233,9 @@ function Items({ onEdit }: { onEdit: (i: Item) => void }) {
                             : `เตือนเมื่อเหลือ ${i.lowAt}`
                           : `${CONDITION_LABEL[i.condition]}${i.inCheck ? '' : ' ไม่อยู่ในรายการเช็ก'}`}
                       </small>
+                      {repairs?.some((r) => r.itemId === i.id && !r.doneOn) && (
+                        <small>มีงานซ่อมค้าง</small>
+                      )}
                       {i.note && <small>{i.note}</small>}
                     </span>
                   </button>

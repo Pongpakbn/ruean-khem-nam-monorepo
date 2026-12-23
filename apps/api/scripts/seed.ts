@@ -39,12 +39,20 @@ try {
     console.error('มีการจองอยู่แล้ว ไม่ใส่ตัวอย่างให้ เพื่อไม่ให้ปนกับข้อมูลเดิม');
     process.exit(1);
   }
+  for (const [name, kind, location, quantity, lowAt] of [
+    ['ผ้าเช็ดตัว', 'asset', 'บ้าน', 6, null],
+    ['พัดลม', 'asset', 'บ้าน', 2, null],
+    ['สบู่', 'supply', 'ห้องเก็บของ', 3, 4],
+  ] as const)
+    await call('POST', '/items', { name, kind, location, quantity, lowAt });
+  await call('POST', '/expenses', { spentOn: day(0), category: 'electricity', amount: 850 });
+  await call('POST', '/water', { level: 'clear' });
   await act(await act(await book(0, 2, 'เอ'), 'receive_deposit'), 'check_in');
   await act(await book(4, 1, 'บี', { campGuests: 4, note: 'มาถึงประมาณสองทุ่ม' }), 'receive_deposit');
   await book(9, 2, 'ซี', { cabin: false, campGuests: 6 });
   await act(await book(13, 1, 'ดี'), 'waive_deposit');
   await call('POST', '/closures', { from: day(6), to: day(7), reason: 'ซ่อมแซม' });
-  console.log('ใส่ตัวอย่างแล้ว 4 การจอง และปิดวันไว้ 2 คืน');
+  console.log('ใส่ตัวอย่างแล้ว 4 การจอง ของ 3 อย่าง ค่าไฟ 1 บิล และปิดวันไว้ 2 คืน');
 } catch (error) {
   if (error instanceof TypeError) {
     console.error('ต่อระบบไม่ได้ เปิด pnpm dev ไว้ในอีกหน้าต่างก่อน');

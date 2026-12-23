@@ -27,7 +27,6 @@ export const longDate = dateFormat({
   month: 'long',
   year: 'numeric',
 });
-export const numericMonth = dateFormat({ month: 'narrow' });
 export const shortMonth = dateFormat({ month: 'short' });
 export const monthName = dateFormat({ month: 'long', year: 'numeric' });
 

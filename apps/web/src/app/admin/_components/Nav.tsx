@@ -50,7 +50,7 @@ export function Nav() {
           isOpen('/admin/more') || MORE.some(([href]) => isOpen(href)) ? 'page' : undefined
         }
       >
-        <Icon d="M6 12h.01M12 12h.01M18 12h.01" />
+        <Icon d="M7 12a1.5 1.5 0 10-3 0 1.5 1.5 0 003 0M13.5 12a1.5 1.5 0 10-3 0 1.5 1.5 0 003 0M20 12a1.5 1.5 0 10-3 0 1.5 1.5 0 003 0" />
         เพิ่มเติม
       </Link>
     </nav>

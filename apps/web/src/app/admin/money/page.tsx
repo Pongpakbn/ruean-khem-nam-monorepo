@@ -231,7 +231,7 @@ export default function MoneyPage() {
       {!data || !r ? (
         <Waiting error={money.error} retry={() => void money.refetch()} />
       ) : (
-        <div className="money" aria-busy={money.isPlaceholderData}>
+        <div className="money-page" aria-busy={money.isPlaceholderData}>
           <dl className="figures">
             <div>
               <dt>เหลือ</dt>
@@ -277,9 +277,11 @@ export default function MoneyPage() {
                   ['จองทั้งเดือน', `${r.nightsBooked} จาก ${r.nightsInMonth} คืน`],
                   [
                     'ค่าไฟเฉลี่ย',
-                    r.electricityPerNight === null
-                      ? 'รอค่าไฟ'
-                      : `${baht(r.electricityPerNight)} ต่อคืน`,
+                    r.electricityPerNight !== null
+                      ? `${baht(r.electricityPerNight)} ต่อคืน`
+                      : r.nightsStayed === 0
+                        ? 'ยังไม่มีคนพัก'
+                        : 'รอค่าไฟ',
                   ],
                   ['ยกเลิก', `${r.cancelled} ครั้ง`],
                   ['ไม่มา', `${r.noShow} ครั้ง`],

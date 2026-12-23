@@ -302,7 +302,8 @@ section {
   align-items: center;
   gap: 8px;
 }
-.repair {
+.repair,
+.ledger .row {
   padding-block: 12px;
 }
 .repair > :last-child {
@@ -324,12 +325,12 @@ section {
 }
 
 /* เงิน */
-.money,
+.money-page,
 .columns-3 {
   display: grid;
   gap: 28px;
 }
-.money[aria-busy="true"] {
+.money-page[aria-busy="true"] {
   opacity: 0.6;
 }
 .figures {
@@ -408,6 +409,9 @@ section {
 .columns button {
   position: relative;
   display: grid;
+  grid-template-columns: 100%;
+  justify-items: center;
+  align-content: start;
   gap: 6px;
   min-height: 0;
   padding: 0;
@@ -441,6 +445,7 @@ section {
   color: var(--soft);
 }
 .columns [aria-pressed="true"] .tick {
+  padding-inline: 4px;
   font-weight: 600;
   color: #fff;
   background: var(--ink);
@@ -1102,6 +1107,10 @@ main:has(.actionbar) {
   .wide-only {
     display: none;
   }
+  /* 12 เดือนเบียดกัน บอกชื่อทุก 3 เดือน กับเดือนที่ดูอยู่ */
+  .columns button:not(:nth-child(3n), [aria-pressed="true"]) .tick {
+    visibility: hidden;
+  }
   .split .actionbar p {
     flex-basis: 100%;
   }
@@ -1122,6 +1131,7 @@ main:has(.actionbar) {
   .columns-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 40px;
+    align-items: start;
   }
   body {
     padding: 0 0 0 200px;
@@ -1306,15 +1316,20 @@ main:has(.actionbar) {
     border-color: var(--alert);
   }
 
+  /* กล่องสูงไม่เท่ากัน ไหลลงทีละคอลัมน์ ไม่เหลือช่องว่าง */
   .settings {
-    grid-template-columns: 1fr 1fr;
-    gap: 24px;
-    align-items: start;
+    display: block;
+    columns: 2;
+    column-gap: 24px;
+  }
+  .settings > * {
+    break-inside: avoid;
+    margin-bottom: 24px;
   }
   .settings > h1,
   .settings > details,
   .settings > .pad {
-    grid-column: 1 / -1;
+    column-span: all;
   }
 }
 @media (prefers-reduced-motion: reduce) {
