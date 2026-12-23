@@ -3,7 +3,6 @@ import {
   addDays,
   addMonths,
   type CalendarNight,
-  isWeekendNight,
   nightsOf,
   STATUS_LABEL,
 } from '@rkn/shared';
@@ -98,7 +97,6 @@ export function MonthGrid({
                 night < today && 'past',
                 night === today && 'today',
                 !!openId && t?.bookingId === openId && 'open',
-                (isWeekendNight(night) || holiday) && 'peak',
               ]
                 .filter(Boolean)
                 .join(' ')}

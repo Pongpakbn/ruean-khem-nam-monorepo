@@ -41,7 +41,7 @@ export function BookingRow({
           onOpen(b.id);
         }}
       >
-        <span className={`date ${b.status}`}>
+        <span className="date">
           <b>{Number(b.checkIn.slice(8))}</b>
           {shortDate(b.checkIn).split(' ').pop()}
         </span>

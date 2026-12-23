@@ -231,13 +231,13 @@ export function BookingPanel({ id, heading: Heading }: { id: string; heading: 'h
 
       <div className="info">
         {b.status === 'pending_deposit' && b.holdExpiresAt && (
-          <p className="callout">
+          <p className="callout money">
             <b>รอมัดจำ {baht(b.deposit)}</b>
             เหลือเวลา {timeLeft(b.holdExpiresAt, now)} (ถึง {dateTime(b.holdExpiresAt)})
           </p>
         )}
         {b.status === 'cancelled' && (
-          <p className="callout">
+          <p className={b.refundDue ? 'callout money' : 'callout'}>
             <b>{b.refundDue ? `ต้องคืนมัดจำ ${baht(b.refundDue)}` : 'ไม่มียอดต้องคืน'}</b>
             {b.cancelledBy === 'us' ? 'เราเป็นฝ่ายปิด' : 'ลูกค้ายกเลิก'}
             {b.cancelReason && `: ${b.cancelReason}`}
@@ -350,12 +350,12 @@ export function BookingPanel({ id, heading: Heading }: { id: string; heading: 'h
             </Link>
           )}
           {can('no_show') && arrived && (
-            <button type="button" className="danger-quiet" onClick={() => ask('no_show')}>
+            <button type="button" onClick={() => ask('no_show')}>
               ไม่มา
             </button>
           )}
           {can('cancel') && (
-            <button type="button" className="danger-quiet" onClick={() => ask('cancel')}>
+            <button type="button" onClick={() => ask('cancel')}>
               ยกเลิกการจอง
             </button>
           )}
