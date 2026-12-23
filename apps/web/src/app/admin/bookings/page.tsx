@@ -1,90 +1,198 @@
 'use client';
 
+import { PlusIcon } from '@pongpakbn/icons';
+import {
+  Button,
+  type ColumnDef,
+  DataTable,
+  DataTableToolbar,
+  EmptyState,
+  PageHeader,
+  SegmentedControl,
+} from '@pongpakbn/ui';
+import { type BookingStatus, type BookingView, STATUS_LABEL } from '@rkn/shared';
 import Link from 'next/link';
-import { useDeferredValue, useState } from 'react';
-import { BookingRow } from '../_components/BookingRow';
-import { BookingTable } from '../_components/BookingTable';
-import { Choices, Waiting } from '../_components/ui';
+import { useDeferredValue, useMemo, useState } from 'react';
+import { Page, RowLink, rowsPressable, StatusBadge, Waiting } from '../_components/ui';
 import { useBookings } from '../_lib/api';
-import { useNow } from '../_lib/format';
-import { useWide } from '../_lib/useWide';
+import { baht, describeStay, nightsText, phoneText, shortDate, useNow } from '../_lib/format';
+import { nextStep } from '../_lib/nextStep';
 
-const GROUPS = [
-  ['active', 'กำลังมา'],
-  ['past', 'ผ่านไปแล้ว'],
-  ['ended', 'ไม่ได้มา'],
-] as const;
-type Group = (typeof GROUPS)[number][0];
-const ENDED = ['expired', 'cancelled', 'no_show'];
+type Group = 'active' | 'past' | 'ended';
+const GROUPS: { value: Group; label: string; statuses: BookingStatus[] }[] = [
+  {
+    value: 'active',
+    label: 'กำลังมา',
+    statuses: ['pending_deposit', 'pending_review', 'confirmed', 'checked_in', 'checked_out'],
+  },
+  {
+    value: 'past',
+    label: 'ผ่านไปแล้ว',
+    statuses: ['pending_deposit', 'pending_review', 'confirmed', 'checked_in', 'checked_out'],
+  },
+  { value: 'ended', label: 'ไม่ได้มา', statuses: ['expired', 'cancelled', 'no_show'] },
+];
+const ENDED = GROUPS[2]?.statuses ?? [];
+
+const columnsAt = (now: number): ColumnDef<BookingView>[] => [
+  {
+    id: 'guest',
+    header: 'ผู้จอง',
+    accessorFn: (b) => b.guestName,
+    cell: ({ row: { original: b } }) => (
+      <RowLink href={`/admin/bookings/${b.id}`} note={b.id}>
+        {b.guestName}
+      </RowLink>
+    ),
+  },
+  {
+    id: 'checkIn',
+    header: 'เข้าพัก',
+    accessorFn: (b) => b.checkIn,
+    cell: ({ row: { original: b } }) => (
+      <span className="whitespace-nowrap">
+        {shortDate(b.checkIn)}, {nightsText(b.checkIn, b.checkOut)}
+      </span>
+    ),
+  },
+  {
+    id: 'stay',
+    header: 'ที่พัก',
+    accessorFn: describeStay,
+    meta: { hideOnMobile: true },
+  },
+  {
+    id: 'phone',
+    header: 'เบอร์',
+    accessorFn: (b) => b.phone,
+    enableSorting: false,
+    cell: ({ row: { original: b } }) => (
+      <span className="whitespace-nowrap">{phoneText(b.phone)}</span>
+    ),
+    meta: { hideOnMobile: true },
+  },
+  {
+    id: 'total',
+    header: 'ยอดรวม',
+    accessorFn: (b) => b.total,
+    cell: ({ row: { original: b } }) => <span className="whitespace-nowrap">{baht(b.total)}</span>,
+    meta: { numeric: true, hideOnMobile: true },
+  },
+  {
+    id: 'status',
+    header: 'สถานะ',
+    accessorFn: (b) => STATUS_LABEL[b.status],
+    cell: ({ row: { original: b } }) => <StatusBadge status={b.status} />,
+  },
+  {
+    id: 'next',
+    header: 'ถัดไป',
+    enableSorting: false,
+    accessorFn: (b) => nextStep(b, now),
+  },
+];
 
 export default function BookingsPage() {
   const now = useNow();
-  const wide = useWide();
   const [group, setGroup] = useState<Group>('active');
+  const [status, setStatus] = useState<BookingStatus | 'all'>('all');
   const [search, setSearch] = useState('');
   const q = useDeferredValue(search.trim());
   const upcoming = useBookings('upcoming', q);
   const past = useBookings('past', q);
-  const all = [...(upcoming.data ?? []), ...(past.data ?? [])];
-  const rows = {
-    active: upcoming.data?.filter((b) => !ENDED.includes(b.status)),
-    past: past.data?.filter((b) => !ENDED.includes(b.status)),
+  const columns = useMemo(() => columnsAt(now), [now]);
+
+  const came = (b: BookingView) => !ENDED.includes(b.status);
+  const rows: Record<Group, BookingView[] | undefined> = {
+    active: upcoming.data?.filter(came),
+    past: past.data?.filter(came),
     ended:
       upcoming.data &&
       past.data &&
-      all
-        .filter((b) => ENDED.includes(b.status))
+      [...upcoming.data, ...past.data]
+        .filter((b) => !came(b))
         .sort((a, b) => b.checkIn.localeCompare(a.checkIn)),
   };
-  const shown = rows[group];
-  const failed = upcoming.error ?? past.error;
+  const shown = rows[group]?.filter((b) => status === 'all' || b.status === status);
+  const statuses = GROUPS.find((g) => g.value === group)?.statuses ?? [];
 
   return (
-    <main className="wide">
-      <div className="title">
-        <h1>การจอง</h1>
-        <Link className="button primary" href="/admin/bookings/new">
-          เพิ่มการจอง
-        </Link>
-      </div>
-      <div className="filters">
-        <label className="field">
-          <span className="sr">ค้นหา</span>
-          <input
-            type="search"
-            placeholder="ค้นชื่อ เบอร์ หรือเลขที่จอง"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+    <Page>
+      <PageHeader
+        className="mb-0"
+        title="การจอง"
+        action={
+          <Button asChild>
+            <Link href="/admin/bookings/new">
+              <PlusIcon size="sm" />
+              เพิ่มการจอง
+            </Link>
+          </Button>
+        }
+        tabs={
+          <SegmentedControl
+            aria-label="กลุ่ม"
+            scrollable
+            value={group}
+            onValueChange={(g) => {
+              setGroup(g);
+              setStatus('all');
+            }}
+            options={GROUPS.map(({ value, label }) => ({
+              value,
+              label: rows[value] ? `${label} ${rows[value].length}` : label,
+            }))}
           />
-        </label>
-        <Choices
-          label="กลุ่ม"
-          value={group}
-          onChange={setGroup}
-          options={GROUPS.map(
-            ([k, text]) => [k, rows[k]?.length ? `${text} ${rows[k].length}` : text] as const,
-          )}
-        />
-      </div>
+        }
+      />
       {!shown ? (
         <Waiting
-          error={failed}
+          error={upcoming.error ?? past.error}
           retry={() => {
             void upcoming.refetch();
             void past.refetch();
           }}
         />
-      ) : shown.length && wide ? (
-        <BookingTable bookings={shown} now={now} />
-      ) : shown.length ? (
-        <ul className="list">
-          {shown.map((b) => (
-            <BookingRow key={b.id} b={b} now={now} />
-          ))}
-        </ul>
       ) : (
-        <p className="muted pad">{q ? `ไม่พบ "${q}" ในกลุ่มนี้` : 'ไม่มีรายการในกลุ่มนี้'}</p>
+        <DataTable
+          key={group}
+          caption={`การจอง ${GROUPS.find((g) => g.value === group)?.label}`}
+          className={rowsPressable}
+          data={shown}
+          columns={columns}
+          getRowId={(b) => b.id}
+          pageSize={20}
+          toolbar={
+            <DataTableToolbar
+              search={{
+                label: 'ค้นหาการจอง',
+                placeholder: 'ชื่อ เบอร์ หรือเลขที่จอง',
+                value: search,
+                onChange: setSearch,
+              }}
+              filters={[
+                {
+                  id: 'status',
+                  label: 'สถานะ',
+                  value: status,
+                  onChange: (v) => setStatus(v as BookingStatus | 'all'),
+                  options: [
+                    { value: 'all', label: 'ทุกสถานะ' },
+                    ...statuses.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+                  ],
+                },
+              ]}
+            />
+          }
+          empty={
+            q || status !== 'all' ? (
+              <EmptyState size="sm" variant="no-results" title="ไม่พบการจองที่ค้นหา" />
+            ) : (
+              <EmptyState size="sm" title="ไม่มีรายการในกลุ่มนี้" />
+            )
+          }
+        />
       )}
-    </main>
+    </Page>
   );
 }

@@ -4,11 +4,26 @@
 @import "@pongpakbn/ui/styles.css";
 @import "@pongpakbn/fonts/styles.css";
 
-/* ที่ว่างท้ายหน้าไม่ให้เมนูล่างบนมือถือบังเนื้อหา */
-@utility above-bottom-nav {
-  padding-bottom: calc(
+/* DataTableToolbar กับ StatCard ในแพ็กเกจใช้ความกว้างที่ preset นี้ไม่มี ถ้าไม่เติม ตัวกรองจะกว้างเต็มแถว */
+@theme {
+  --spacing-32: 8rem;
+  --spacing-40: 10rem;
+  --spacing-48: 12rem;
+}
+
+/* ความสูงเมนูล่างบนมือถือ รวมช่องไฟ ใช้ไม่ให้เมนูบังเนื้อหา */
+:root {
+  --rkn-bottom-nav: calc(
     var(--wds-size-control-lg) +
     var(--wds-space-inset-lg) +
     env(safe-area-inset-bottom)
   );
+}
+
+@utility above-bottom-nav {
+  padding-bottom: var(--rkn-bottom-nav);
+}
+
+@utility bottom-above-nav {
+  bottom: var(--rkn-bottom-nav);
 }

@@ -1,95 +1,105 @@
 'use client';
 
 import {
+  Button,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  SectionCard,
+  Select,
+  Textarea,
+} from '@pongpakbn/ui';
+import {
   type CustomerDetail,
   type CustomerEdit,
   customerEditSchema,
   HEARD_LABEL,
   type HeardFrom,
 } from '@rkn/shared';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
-import { BookingRow } from '../../_components/BookingRow';
-import { ErrorText, useToast, Waiting } from '../../_components/ui';
+import { useState } from 'react';
+import { BookingList } from '../../_components/BookingList';
+import {
+  Column,
+  done,
+  Facts,
+  FormDialog,
+  Page,
+  RouterLink,
+  Split,
+  Waiting,
+} from '../../_components/ui';
 import { messageOf, useCustomer, useEditCustomer } from '../../_lib/api';
 import { baht, longDate, phoneText, useNow } from '../../_lib/format';
 
-const HEARD = Object.entries(HEARD_LABEL) as [HeardFrom, string][];
+const UNKNOWN = 'unknown';
+const HEARD = [
+  { value: UNKNOWN, label: 'ไม่ทราบ' },
+  ...Object.entries(HEARD_LABEL).map(([value, label]) => ({ value, label })),
+];
 
-function EditForm({ customer: c }: { customer: CustomerDetail }) {
-  // เก็บเฉพาะช่องที่กำลังแก้ ช่องอื่นตามค่าล่าสุด
-  const [draft, setDraft] = useState<Partial<CustomerEdit>>({});
-  const [error, setError] = useState('');
-  const save = useEditCustomer(c.id);
-  const toast = useToast();
-  const now: CustomerEdit = {
+function EditDialog({ customer: c, onClose }: { customer: CustomerDetail; onClose: () => void }) {
+  const [start] = useState<CustomerEdit>({
     name: c.name,
     phone: c.phone,
     note: c.note,
     heardFrom: c.heardFrom,
-    ...draft,
-  };
+  });
+  const [d, setD] = useState(start);
+  const [error, setError] = useState('');
+  const save = useEditCustomer(c.id);
   const up = (o: Partial<CustomerEdit>) => {
     setError('');
-    setDraft((d) => ({ ...d, ...o }));
+    setD((p) => ({ ...p, ...o }));
   };
-  const changed = (Object.keys(draft) as (keyof CustomerEdit)[]).some((k) => draft[k] !== c[k]);
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const checked = customerEditSchema.safeParse(now);
+  const changed = (Object.keys(d) as (keyof CustomerEdit)[]).some((k) => d[k] !== start[k]);
+  function submit() {
+    const checked = customerEditSchema.safeParse(d);
     if (!checked.success) return setError(checked.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง');
     save.mutate(checked.data, {
       onSuccess: () => {
-        setDraft({});
-        toast('บันทึกแล้ว');
+        done('บันทึกแล้ว');
+        onClose();
       },
-      onError: (err) => setError(messageOf(err)),
+      onError: (e) => setError(messageOf(e)),
     });
   }
   return (
-    <form className="group" onSubmit={submit} noValidate>
-      <h2>ข้อมูลลูกค้า</h2>
-      <label className="field">
-        ชื่อ
-        <input value={now.name} maxLength={100} onChange={(e) => up({ name: e.target.value })} />
-      </label>
-      <label className="field">
-        เบอร์โทร
-        <input type="tel" value={now.phone} onChange={(e) => up({ phone: e.target.value })} />
-      </label>
-      <label className="field">
-        โน้ต
-        <textarea
+    <FormDialog
+      title="แก้ข้อมูลลูกค้า"
+      submit="บันทึก"
+      size="md"
+      onSubmit={submit}
+      onClose={onClose}
+      dirty={changed}
+      blocked={!changed}
+      busy={save.isPending}
+      error={error}
+    >
+      <Field label="ชื่อ">
+        <Input value={d.name} maxLength={100} onChange={(e) => up({ name: e.target.value })} />
+      </Field>
+      <Field label="เบอร์โทร">
+        <Input type="tel" value={d.phone} onChange={(e) => up({ phone: e.target.value })} />
+      </Field>
+      <Field label="โน้ต" markOptional>
+        <Textarea
           rows={3}
           maxLength={1000}
           placeholder="เช่น ชอบมากับเพื่อนกลุ่มใหญ่ แพ้อาหารทะเล"
-          value={now.note}
+          value={d.note}
           onChange={(e) => up({ note: e.target.value })}
         />
-      </label>
-      <fieldset className="field">
-        <legend>รู้จักเราจาก</legend>
-        <div className="chips">
-          {HEARD.map(([k, text]) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={now.heardFrom === k}
-              onClick={() => up({ heardFrom: now.heardFrom === k ? null : k })}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      <ErrorText>{error}</ErrorText>
-      {changed && (
-        <button type="submit" className="primary" disabled={save.isPending}>
-          บันทึก
-        </button>
-      )}
-    </form>
+      </Field>
+      <Field label="รู้จักเราจาก">
+        <Select
+          options={HEARD}
+          value={d.heardFrom ?? UNKNOWN}
+          onValueChange={(v) => up({ heardFrom: v === UNKNOWN ? null : (v as HeardFrom) })}
+        />
+      </Field>
+    </FormDialog>
   );
 }
 
@@ -97,53 +107,61 @@ export default function CustomerPage() {
   const { id } = useParams<{ id: string }>();
   const now = useNow();
   const customer = useCustomer(id);
+  const [editing, setEditing] = useState(false);
   const c = customer.data;
   return (
-    <main className="narrow detail">
-      <Link className="back" href="/admin/customers">
-        ‹ ลูกค้า
-      </Link>
+    <Page>
+      <PageHeader
+        className="mb-0"
+        back={{ href: '/admin/customers', label: 'ลูกค้า', as: RouterLink }}
+        title={c?.name ?? 'ลูกค้า'}
+        description={
+          c && (
+            <a
+              href={`tel:${c.phone}`}
+              className="wds-focus-ring rounded-control-sm text-text-link underline underline-offset-2"
+            >
+              โทร {phoneText(c.phone)}
+            </a>
+          )
+        }
+        action={
+          c && (
+            <Button variant="secondary" onClick={() => setEditing(true)}>
+              แก้ข้อมูล
+            </Button>
+          )
+        }
+      />
       {!c ? (
         <Waiting error={customer.error} retry={() => void customer.refetch()} />
       ) : (
-        <article className="panel">
-          <header>
-            <h1>{c.name}</h1>
-            <p className="contact">
-              <a className="button" href={`tel:${c.phone}`}>
-                โทร {phoneText(c.phone)}
-              </a>
-            </p>
-          </header>
-          <div className="info">
-            <dl className="facts">
-              <dt>มาแล้ว</dt>
-              <dd>{c.visits} ครั้ง</dd>
-              <dt>มาล่าสุด</dt>
-              <dd>{c.lastVisit ? longDate(c.lastVisit) : 'ยังไม่เคยมา'}</dd>
-              <dt>ไม่มา</dt>
-              <dd>{c.noShows} ครั้ง</dd>
-              <dt>ยกเลิกเอง</dt>
-              <dd>{c.cancels} ครั้ง</dd>
-              <dt>จ่ายแล้วรวม</dt>
-              <dd>
-                <strong>{baht(c.spent)}</strong>
-              </dd>
-            </dl>
-            <section>
-              <h2>การจองทั้งหมด</h2>
-              <ul className="list">
-                {c.bookings.map((b) => (
-                  <BookingRow key={b.id} b={b} now={now} />
-                ))}
-              </ul>
-            </section>
-          </div>
-          <div className="side">
-            <EditForm customer={c} />
-          </div>
-        </article>
+        <Split>
+          <SectionCard title="การจองทั้งหมด">
+            {c.bookings.length > 0 ? (
+              <BookingList bookings={c.bookings} now={now} />
+            ) : (
+              <EmptyState size="sm" title="ยังไม่มีการจอง" />
+            )}
+          </SectionCard>
+          <Column>
+            <SectionCard title="ประวัติ">
+              <Facts
+                rows={[
+                  ['มาแล้ว', `${c.visits} ครั้ง`],
+                  ['มาล่าสุด', c.lastVisit ? longDate(c.lastVisit) : 'ยังไม่เคยมา'],
+                  ['ไม่มา', `${c.noShows} ครั้ง`],
+                  ['ยกเลิกเอง', `${c.cancels} ครั้ง`],
+                  ['จ่ายแล้วรวม', <b key="spent">{baht(c.spent)}</b>],
+                  ['รู้จักเราจาก', c.heardFrom ? HEARD_LABEL[c.heardFrom] : 'ไม่ทราบ'],
+                  !!c.note && ['โน้ต', c.note],
+                ]}
+              />
+            </SectionCard>
+          </Column>
+        </Split>
       )}
-    </main>
+      {editing && c && <EditDialog customer={c} onClose={() => setEditing(false)} />}
+    </Page>
   );
 }

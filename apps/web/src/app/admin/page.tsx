@@ -5,8 +5,6 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
-  Chart,
   EmptyState,
   ErrorState,
   List,
@@ -21,11 +19,12 @@ import {
 import { type BookingView, daysBetween, type TodayView, todayInThailand } from '@rkn/shared';
 import Link from 'next/link';
 import { useState } from 'react';
+import { MoneyChart } from './_components/MoneyChart';
 import { MonthCalendar } from './_components/MonthCalendar';
-import { RouterLink } from './_components/Shell';
+import { Page, RouterLink } from './_components/ui';
 import { WaterCard } from './_components/WaterCard';
-import { useBookings, useMoney, useToday } from './_lib/api';
-import { baht, describeStay, longDate, shortDate, shortMonth, useNow } from './_lib/format';
+import { useBookings, useToday } from './_lib/api';
+import { baht, describeStay, longDate, shortDate, useNow } from './_lib/format';
 import { moneyDue, todosOf } from './_lib/todos';
 
 const names = (list: BookingView[]) => list.map((b) => b.guestName).join(', ');
@@ -185,51 +184,13 @@ function Guests({ t, today }: { t: TodayView | undefined; today: string }) {
   );
 }
 
-function MoneyChart({ today }: { today: string }) {
-  const money = useMoney(today.slice(0, 7));
-  const months = money.data?.months;
-  const left = months?.reduce((total, m) => total + m.income - m.expense, 0) ?? 0;
-  return (
-    <Card variant="outlined">
-      {months ? (
-        <Chart
-          type="bar"
-          title={left >= 0 ? `12 เดือนที่ผ่านมาเหลือ ${baht(left)}` : `12 เดือนที่ผ่านมาขาด ${baht(-left)}`}
-          description="เงินรับและจ่ายจริงในแต่ละเดือน (บาท)"
-          data={months.map((m) => ({
-            month: shortMonth(`${m.month}-01`),
-            income: m.income,
-            expense: m.expense,
-          }))}
-          xKey="month"
-          xLabel="เดือน"
-          series={[
-            { key: 'income', label: 'รับ' },
-            { key: 'expense', label: 'จ่าย' },
-          ]}
-          formatValue={(n) => n.toLocaleString('th-TH')}
-        />
-      ) : money.isError ? (
-        <ErrorState
-          size="sm"
-          title="โหลดกราฟไม่ได้"
-          description={money.error.message}
-          onRetry={() => void money.refetch()}
-        />
-      ) : (
-        <Skeleton shape="rect" className="aspect-[3/1] w-full" />
-      )}
-    </Card>
-  );
-}
-
 export default function DashboardPage() {
   const now = useNow();
   const query = useToday();
   const t = query.data;
   const today = t?.date ?? todayInThailand(now);
   return (
-    <main className="mx-auto flex w-full max-w-content flex-col gap-inline-lg p-inset-md md:p-inset-lg">
+    <Page>
       <PageHeader
         className="mb-0"
         title={longDate(today)}
@@ -262,7 +223,7 @@ export default function DashboardPage() {
           <div className="grid items-start gap-inline-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div className="flex flex-col gap-inline-lg max-lg:order-last">
               <MonthCalendar key={today} today={today} />
-              <MoneyChart today={today} />
+              <MoneyChart month={today.slice(0, 7)} />
             </div>
             <div className="flex flex-col gap-inline-lg">
               <Todos t={t} now={now} />
@@ -272,6 +233,6 @@ export default function DashboardPage() {
           </div>
         </>
       )}
-    </main>
+    </Page>
   );
 }

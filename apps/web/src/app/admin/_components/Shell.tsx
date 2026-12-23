@@ -5,7 +5,6 @@ import { useTheme } from '@pongpakbn/themes';
 import {
   BottomNavigation,
   cn,
-  type LinkComponent,
   Sidebar,
   SidebarBrand,
   SidebarFrame,
@@ -17,16 +16,10 @@ import {
   Toaster,
   useSidebarFrame,
 } from '@pongpakbn/ui';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { isCurrent, MAIN, MENU, MORE } from '../_lib/menu';
-
-/** ลิงก์ของ Next.js รับ href ได้กว้างกว่าที่ design system กำหนดไว้ */
-export const RouterLink = Link as unknown as LinkComponent;
-
-/** หน้าที่ใช้ design system แล้ว หน้าอื่นยังใช้ admin.css ใต้ .old */
-const MOVED = ['/admin', '/admin/more'];
+import { RouterLink } from './ui';
 
 export function ThemeButton() {
   const { resolvedMode, setMode } = useTheme();
@@ -73,9 +66,7 @@ export function Shell({ children }: { children: ReactNode }) {
       }
     >
       <SidebarInset>
-        <div className={cn('flex-1 max-md:above-bottom-nav', !MOVED.includes(pathname) && 'old')}>
-          {children}
-        </div>
+        <div className="flex-1 max-md:above-bottom-nav">{children}</div>
       </SidebarInset>
       <BottomNavigation
         label="เมนูหลัก"

@@ -1,3 +1,16 @@
+'use client';
+
+import {
+  ActionMenu,
+  type ActionMenuItem,
+  Alert,
+  Button,
+  type ButtonProps,
+  Field,
+  Input,
+  PageHeader,
+  SectionCard,
+} from '@pongpakbn/ui';
 import {
   type BookingActionRequest,
   type BookingDetail,
@@ -10,9 +23,8 @@ import {
   todayInThailand,
 } from '@rkn/shared';
 import Link from 'next/link';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import {
-  messageOf,
   useAttachSlip,
   useBooking,
   useBookingAction,
@@ -24,7 +36,6 @@ import {
   actorName,
   baht,
   dateTime,
-  describeActivity,
   describeStay,
   guestMessage,
   longDate,
@@ -34,16 +45,24 @@ import {
   timeLeft,
   useNow,
 } from '../_lib/format';
+import { History } from './History';
 import {
   AmountField,
   Choices,
+  Column,
   ConfirmButton,
-  ErrorText,
+  done,
+  Facts,
+  FormDialog,
+  failed,
+  Muted,
   Photo,
-  PhotoPicker,
-  Sheet,
-  StatusTag,
-  useToast,
+  PhotoField,
+  RouterLink,
+  ruled,
+  Split,
+  StatusBadge,
+  TextLink,
   Waiting,
 } from './ui';
 
@@ -60,7 +79,7 @@ type Send = (input: BookingActionRequest, done: string) => void;
 
 const METHODS = Object.entries(METHOD_LABEL) as [PaymentMethod, string][];
 
-function ActionSheet({
+function ActionDialog({
   asking,
   b,
   send,
@@ -97,7 +116,7 @@ function ActionSheet({
   const collectField = owed ? (
     <>
       <p>
-        ยอดที่ต้องเก็บ <b>{baht(b.balance)}</b> เก็บแล้วหรือยัง
+        ยอดที่ต้องเก็บ <b>{baht(b.balance)}</b>
       </p>
       <Choices
         label="เก็บเงินแล้วหรือยัง"
@@ -124,7 +143,7 @@ function ActionSheet({
       body: (
         <>
           <p>เช็กยอดเข้าบัญชีก่อนกด</p>
-          <AmountField label="ยอดที่ได้รับ (บาท)" value={amount} onChange={setAmount} />
+          <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
           {methodField}
         </>
       ),
@@ -179,7 +198,7 @@ function ActionSheet({
             />
           )}
           <AmountField
-            label={kind === 'balance' ? 'ยอดที่ได้รับ (บาท)' : 'ค่าเสียหายที่เก็บได้ (บาท)'}
+            label={kind === 'balance' ? 'ยอดที่ได้รับ' : 'ค่าเสียหายที่เก็บได้'}
             value={amount}
             onChange={setAmount}
           />
@@ -243,10 +262,9 @@ function ActionSheet({
               `ไม่คืนมัดจำ ${baht(b.depositPaid)} ตามกติกา${b.policy.canMove ? ' แต่เลื่อนวันแทนได้' : ''}`
             )}
           </p>
-          <label className="field">
-            เหตุผล (ไม่ใส่ก็ได้)
-            <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
-          </label>
+          <Field label="เหตุผล" markOptional>
+            <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </Field>
         </>
       ),
       submit: () => send({ action: 'cancel', version, by, reason }, 'ยกเลิกแล้ว วันกลับมาว่าง'),
@@ -254,86 +272,85 @@ function ActionSheet({
   };
   const form = forms[asking];
   return (
-    <Sheet title={form.title} onClose={onClose}>
-      <form
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          form.submit();
-        }}
-      >
-        {form.body}
-        <ErrorText>{error?.message}</ErrorText>
-        <button
-          type="submit"
-          className={asking === 'cancel' || asking === 'no_show' ? 'danger' : 'primary'}
-          disabled={busy || form.blocked}
-        >
-          {form.button}
-        </button>
-      </form>
-    </Sheet>
+    <FormDialog
+      title={form.title}
+      submit={form.button}
+      onSubmit={form.submit}
+      onClose={onClose}
+      danger={asking === 'cancel' || asking === 'no_show'}
+      busy={busy}
+      blocked={form.blocked}
+      error={error?.message}
+    >
+      {form.body}
+    </FormDialog>
   );
 }
 
 /** เงินทุกก้อนของการจองนี้ กดผิดถอยได้ทีละรายการจากล่าสุด */
-function Payments({ b, send, busy }: { b: BookingDetail; send: Send; busy: boolean }) {
+function Payments({
+  b,
+  onVoid,
+}: {
+  b: BookingDetail;
+  onVoid: (paymentId: number) => Promise<unknown>;
+}) {
   if (b.payments.length === 0) return null;
   const last = b.payments.at(-1);
   return (
-    <section>
-      <h2>เงิน</h2>
-      <ul className="list ledger">
+    <SectionCard title="เงิน">
+      <ul className={ruled}>
         {b.payments.map((p) => (
-          <li key={p.id} className="row">
+          <li
+            key={p.id}
+            className="flex items-center justify-between gap-inline-md py-inset-sm first:pt-0 last:pb-0"
+          >
             <span>
               {PAYMENT_LABEL[p.kind]}
-              <small>
+              <Muted>
                 {shortDate(p.paidOn)} {METHOD_LABEL[p.method]}
-              </small>
+              </Muted>
             </span>
-            <span className="end">
+            <span className="flex items-center gap-inline-sm">
               {p === last && b.actions.includes('void_payment') && (
                 <ConfirmButton
-                  label={`เอารายการ${PAYMENT_LABEL[p.kind]}ออก`}
-                  confirm="ยืนยันเอาออก"
-                  disabled={busy}
-                  onConfirm={() =>
-                    send(
-                      { action: 'void_payment', version: b.version, paymentId: p.id },
-                      'เอารายการเงินออกแล้ว',
-                    )
-                  }
+                  aria-label={`เอารายการ${PAYMENT_LABEL[p.kind]}ออก`}
+                  title={`เอารายการ${PAYMENT_LABEL[p.kind]}ออก`}
+                  description={`${baht(p.amount)} จะหายจากการจองนี้และจากยอดเดือน ใช้เมื่อกดผิด`}
+                  confirm="เอาออก"
+                  onConfirm={() => onVoid(p.id)}
                 >
                   เอาออก
                 </ConfirmButton>
               )}
-              <b>{p.kind === 'refund' ? `−${baht(p.amount)}` : baht(p.amount)}</b>
+              <b className="text-label-lg tabular-nums">
+                {p.kind === 'refund' ? `−${baht(p.amount)}` : baht(p.amount)}
+              </b>
             </span>
           </li>
         ))}
       </ul>
-    </section>
+    </SectionCard>
   );
 }
 
 function Slips({ b }: { b: BookingDetail }) {
   const attach = useAttachSlip(b.id);
   const remove = useRemoveSlip(b.id);
-  const toast = useToast();
   if (b.slips.length === 0 && !b.editable) return null;
   return (
-    <section>
-      <h2>สลิป</h2>
+    <SectionCard title="สลิป" description="ระบบลบรูปเองหลังลูกค้าออก 90 วัน">
       {b.slips.length > 0 && (
-        <ul className="photos">
+        <ul className="grid grid-cols-2 gap-inline-md sm:grid-cols-3">
           {b.slips.map((s, i) => (
-            <li key={s.id}>
+            <li key={s.id} className="flex flex-col items-start gap-stack-xs">
               <Photo id={s.id} alt={`สลิป ${dateTime(s.createdAt)}`} />
               <ConfirmButton
-                label={`เอาสลิปรูปที่ ${i + 1} ออก`}
-                confirm="ยืนยัน"
-                disabled={remove.isPending}
-                onConfirm={() => remove.mutate(s.id, { onError: (e) => toast(messageOf(e)) })}
+                aria-label={`เอาสลิปรูปที่ ${i + 1} ออก`}
+                title="เอารูปสลิปออก"
+                description="รูปนี้จะถูกลบ เอากลับมาไม่ได้"
+                confirm="ลบรูป"
+                onConfirm={() => remove.mutateAsync(s.id)}
               >
                 เอาออก
               </ConfirmButton>
@@ -342,22 +359,15 @@ function Slips({ b }: { b: BookingDetail }) {
         </ul>
       )}
       {b.editable && b.slips.length < 5 && (
-        <div>
-          <PhotoPicker
-            busy={attach.isPending}
-            onPick={(file) =>
-              attach.mutate(file, {
-                onSuccess: () => toast('แนบสลิปแล้ว'),
-                onError: (e) => toast(messageOf(e)),
-              })
-            }
-          >
-            แนบรูปสลิป
-          </PhotoPicker>
-        </div>
+        <PhotoField
+          label="แนบรูปสลิป"
+          busy={attach.isPending}
+          onPick={(file) =>
+            attach.mutate(file, { onSuccess: () => done('แนบสลิปแล้ว'), onError: failed })
+          }
+        />
       )}
-      <p className="muted">รูปสลิปลบเองหลังลูกค้าออก 90 วัน</p>
-    </section>
+    </SectionCard>
   );
 }
 
@@ -365,24 +375,23 @@ const PROBLEM = { missing: 'หาย', broken: 'เสีย' };
 function StayCheckResult({ b }: { b: BookingDetail }) {
   if (!b.check) return null;
   return (
-    <section>
-      <h2>เช็กของแล้ว</h2>
+    <SectionCard
+      title="เช็กของแล้ว"
+      description={`${dateTime(b.check.at)} ${actorName(b.check.actor)}`}
+    >
       {b.check.issues.length === 0 ? (
         <p>ของครบ ไม่มีอะไรเสีย</p>
       ) : (
-        <ul>
+        <ul className="flex flex-col gap-stack-sm">
           {b.check.issues.map((i) => (
             <li key={i.itemId}>
               {i.name} {PROBLEM[i.problem]} {i.quantity}
-              {i.note && <small>{i.note}</small>}
+              {i.note && <Muted>{i.note}</Muted>}
             </li>
           ))}
         </ul>
       )}
-      <small>
-        {dateTime(b.check.at)} {actorName(b.check.actor)}
-      </small>
-    </section>
+    </SectionCard>
   );
 }
 
@@ -397,7 +406,7 @@ function PolicyNote({ b, settings }: { b: BookingDetail; settings: Settings }) {
         : canMove && moveUntil
           ? `เหลือไม่ถึง ${settings.fullRefundDays} วัน ไม่คืนมัดจำ แต่เลื่อนได้ 1 ครั้ง ถึง ${longDate(moveUntil)}`
           : 'ใช้สิทธิ์เลื่อนไปแล้ว ยกเลิกไม่คืนมัดจำ';
-  return <p className="muted">{text}</p>;
+  return <Muted>{text}</Muted>;
 }
 
 const refundText = (b: BookingDetail) =>
@@ -407,18 +416,54 @@ const refundText = (b: BookingDetail) =>
       ? `คืนเงินแล้ว ${baht(b.refundDue)} เมื่อ ${shortDate(b.refundedOn)}`
       : `ต้องคืนเงิน ${baht(b.refundDue)}`;
 
+function Notice({ b, now }: { b: BookingDetail; now: number }) {
+  if (b.status === 'pending_deposit' && b.holdExpiresAt)
+    return (
+      <Alert tone="warning" title={`รอมัดจำ ${baht(b.deposit)}`}>
+        เหลือเวลา {timeLeft(b.holdExpiresAt, now)} (ถึง {dateTime(b.holdExpiresAt)})
+      </Alert>
+    );
+  if (b.status === 'pending_review')
+    return (
+      <Alert tone="warning" title={`รอตรวจสลิป ${baht(b.deposit)}`}>
+        เช็กยอดเข้าบัญชีแล้วกดรับมัดจำ วันยังกันไว้ให้จนกว่าจะตรวจ
+      </Alert>
+    );
+  if (b.status === 'checked_out' && b.balance > 0)
+    return <Alert tone="warning" title={`ยังเก็บเงินไม่ครบ ขาด ${baht(b.balance)}`} />;
+  if (b.status === 'cancelled' || (b.status === 'no_show' && b.refundDue))
+    return (
+      <Alert
+        tone={needsRefund(b) ? 'warning' : 'info'}
+        variant={needsRefund(b) ? 'subtle' : 'outline'}
+        title={refundText(b)}
+      >
+        {b.status === 'no_show'
+          ? 'ส่วนที่จ่ายเกินมัดจำ'
+          : `${b.cancelledBy === 'us' ? 'เราเป็นฝ่ายปิด' : 'ลูกค้ายกเลิก'}${b.cancelReason ? `: ${b.cancelReason}` : ''}`}
+      </Alert>
+    );
+  return null;
+}
+
 /** รายละเอียดและทุกปุ่มของการจองหนึ่งรายการ ใช้ทั้งหน้าเต็มและข้างปฏิทินบนจอคอม */
-export function BookingPanel({ id, heading: Heading }: { id: string; heading: 'h1' | 'h2' }) {
+export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void }) {
   const now = useNow();
   const booking = useBooking(id);
   const settings = useSettings();
   const items = useItems();
   const act = useBookingAction(id);
-  const toast = useToast();
   const [asking, setAsking] = useState<Asking | null>(null);
   const b = booking.data;
-  if (!b || !settings.data)
-    return (
+  const s = settings.data;
+  const close = onClose && (
+    <Button variant="ghost" size="sm" onClick={onClose}>
+      ปิด
+    </Button>
+  );
+  const back = { href: '/admin/bookings', label: 'การจอง', as: RouterLink };
+  if (!b || !s) {
+    const waiting = (
       <Waiting
         error={booking.error ?? settings.error}
         retry={() => {
@@ -427,15 +472,26 @@ export function BookingPanel({ id, heading: Heading }: { id: string; heading: 'h
         }}
       />
     );
+    return onClose ? (
+      <SectionCard title="การจอง" action={close}>
+        {waiting}
+      </SectionCard>
+    ) : (
+      <>
+        <PageHeader className="mb-0" back={back} title="การจอง" />
+        {waiting}
+      </>
+    );
+  }
 
-  const send: Send = (input, done) =>
+  const send: Send = (input, text) =>
     act.mutate(input, {
       onSuccess: () => {
         setAsking(null);
-        toast(done);
+        done(text);
       },
       onError: (e) => {
-        if (!asking) toast(messageOf(e));
+        if (!asking) failed(e);
       },
     });
   const ask = (a: Asking) => {
@@ -443,234 +499,207 @@ export function BookingPanel({ id, heading: Heading }: { id: string; heading: 'h
     setAsking(a);
   };
   const can = (a: string) => (b.actions as string[]).includes(a);
-  const arrived = todayInThailand(now) >= b.checkIn;
+  const today = todayInThailand(now);
+  const arrived = today >= b.checkIn;
   const { version } = b;
-  const s = settings.data;
-  const shareable = b.status === 'pending_deposit' || b.status === 'confirmed';
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(guestMessage(b, s));
-      toast('คัดลอกแล้ว วางในแชตของลูกค้าได้เลย');
+      done('คัดลอกแล้ว วางในแชตของลูกค้าได้เลย');
     } catch {
-      toast('คัดลอกไม่ได้ ลองเปิดในเบราว์เซอร์อื่น');
+      failed(new Error('คัดลอกไม่ได้ ลองเปิดในเบราว์เซอร์อื่น'));
     }
   };
 
+  // ขั้นต่อไปของรายการนี้เป็นปุ่มหลักปุ่มเดียว
+  const next: { label: string; onClick?: () => void; href?: string } | undefined = can(
+    'receive_deposit',
+  )
+    ? { label: 'รับมัดจำแล้ว', onClick: () => ask('receive_deposit') }
+    : can('pay_refund') && needsRefund(b)
+      ? { label: 'คืนเงินแล้ว', onClick: () => ask('pay_refund') }
+      : can('check_in') && arrived
+        ? { label: 'เข้าพักแล้ว', onClick: () => ask('check_in') }
+        : can('check_out')
+          ? { label: 'ออกแล้ว', onClick: () => ask('check_out') }
+          : b.status === 'checked_out' && !b.check && items.data?.some((i) => i.inCheck)
+            ? { label: 'เช็กของ', href: `/admin/bookings/${b.id}/check` }
+            : undefined;
+  const restorable = can('restore') && b.checkOut > today;
+  const undo = restorable && ['checked_in', 'checked_out'].includes(b.status);
+  const restore = () =>
+    send({ action: 'restore', version }, undo ? 'ย้อนกลับแล้ว' : 'นำการจองกลับมาแล้ว');
+  const more: ActionMenuItem[] = [
+    ...(can('waive_deposit') ? [{ label: 'ไม่ต้องมัดจำ', onSelect: () => ask('waive_deposit') }] : []),
+    ...(can('extend_hold')
+      ? [
+          {
+            label: 'ต่อเวลาโอน',
+            onSelect: () => send({ action: 'extend_hold', version }, 'ต่อเวลาโอนแล้ว'),
+          },
+        ]
+      : []),
+    ...(undo ? [{ label: `กดผิด ย้อนไปก่อนเข้าพัก`, onSelect: restore }] : []),
+    ...(can('no_show') && arrived ? [{ label: 'ลูกค้าไม่มา', onSelect: () => ask('no_show') }] : []),
+    ...(can('cancel')
+      ? [{ label: 'ยกเลิกการจอง', destructive: true, onSelect: () => ask('cancel') }]
+      : []),
+  ];
+  const size: ButtonProps['size'] = onClose ? 'sm' : 'md';
+  const other = { variant: 'secondary', size } as const;
+
+  const actions = (
+    <div className="flex flex-wrap items-center gap-inline-sm">
+      {next &&
+        (next.href ? (
+          <Button asChild size={size}>
+            <Link href={next.href}>{next.label}</Link>
+          </Button>
+        ) : (
+          <Button size={size} onClick={next.onClick}>
+            {next.label}
+          </Button>
+        ))}
+      {can('reject_slip') && (
+        <Button
+          {...other}
+          disabled={act.isPending}
+          onClick={() => send({ action: 'reject_slip', version }, 'กลับไปรอมัดจำ เริ่มนับเวลาใหม่แล้ว')}
+        >
+          สลิปไม่ถูก
+        </Button>
+      )}
+      {can('receive_payment') && (
+        <Button {...other} onClick={() => ask('receive_payment')}>
+          รับเงิน
+        </Button>
+      )}
+      {(b.status === 'pending_deposit' || b.status === 'confirmed') && (
+        <Button {...other} onClick={() => void copy()}>
+          คัดลอกข้อความส่งลูกค้า
+        </Button>
+      )}
+      {b.editable && (
+        <Button asChild {...other}>
+          <Link href={`/admin/bookings/${b.id}/edit`}>แก้หรือเลื่อนวัน</Link>
+        </Button>
+      )}
+      {restorable && !undo && (
+        <Button {...other} disabled={act.isPending} onClick={restore}>
+          นำกลับมา
+        </Button>
+      )}
+      {more.length > 0 && <ActionMenu label="ทำอย่างอื่นกับการจองนี้" items={more} align="start" />}
+    </div>
+  );
+  const { visits, noShows } = b.history;
+  const facts = (
+    <>
+      <Facts
+        rows={[
+          ['เข้าพัก', longDate(b.checkIn)],
+          ['ออก', `${longDate(b.checkOut)} (${nightsText(b.checkIn, b.checkOut)})`],
+          ['ที่พัก', describeStay(b)],
+          !!b.note && ['โน้ต', b.note],
+          ['ยอดรวม', `${baht(b.total)}${b.extraBedPricePending ? ' ยังไม่รวมเตียงเสริม รอราคา' : ''}`],
+          [
+            'มัดจำ',
+            b.depositWaived
+              ? 'ไม่ต้องมัดจำ'
+              : b.depositPaid > 0
+                ? `รับแล้ว ${baht(b.depositPaid)}`
+                : `${baht(b.deposit)} ยังไม่ได้รับ`,
+          ],
+          ['confirmed', 'checked_in', 'checked_out'].includes(b.status) && [
+            b.balance < 0 ? 'รับเกิน' : 'เก็บอีก',
+            <b key="balance">{baht(Math.abs(b.balance))}</b>,
+          ],
+          [
+            'ลูกค้า',
+            <TextLink key="customer" href={`/admin/customers/${b.customerId}`}>
+              {visits || noShows
+                ? `ลูกค้าเก่า${visits ? ` เคยมา ${visits} ครั้ง` : ''}${noShows ? ` เคยไม่มา ${noShows} ครั้ง` : ''}`
+                : 'ลูกค้าใหม่'}
+            </TextLink>,
+          ],
+        ]}
+      />
+      <PolicyNote b={b} settings={s} />
+    </>
+  );
+  const about = (
+    <>
+      <a
+        href={`tel:${b.phone}`}
+        className="wds-focus-ring rounded-control-sm text-text-link underline underline-offset-2"
+      >
+        โทร {phoneText(b.phone)}
+      </a>{' '}
+      เลขที่จอง {b.id}
+    </>
+  );
+  const name = (
+    <span className="flex flex-wrap items-center gap-inline-sm">
+      {b.guestName} <StatusBadge status={b.status} />
+    </span>
+  );
+  const noBank = b.status === 'pending_deposit' && !s.bankAccountNumber && (
+    <Muted>
+      ข้อความส่งลูกค้ายังไม่มีเลขบัญชี <TextLink href="/admin/settings?tab=bank">ใส่ในตั้งค่า</TextLink>
+    </Muted>
+  );
+  const payments = (
+    <Payments
+      b={b}
+      onVoid={(paymentId) =>
+        act
+          .mutateAsync({ action: 'void_payment', version, paymentId })
+          .then(() => done('เอารายการเงินออกแล้ว'))
+      }
+    />
+  );
+  const history = (
+    <SectionCard title="ประวัติ">
+      <History activity={b.activity} />
+    </SectionCard>
+  );
+
   return (
-    <article className="panel">
-      <header>
-        <div className="title">
-          <Heading>{b.guestName}</Heading>
-          <StatusTag status={b.status} />
-        </div>
-        <p className="contact">
-          <a className="button" href={`tel:${b.phone}`}>
-            โทร {phoneText(b.phone)}
-          </a>
-          <span className="muted">เลขที่จอง {b.id}</span>
-        </p>
-        <p>
-          <Link href={`/admin/customers/${b.customerId}`}>
-            {b.history.visits || b.history.noShows
-              ? `ลูกค้าเก่า${b.history.visits ? ` เคยมา ${b.history.visits} ครั้ง` : ''}${b.history.noShows ? ` เคยไม่มา ${b.history.noShows} ครั้ง` : ''}`
-              : 'ลูกค้าใหม่'}
-          </Link>
-        </p>
-      </header>
-
-      <div className="info">
-        {b.status === 'pending_deposit' && b.holdExpiresAt && (
-          <p className="callout money">
-            <b>รอมัดจำ {baht(b.deposit)}</b>
-            เหลือเวลา {timeLeft(b.holdExpiresAt, now)} (ถึง {dateTime(b.holdExpiresAt)})
-          </p>
-        )}
-        {b.status === 'pending_review' && (
-          <p className="callout money">
-            <b>รอตรวจสลิป {baht(b.deposit)}</b>
-            เช็กยอดเข้าบัญชีแล้วกดรับมัดจำ วันยังกันไว้ให้จนกว่าจะตรวจ
-          </p>
-        )}
-        {b.status === 'checked_out' && b.balance > 0 && (
-          <p className="callout money">
-            <b>ยังเก็บเงินไม่ครบ ขาด {baht(b.balance)}</b>
-          </p>
-        )}
-        {b.status === 'no_show' && !!b.refundDue && (
-          <p className={needsRefund(b) ? 'callout money' : 'callout'}>
-            <b>{refundText(b)}</b>
-            ส่วนที่จ่ายเกินมัดจำ
-          </p>
-        )}
-        {b.status === 'cancelled' && (
-          <p className={needsRefund(b) ? 'callout money' : 'callout'}>
-            <b>{refundText(b)}</b>
-            {b.cancelledBy === 'us' ? 'เราเป็นฝ่ายปิด' : 'ลูกค้ายกเลิก'}
-            {b.cancelReason && `: ${b.cancelReason}`}
-          </p>
-        )}
-
-        <div className="facts-block">
-          <dl className="facts">
-            <dt>เข้าพัก</dt>
-            <dd>{longDate(b.checkIn)}</dd>
-            <dt>ออก</dt>
-            <dd>
-              {longDate(b.checkOut)} ({nightsText(b.checkIn, b.checkOut)})
-            </dd>
-            <dt>ที่พัก</dt>
-            <dd>{describeStay(b)}</dd>
-            {b.note && (
-              <>
-                <dt>โน้ต</dt>
-                <dd className="note">{b.note}</dd>
-              </>
-            )}
-            <dt>ยอดรวม</dt>
-            <dd>
-              {baht(b.total)}
-              {b.extraBedPricePending && ' (ยังไม่รวมเตียงเสริม รอราคา)'}
-            </dd>
-            <dt>มัดจำ</dt>
-            <dd>
-              {b.depositWaived
-                ? 'ไม่ต้องมัดจำ'
-                : b.depositPaid > 0
-                  ? `รับแล้ว ${baht(b.depositPaid)}`
-                  : `${baht(b.deposit)} ยังไม่ได้รับ`}
-            </dd>
-            {['confirmed', 'checked_in', 'checked_out'].includes(b.status) && (
-              <>
-                <dt>{b.balance < 0 ? 'รับเกิน' : 'เก็บอีก'}</dt>
-                <dd>
-                  <strong>{baht(Math.abs(b.balance))}</strong>
-                </dd>
-              </>
-            )}
-          </dl>
-          <PolicyNote b={b} settings={s} />
-        </div>
-      </div>
-      <div className="side">
-        <div className="main-actions">
-          <div className="actions">
-            {can('receive_deposit') && (
-              <button type="button" className="primary" onClick={() => ask('receive_deposit')}>
-                รับมัดจำแล้ว
-              </button>
-            )}
-            {can('reject_slip') && (
-              <button
-                type="button"
-                disabled={act.isPending}
-                onClick={() =>
-                  send({ action: 'reject_slip', version }, 'กลับไปรอมัดจำ เริ่มนับเวลาใหม่แล้ว')
-                }
-              >
-                สลิปไม่ถูก
-              </button>
-            )}
-            {can('pay_refund') && needsRefund(b) && (
-              <button type="button" className="primary" onClick={() => ask('pay_refund')}>
-                คืนเงินแล้ว
-              </button>
-            )}
-            {can('check_in') && arrived && (
-              <button type="button" className="primary" onClick={() => ask('check_in')}>
-                เข้าพักแล้ว
-              </button>
-            )}
-            {can('check_out') && (
-              <button type="button" className="primary" onClick={() => ask('check_out')}>
-                ออกแล้ว
-              </button>
-            )}
-            {b.status === 'checked_out' && !b.check && items.data?.some((i) => i.inCheck) && (
-              <Link className="button primary" href={`/admin/bookings/${b.id}/check`}>
-                เช็กของ
-              </Link>
-            )}
-            {can('receive_payment') && (
-              <button type="button" onClick={() => ask('receive_payment')}>
-                รับเงิน
-              </button>
-            )}
-            {shareable && (
-              <button type="button" onClick={() => void copy()}>
-                คัดลอกข้อความส่งลูกค้า
-              </button>
-            )}
-            {can('waive_deposit') && (
-              <button type="button" onClick={() => ask('waive_deposit')}>
-                ไม่ต้องมัดจำ
-              </button>
-            )}
-            {can('extend_hold') && (
-              <button
-                type="button"
-                disabled={act.isPending}
-                onClick={() => send({ action: 'extend_hold', version }, 'ต่อเวลาโอนแล้ว')}
-              >
-                ต่อเวลาโอน
-              </button>
-            )}
-            {can('restore') && b.checkOut > todayInThailand(now) && (
-              <button
-                type="button"
-                disabled={act.isPending}
-                onClick={() => send({ action: 'restore', version }, 'นำการจองกลับมาแล้ว')}
-              >
-                นำกลับมา
-              </button>
-            )}
-          </div>
-          {b.status === 'pending_deposit' && !s.bankAccountNumber && (
-            <p className="muted">
-              ข้อความส่งลูกค้ายังไม่มีเลขบัญชี <Link href="/admin/settings">ใส่ในตั้งค่า</Link>
-            </p>
-          )}
-        </div>
-        <div className="actions">
-          {b.editable && (
-            <Link className="button" href={`/admin/bookings/${b.id}/edit`}>
-              แก้หรือเลื่อนวัน
-            </Link>
-          )}
-          {can('no_show') && arrived && (
-            <button type="button" onClick={() => ask('no_show')}>
-              ไม่มา
-            </button>
-          )}
-          {can('cancel') && (
-            <button type="button" onClick={() => ask('cancel')}>
-              ยกเลิกการจอง
-            </button>
-          )}
-        </div>
-
-        <Slips b={b} />
-        <Payments b={b} send={send} busy={act.isPending} />
-        <StayCheckResult b={b} />
-        <section>
-          <h2>ประวัติ</h2>
-          <ol className="activity">
-            {b.activity.map((a) => {
-              const { title, detail } = describeActivity(a);
-              return (
-                <li key={a.id}>
-                  <b>{title}</b>
-                  {detail && <span>{detail}</span>}
-                  <small>
-                    {dateTime(a.at)} {actorName(a.actor)}
-                  </small>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      </div>
+    <>
+      {onClose ? (
+        <Column>
+          <SectionCard title={name} description={about} action={close}>
+            <Notice b={b} now={now} />
+            {actions}
+            {noBank}
+            {facts}
+          </SectionCard>
+          <Slips b={b} />
+          {payments}
+          <StayCheckResult b={b} />
+          {history}
+        </Column>
+      ) : (
+        <>
+          <PageHeader className="mb-0" back={back} title={name} description={about} />
+          <Notice b={b} now={now} />
+          {actions}
+          {noBank}
+          <Split>
+            <Column>
+              <SectionCard title="รายละเอียด">{facts}</SectionCard>
+              {payments}
+              <StayCheckResult b={b} />
+            </Column>
+            <Column>
+              <Slips b={b} />
+              {history}
+            </Column>
+          </Split>
+        </>
+      )}
       {asking && (
-        <ActionSheet
+        <ActionDialog
           asking={asking}
           b={b}
           send={send}
@@ -679,6 +708,6 @@ export function BookingPanel({ id, heading: Heading }: { id: string; heading: 'h
           onClose={() => setAsking(null)}
         />
       )}
-    </article>
+    </>
   );
 }

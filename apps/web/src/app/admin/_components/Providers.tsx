@@ -3,7 +3,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState, useSyncExternalStore } from 'react';
 import { ApiError } from '../_lib/api';
-import { ToastProvider } from './ui';
 
 const createClient = () =>
   new QueryClient({
@@ -28,9 +27,5 @@ export function Providers({ children }: { children: ReactNode }) {
     () => true,
     () => false,
   );
-  return (
-    <QueryClientProvider client={client}>
-      <ToastProvider>{inBrowser && children}</ToastProvider>
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={client}>{inBrowser && children}</QueryClientProvider>;
 }

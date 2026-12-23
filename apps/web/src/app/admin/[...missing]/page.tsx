@@ -1,10 +1,14 @@
-import Link from 'next/link';
+import { PageHeader } from '@pongpakbn/ui';
+import { Page, RouterLink } from '../_components/ui';
 
 export default function MissingPage() {
   return (
-    <main>
-      <h1>ไม่พบหน้านี้</h1>
-      <Link href="/admin">กลับไปหน้าวันนี้</Link>
-    </main>
+    <Page>
+      <PageHeader
+        back={{ href: '/admin', label: 'แดชบอร์ด', as: RouterLink }}
+        title="ไม่พบหน้านี้"
+        description="ลิงก์อาจผิดหรือหน้านี้ถูกเอาออกแล้ว"
+      />
+    </Page>
   );
 }

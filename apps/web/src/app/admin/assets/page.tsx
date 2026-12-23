@@ -1,5 +1,24 @@
 'use client';
 
+import { PlusIcon } from '@pongpakbn/icons';
+import {
+  ActionMenu,
+  Badge,
+  Button,
+  type ColumnDef,
+  ConfirmDialog,
+  DataTable,
+  DataTableToolbar,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  SectionCard,
+  SegmentedControl,
+  Select,
+  Switch,
+  Tag,
+} from '@pongpakbn/ui';
 import {
   CONDITION_LABEL,
   type Condition,
@@ -8,19 +27,21 @@ import {
   itemSchema,
   type Repair,
 } from '@rkn/shared';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import {
   AmountField,
   Choices,
   ConfirmButton,
-  ErrorText,
-  Photo,
-  PhotoPicker,
-  Sheet,
-  Switch,
-  useToast,
+  Count,
+  done,
+  FormDialog,
+  failed,
+  Muted,
+  Page,
+  PhotoField,
+  ruled,
+  TextLink,
   Waiting,
 } from '../_components/ui';
 import {
@@ -41,8 +62,8 @@ import { baht, shortDate } from '../_lib/format';
 const CONDITIONS = Object.entries(CONDITION_LABEL) as [Condition, string][];
 const PLACES = ['บ้าน', 'ห้องน้ำ', 'ครัว', 'ลาน', 'ห้องเก็บของ'];
 
-function ItemSheet({ item, onClose }: { item: Item | null; onClose: () => void }) {
-  const [d, setD] = useState({
+function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void }) {
+  const [start] = useState({
     name: item?.name ?? '',
     kind: item?.kind ?? ('asset' as Item['kind']),
     location: item?.location ?? '',
@@ -53,20 +74,19 @@ function ItemSheet({ item, onClose }: { item: Item | null; onClose: () => void }
     note: item?.note ?? '',
     fileId: item?.fileId ?? null,
   });
+  const [d, setD] = useState(start);
   const [error, setError] = useState('');
   const save = useSaveItem();
   const remove = useRemoveItem();
   const upload = useUpload();
-  const toast = useToast();
   const up = (o: Partial<typeof d>) => {
     setError('');
     setD((p) => ({ ...p, ...o }));
   };
-  const failed = (e: unknown) => setError(messageOf(e));
+  const problem = (e: unknown) => setError(messageOf(e));
   const supply = d.kind === 'supply';
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  function submit() {
     const checked = itemSchema.safeParse({
       ...d,
       quantity: Number(d.quantity),
@@ -78,356 +98,457 @@ function ItemSheet({ item, onClose }: { item: Item | null; onClose: () => void }
       { ...checked.data, id: item?.id },
       {
         onSuccess: () => {
-          toast('บันทึกแล้ว');
+          done('บันทึกแล้ว');
           onClose();
         },
-        onError: failed,
+        onError: problem,
       },
     );
   }
   return (
-    <Sheet title={item ? 'แก้ข้อมูลของ' : 'เพิ่มของ'} onClose={onClose}>
-      <form onSubmit={submit} noValidate>
-        <label className="field">
-          ชื่อของ
-          <input
-            value={d.name}
-            maxLength={100}
-            placeholder="เช่น พัดลม ผ้าเช็ดตัว สบู่"
-            onChange={(e) => up({ name: e.target.value })}
-          />
-        </label>
-        <Choices
-          label="ชนิด"
-          value={d.kind}
-          onChange={(kind) => up({ kind })}
-          options={[
-            ['asset', 'ของใช้ประจำ'],
-            ['supply', 'ใช้แล้วหมดไป'],
-          ]}
+    <FormDialog
+      title={item ? 'แก้ข้อมูลของ' : 'เพิ่มของ'}
+      submit="บันทึก"
+      size="md"
+      onSubmit={submit}
+      onClose={onClose}
+      dirty={(Object.keys(d) as (keyof typeof d)[]).some((k) => d[k] !== start[k])}
+      busy={save.isPending}
+      blocked={upload.isPending}
+      error={error}
+      start={
+        item && (
+          <ConfirmButton
+            size="md"
+            title={`เอา${item.name}ออก`}
+            description="ของจะหายจากรายการและจากการเช็กหลังลูกค้าออก"
+            confirm="เอาออก"
+            onConfirm={async () => {
+              await remove.mutateAsync(item.id);
+              done('เอาออกจากรายการแล้ว');
+              onClose();
+            }}
+          >
+            เอาออกจากรายการ
+          </ConfirmButton>
+        )
+      }
+    >
+      <Field label="ชื่อของ">
+        <Input
+          value={d.name}
+          maxLength={100}
+          placeholder="เช่น พัดลม ผ้าเช็ดตัว สบู่"
+          onChange={(e) => up({ name: e.target.value })}
         />
-        <div className="pair">
-          <AmountField
-            label="จำนวนที่มี"
+      </Field>
+      <Choices
+        label="ชนิด"
+        value={d.kind}
+        onChange={(kind) => up({ kind })}
+        options={[
+          ['asset', 'ของใช้ประจำ'],
+          ['supply', 'ใช้แล้วหมดไป'],
+        ]}
+      />
+      <div className="grid gap-inline-md sm:grid-cols-2">
+        <Field label="จำนวนที่มี">
+          <Input
+            inputMode="numeric"
+            autoComplete="off"
             value={d.quantity}
-            onChange={(quantity) => up({ quantity })}
+            onChange={(e) => up({ quantity: e.target.value.replace(/\D/g, '') })}
           />
-          {supply && (
-            <AmountField label="เตือนเมื่อเหลือ" value={d.lowAt} onChange={(lowAt) => up({ lowAt })} />
-          )}
-        </div>
-        <label className="field">
-          อยู่ตรงไหน
-          <input
+        </Field>
+        {supply && (
+          <Field label="เตือนเมื่อเหลือ" markOptional>
+            <Input
+              inputMode="numeric"
+              autoComplete="off"
+              value={d.lowAt}
+              onChange={(e) => up({ lowAt: e.target.value.replace(/\D/g, '') })}
+            />
+          </Field>
+        )}
+      </div>
+      <div className="flex flex-col gap-stack-sm">
+        <Field label="อยู่ตรงไหน" markOptional>
+          <Input
             value={d.location}
             maxLength={100}
             onChange={(e) => up({ location: e.target.value })}
           />
-        </label>
-        <div className="chips">
+        </Field>
+        <div className="flex flex-wrap gap-inline-xs">
           {PLACES.map((p) => (
-            <button
+            <Tag
               key={p}
-              type="button"
-              aria-pressed={d.location === p}
-              onClick={() => up({ location: p })}
+              selected={d.location === p}
+              onSelectedChange={(on) => up({ location: on ? p : '' })}
             >
               {p}
-            </button>
+            </Tag>
           ))}
         </div>
-        {!supply && (
-          <>
-            <Choices
-              label="สภาพ"
-              options={CONDITIONS}
-              value={d.condition}
-              onChange={(condition) => up({ condition })}
-            />
-            <Switch
-              label="เช็กทุกครั้งที่ลูกค้าออก"
-              checked={d.inCheck}
-              onChange={(inCheck) => up({ inCheck })}
-            />
-          </>
-        )}
-        <label className="field">
-          โน้ต (ไม่ใส่ก็ได้)
-          <input value={d.note} maxLength={500} onChange={(e) => up({ note: e.target.value })} />
-        </label>
-        <div className="actions">
-          {d.fileId && <Photo id={d.fileId} alt={d.name || 'รูปของ'} />}
-          <PhotoPicker
-            busy={upload.isPending}
-            onPick={(file) =>
-              upload.mutate(
-                { kind: 'item', file },
-                { onSuccess: ({ id }) => up({ fileId: id }), onError: failed },
-              )
-            }
-          >
-            {d.fileId ? 'เปลี่ยนรูป' : 'ใส่รูป'}
-          </PhotoPicker>
-        </div>
-        <ErrorText>{error}</ErrorText>
-        <button type="submit" className="primary" disabled={save.isPending || upload.isPending}>
-          บันทึก
-        </button>
-        {item && (
-          <ConfirmButton
-            confirm="ยืนยันเอาออก"
-            disabled={remove.isPending}
-            onConfirm={() =>
-              remove.mutate(item.id, {
-                onSuccess: () => {
-                  toast('เอาออกจากรายการแล้ว');
-                  onClose();
-                },
-                onError: failed,
-              })
-            }
-          >
-            เอาออกจากรายการ
-          </ConfirmButton>
-        )}
-      </form>
-    </Sheet>
+      </div>
+      {!supply && (
+        <>
+          <Choices
+            label="สภาพ"
+            options={CONDITIONS}
+            value={d.condition}
+            onChange={(condition) => up({ condition })}
+          />
+          <Switch
+            label="เช็กทุกครั้งที่ลูกค้าออก"
+            checked={d.inCheck}
+            onCheckedChange={(inCheck) => up({ inCheck })}
+          />
+        </>
+      )}
+      <Field label="โน้ต" markOptional>
+        <Input value={d.note} maxLength={500} onChange={(e) => up({ note: e.target.value })} />
+      </Field>
+      <PhotoField
+        optional
+        label="รูปของ"
+        photo={d.fileId ? { id: d.fileId, alt: d.name || 'รูปของ' } : null}
+        busy={upload.isPending}
+        onPick={(file) =>
+          upload.mutate(
+            { kind: 'item', file },
+            { onSuccess: ({ id }) => up({ fileId: id }), onError: problem },
+          )
+        }
+      />
+    </FormDialog>
   );
 }
+
+const itemNote = (i: Item) =>
+  i.kind === 'supply'
+    ? i.lowAt === null
+      ? 'ใช้แล้วหมดไป'
+      : `เตือนเมื่อเหลือ ${i.lowAt}`
+    : `${CONDITION_LABEL[i.condition]}${i.inCheck ? '' : ' ไม่อยู่ในรายการเช็ก'}`;
+
+const ITEM_FILTERS = [
+  { value: 'all', label: 'ของทุกชนิด' },
+  { value: 'asset', label: 'ของใช้ประจำ' },
+  { value: 'supply', label: 'ใช้แล้วหมดไป' },
+  { value: 'low', label: 'ใกล้หมด' },
+];
 
 function Items({ onEdit }: { onEdit: (i: Item) => void }) {
   const items = useItems();
   const repairs = useRepairs().data;
-  const adjust = useAdjustItem();
-  const toast = useToast();
+  const { mutate: adjust, isPending: adjusting } = useAdjustItem();
+  const [search, setSearch] = useState('');
+  const [place, setPlace] = useState('all');
+  const [kind, setKind] = useState('all');
+  const columns = useMemo<ColumnDef<Item>[]>(
+    () => [
+      {
+        id: 'name',
+        header: 'ของ',
+        accessorFn: (i) => i.name,
+        cell: ({ row: { original: i } }) => (
+          <span className="flex items-center gap-inline-md">
+            {i.fileId && (
+              <img
+                src={fileUrl(i.fileId)}
+                alt=""
+                loading="lazy"
+                className="size-control-lg rounded-control-sm object-cover"
+              />
+            )}
+            <span className="flex flex-col items-start">
+              <button
+                type="button"
+                onClick={() => onEdit(i)}
+                className="wds-focus-ring rounded-control-sm text-start underline-offset-2 hover:underline"
+              >
+                {i.name}
+              </button>
+              {i.note && <span className="text-caption text-text-secondary">{i.note}</span>}
+            </span>
+          </span>
+        ),
+      },
+      {
+        id: 'place',
+        header: 'อยู่ที่',
+        accessorFn: (i) => i.location || 'ยังไม่ได้ระบุ',
+      },
+      {
+        id: 'state',
+        header: 'สภาพ',
+        accessorFn: itemNote,
+        cell: ({ row: { original: i } }) => (
+          <span className="inline-flex flex-wrap items-center gap-inline-xs">
+            {itemNote(i)}
+            {isLow(i) && <Badge tone="warning">ใกล้หมด</Badge>}
+            {repairs?.some((r) => r.itemId === i.id && !r.doneOn) && (
+              <Badge tone="warning">มีงานซ่อมค้าง</Badge>
+            )}
+          </span>
+        ),
+      },
+      {
+        id: 'quantity',
+        header: 'จำนวน',
+        accessorFn: (i) => i.quantity,
+        cell: ({ row: { original: i } }) =>
+          i.kind === 'supply' ? (
+            <Count
+              value={i.quantity}
+              less={`ใช้${i.name}ไป 1`}
+              more={`เติม${i.name} 1`}
+              busy={adjusting}
+              onChange={(n) => adjust({ id: i.id, by: n - i.quantity }, { onError: failed })}
+            />
+          ) : (
+            i.quantity
+          ),
+        meta: { numeric: true },
+      },
+    ],
+    [onEdit, repairs, adjust, adjusting],
+  );
   const list = items.data;
   if (!list) return <Waiting error={items.error} retry={() => void items.refetch()} />;
-  if (list.length === 0)
-    return (
-      <p className="muted pad">
-        ยังไม่มีรายการของ เริ่มจากของที่ต้องเช็กทุกครั้งหลังลูกค้าออก เช่น ผ้าเช็ดตัว พัดลม เครื่องครัว
-      </p>
-    );
-  const places = [...new Set(list.map((i) => i.location))];
-  const change = (id: number, by: number) =>
-    adjust.mutate({ id, by }, { onError: (e) => toast(messageOf(e)) });
+  const q = search.trim().toLowerCase();
+  const shown = list.filter(
+    (i) =>
+      `${i.name} ${i.note}`.toLowerCase().includes(q) &&
+      (place === 'all' || i.location === place) &&
+      (kind === 'all' || (kind === 'low' ? isLow(i) : i.kind === kind)),
+  );
+  const places = [...new Set(list.map((i) => i.location).filter(Boolean))];
   return (
-    <div className="places">
-      {places.map((place) => (
-        <section key={place}>
-          <h2>{place || 'ยังไม่ได้ระบุที่'}</h2>
-          <ul className="list items">
-            {list
-              .filter((i) => i.location === place)
-              .map((i) => (
-                <li key={i.id}>
-                  <button type="button" onClick={() => onEdit(i)}>
-                    {i.fileId && <img src={fileUrl(i.fileId)} alt="" loading="lazy" />}
-                    <span>
-                      <b>{i.name}</b>
-                      {isLow(i) && <span className="tag low">ใกล้หมด</span>}
-                      <small>
-                        {i.kind === 'supply'
-                          ? i.lowAt === null
-                            ? 'ใช้แล้วหมดไป'
-                            : `เตือนเมื่อเหลือ ${i.lowAt}`
-                          : `${CONDITION_LABEL[i.condition]}${i.inCheck ? '' : ' ไม่อยู่ในรายการเช็ก'}`}
-                      </small>
-                      {repairs?.some((r) => r.itemId === i.id && !r.doneOn) && (
-                        <small>มีงานซ่อมค้าง</small>
-                      )}
-                      {i.note && <small>{i.note}</small>}
-                    </span>
-                  </button>
-                  {i.kind === 'supply' ? (
-                    <span className="count">
-                      <button
-                        type="button"
-                        aria-label={`ใช้${i.name}ไป 1`}
-                        disabled={i.quantity === 0 || adjust.isPending}
-                        onClick={() => change(i.id, -1)}
-                      >
-                        −
-                      </button>
-                      <output>{i.quantity}</output>
-                      <button
-                        type="button"
-                        aria-label={`เติม${i.name} 1`}
-                        disabled={adjust.isPending}
-                        onClick={() => change(i.id, 1)}
-                      >
-                        +
-                      </button>
-                    </span>
-                  ) : (
-                    <b className="quantity">{i.quantity}</b>
-                  )}
-                </li>
-              ))}
-          </ul>
-        </section>
-      ))}
-    </div>
+    <DataTable
+      caption="ของทั้งหมด"
+      data={shown}
+      columns={columns}
+      getRowId={(i) => String(i.id)}
+      pageSize={30}
+      toolbar={
+        <DataTableToolbar
+          foldFilters
+          search={{ label: 'ค้นหาของ', value: search, onChange: setSearch }}
+          filters={[
+            {
+              id: 'place',
+              label: 'อยู่ที่',
+              value: place,
+              onChange: setPlace,
+              options: [
+                { value: 'all', label: 'ทุกที่' },
+                ...places.map((p) => ({ value: p, label: p })),
+              ],
+            },
+            {
+              id: 'kind',
+              label: 'ชนิด',
+              value: kind,
+              onChange: setKind,
+              options: ITEM_FILTERS,
+            },
+          ]}
+        />
+      }
+      empty={
+        list.length > 0 ? (
+          <EmptyState size="sm" variant="no-results" title="ไม่พบของที่ค้นหา" />
+        ) : (
+          <EmptyState
+            size="sm"
+            title="ยังไม่มีรายการของ"
+            description="เริ่มจากของที่ต้องเช็กทุกครั้งหลังลูกค้าออก เช่น ผ้าเช็ดตัว พัดลม เครื่องครัว"
+          />
+        )
+      }
+    />
   );
 }
 
-function RepairSheet({ onClose }: { onClose: () => void }) {
+const NO_ITEM = 'none';
+
+function RepairDialog({ onClose }: { onClose: () => void }) {
   const items = useItems();
   const add = useAddRepair();
-  const toast = useToast();
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const [itemId, setItemId] = useState('');
+  const [itemId, setItemId] = useState(NO_ITEM);
   return (
-    <Sheet title="เพิ่มงานซ่อม" onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          add.mutate(
-            { title, note, itemId: itemId ? Number(itemId) : null },
-            {
-              onSuccess: () => {
-                toast('เพิ่มงานซ่อมแล้ว');
-                onClose();
-              },
+    <FormDialog
+      title="เพิ่มงานซ่อม"
+      submit="บันทึก"
+      size="md"
+      onClose={onClose}
+      dirty={!!title || !!note}
+      busy={add.isPending}
+      blocked={!title.trim()}
+      error={add.error?.message}
+      onSubmit={() =>
+        add.mutate(
+          { title, note, itemId: itemId === NO_ITEM ? null : Number(itemId) },
+          {
+            onSuccess: () => {
+              done('เพิ่มงานซ่อมแล้ว');
+              onClose();
             },
-          );
-        }}
-      >
-        <label className="field">
-          ซ่อมอะไร
-          <input
-            value={title}
-            maxLength={150}
-            placeholder="เช่น ก๊อกน้ำรั่ว"
-            onChange={(e) => setTitle(e.target.value)}
+          },
+        )
+      }
+    >
+      <Field label="ซ่อมอะไร">
+        <Input
+          value={title}
+          maxLength={150}
+          placeholder="เช่น ก๊อกน้ำรั่ว"
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </Field>
+      {!!items.data?.length && (
+        <Field label="ของในรายการ">
+          <Select
+            value={itemId}
+            onValueChange={setItemId}
+            options={[
+              { value: NO_ITEM, label: 'ไม่เกี่ยวกับของในรายการ' },
+              ...items.data.map((i) => ({ value: String(i.id), label: i.name })),
+            ]}
           />
-        </label>
-        {!!items.data?.length && (
-          <label className="field">
-            ของในรายการ (ไม่เลือกก็ได้)
-            <select value={itemId} onChange={(e) => setItemId(e.target.value)}>
-              <option value="">ไม่เกี่ยวกับของในรายการ</option>
-              {items.data.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="field">
-          โน้ต (ไม่ใส่ก็ได้)
-          <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-        </label>
-        <ErrorText>{add.error?.message}</ErrorText>
-        <button type="submit" className="primary" disabled={!title.trim() || add.isPending}>
-          บันทึก
-        </button>
-      </form>
-    </Sheet>
+        </Field>
+      )}
+      <Field label="โน้ต" markOptional>
+        <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+    </FormDialog>
   );
 }
 
-function FinishSheet({ repair, onClose }: { repair: Repair; onClose: () => void }) {
+function FinishDialog({ repair, onClose }: { repair: Repair; onClose: () => void }) {
   const [cost, setCost] = useState('');
   const finish = useFinishRepair();
-  const toast = useToast();
   return (
-    <Sheet title="ซ่อมเสร็จแล้ว" onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          finish.mutate(
-            { id: repair.id, cost: Number(cost) || null },
-            {
-              onSuccess: () => {
-                toast(Number(cost) ? 'ปิดงานซ่อม และลงเป็นรายจ่ายแล้ว' : 'ปิดงานซ่อมแล้ว');
-                onClose();
-              },
+    <FormDialog
+      title="ซ่อมเสร็จแล้ว"
+      submit="บันทึกว่าซ่อมเสร็จ"
+      onClose={onClose}
+      busy={finish.isPending}
+      error={finish.error?.message}
+      onSubmit={() =>
+        finish.mutate(
+          { id: repair.id, cost: Number(cost) || null },
+          {
+            onSuccess: () => {
+              done(Number(cost) ? 'ปิดงานซ่อม และลงเป็นรายจ่ายแล้ว' : 'ปิดงานซ่อมแล้ว');
+              onClose();
             },
-          );
-        }}
-      >
-        <p>{repair.title}</p>
-        <AmountField label="ค่าซ่อม (บาท) ไม่เสียเงินเว้นว่างไว้" value={cost} onChange={setCost} />
-        <p className="muted">ค่าซ่อมลงเป็นรายจ่ายของวันนี้ให้เอง</p>
-        <ErrorText>{finish.error?.message}</ErrorText>
-        <button type="submit" className="primary" disabled={finish.isPending}>
-          บันทึกว่าซ่อมเสร็จ
-        </button>
-      </form>
-    </Sheet>
+          },
+        )
+      }
+    >
+      <p>{repair.title}</p>
+      <AmountField
+        label="ค่าซ่อม"
+        optional
+        hint="ลงเป็นรายจ่ายของวันนี้ให้เอง ไม่เสียเงินเว้นว่างไว้"
+        value={cost}
+        onChange={setCost}
+      />
+    </FormDialog>
+  );
+}
+
+function RepairRows({ list, end }: { list: Repair[]; end: (r: Repair) => ReactNode }) {
+  return (
+    <ul className={ruled}>
+      {list.map((r) => (
+        <li
+          key={r.id}
+          className="flex flex-wrap items-center justify-between gap-inline-md py-inset-sm first:pt-0 last:pb-0"
+        >
+          <span className="min-w-0">
+            <b className="text-label-lg">{r.title}</b>
+            {r.note && <Muted>{r.note}</Muted>}
+            <Muted>
+              แจ้ง {shortDate(r.reportedOn)}
+              {r.bookingId && (
+                <>
+                  {' '}
+                  หลัง{' '}
+                  <TextLink href={`/admin/bookings/${r.bookingId}`}>การจอง {r.bookingId}</TextLink>
+                </>
+              )}
+            </Muted>
+          </span>
+          {end(r)}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function Repairs() {
   const repairs = useRepairs();
   const remove = useRemoveRepair();
-  const toast = useToast();
   const [finishing, setFinishing] = useState<Repair | null>(null);
+  const [removing, setRemoving] = useState<Repair | null>(null);
   const list = repairs.data;
   if (!list) return <Waiting error={repairs.error} retry={() => void repairs.refetch()} />;
   const open = list.filter((r) => !r.doneOn);
-  const done = list.filter((r) => r.doneOn);
-  const about = (r: Repair) => (
-    <span>
-      <b>{r.title}</b>
-      {r.note && <small>{r.note}</small>}
-      <small>
-        แจ้ง {shortDate(r.reportedOn)}
-        {r.bookingId && (
-          <>
-            {' '}
-            หลัง <Link href={`/admin/bookings/${r.bookingId}`}>การจอง {r.bookingId}</Link>
-          </>
-        )}
-      </small>
-    </span>
-  );
+  const finished = list.filter((r) => r.doneOn);
   return (
     <>
-      <section>
-        <h2>ยังไม่เสร็จ</h2>
-        {open.length === 0 && <p className="muted">ไม่มีงานซ่อมค้าง</p>}
-        <ul className="list">
-          {open.map((r) => (
-            <li key={r.id} className="row repair">
-              {about(r)}
-              <span className="end">
-                <ConfirmButton
-                  label={`ลบงานซ่อม ${r.title}`}
-                  confirm="ยืนยันลบ"
-                  disabled={remove.isPending}
-                  onConfirm={() => remove.mutate(r.id, { onError: (e) => toast(messageOf(e)) })}
-                >
-                  ลบ
-                </ConfirmButton>
-                <button type="button" onClick={() => setFinishing(r)}>
+      <SectionCard title="ยังไม่เสร็จ">
+        {open.length === 0 ? (
+          <EmptyState size="sm" variant="cleared" title="ไม่มีงานซ่อมค้าง" />
+        ) : (
+          <RepairRows
+            list={open}
+            end={(r) => (
+              <span className="flex items-center gap-inline-xs">
+                <Button variant="secondary" size="sm" onClick={() => setFinishing(r)}>
                   ซ่อมเสร็จแล้ว
-                </button>
+                </Button>
+                <ActionMenu
+                  label={`ทำอย่างอื่นกับงานซ่อม ${r.title}`}
+                  items={[{ label: 'ลบงานซ่อม', destructive: true, onSelect: () => setRemoving(r) }]}
+                />
               </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {done.length > 0 && (
-        <section>
-          <h2>ซ่อมแล้ว</h2>
-          <ul className="list">
-            {done.map((r) => (
-              <li key={r.id} className="row repair">
-                {about(r)}
-                <span className="nowrap">
-                  {r.cost > 0 ? baht(r.cost) : 'ไม่เสียเงิน'}
-                  <small>เสร็จ {shortDate(r.doneOn ?? '')}</small>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+            )}
+          />
+        )}
+      </SectionCard>
+      {finished.length > 0 && (
+        <SectionCard title="ซ่อมแล้ว">
+          <RepairRows
+            list={finished}
+            end={(r) => (
+              <span className="text-end">
+                {r.cost > 0 ? baht(r.cost) : 'ไม่เสียเงิน'}
+                <Muted>เสร็จ {shortDate(r.doneOn ?? '')}</Muted>
+              </span>
+            )}
+          />
+        </SectionCard>
       )}
-      {finishing && <FinishSheet repair={finishing} onClose={() => setFinishing(null)} />}
+      {finishing && <FinishDialog repair={finishing} onClose={() => setFinishing(null)} />}
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        tone="danger"
+        title="ลบงานซ่อม"
+        description={`${removing?.title ?? ''} จะหายจากรายการ เอากลับมาไม่ได้`}
+        confirmLabel="ลบ"
+        onConfirm={async () => {
+          if (removing) await remove.mutateAsync(removing.id);
+          done('ลบงานซ่อมแล้ว');
+        }}
+      />
     </>
   );
 }
@@ -437,36 +558,42 @@ export default function AssetsPage() {
   const [tab, setTab] = useState<'items' | 'repairs'>(
     searchParams.get('tab') === 'repairs' ? 'repairs' : 'items',
   );
-  const [sheet, setSheet] = useState<Item | 'item' | 'repair' | null>(null);
+  const [dialog, setDialog] = useState<Item | 'item' | 'repair' | null>(null);
   const items = useItems().data;
   const open = useRepairs().data?.filter((r) => !r.doneOn).length;
   return (
-    <main className="wide">
-      <div className="title">
-        <h1>ทรัพย์สิน</h1>
-        <button
-          type="button"
-          className="primary"
-          onClick={() => setSheet(tab === 'items' ? 'item' : 'repair')}
-        >
-          {tab === 'items' ? 'เพิ่มของ' : 'เพิ่มงานซ่อม'}
-        </button>
-      </div>
-      <Choices
-        label="ดูอะไร"
-        value={tab}
-        onChange={setTab}
-        options={[
-          ['items', items?.length ? `ของทั้งหมด ${items.length}` : 'ของทั้งหมด'],
-          ['repairs', open ? `งานซ่อม ${open}` : 'งานซ่อม'],
-        ]}
+    <Page>
+      <PageHeader
+        className="mb-0"
+        title="ทรัพย์สิน"
+        action={
+          <Button
+            iconStart={<PlusIcon size="sm" />}
+            onClick={() => setDialog(tab === 'items' ? 'item' : 'repair')}
+          >
+            {tab === 'items' ? 'เพิ่มของ' : 'เพิ่มงานซ่อม'}
+          </Button>
+        }
+        tabs={
+          <SegmentedControl
+            aria-label="ดูอะไร"
+            value={tab}
+            onValueChange={setTab}
+            options={[
+              { value: 'items', label: items ? `ของทั้งหมด ${items.length}` : 'ของทั้งหมด' },
+              { value: 'repairs', label: open ? `งานซ่อม ${open}` : 'งานซ่อม' },
+            ]}
+          />
+        }
       />
-      {tab === 'items' ? <Items onEdit={setSheet} /> : <Repairs />}
-      {sheet === 'repair' ? (
-        <RepairSheet onClose={() => setSheet(null)} />
+      {tab === 'items' ? <Items onEdit={setDialog} /> : <Repairs />}
+      {dialog === 'repair' ? (
+        <RepairDialog onClose={() => setDialog(null)} />
       ) : (
-        sheet && <ItemSheet item={sheet === 'item' ? null : sheet} onClose={() => setSheet(null)} />
+        dialog && (
+          <ItemDialog item={dialog === 'item' ? null : dialog} onClose={() => setDialog(null)} />
+        )
       )}
-    </main>
+    </Page>
   );
 }

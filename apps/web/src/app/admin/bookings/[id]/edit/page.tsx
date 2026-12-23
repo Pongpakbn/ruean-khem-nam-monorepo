@@ -1,11 +1,11 @@
 'use client';
 
+import { EmptyState, PageHeader } from '@pongpakbn/ui';
 import type { BookingDetail } from '@rkn/shared';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { BookingForm } from '../../../_components/BookingForm';
-import { Waiting } from '../../../_components/ui';
+import { Page, RouterLink, Waiting } from '../../../_components/ui';
 import { useBooking, useSettings } from '../../../_lib/api';
 
 export default function EditBookingPage() {
@@ -16,11 +16,13 @@ export default function EditBookingPage() {
   const [start, setStart] = useState<BookingDetail | null>(null);
   if (!start && booking.data && !booking.isPlaceholderData) setStart(booking.data);
   return (
-    <main className="narrow has-bar form-page">
-      <Link className="back" href={`/admin/bookings/${id}`}>
-        ‹ กลับ
-      </Link>
-      <h1>แก้การจอง</h1>
+    <Page>
+      <PageHeader
+        className="mb-0"
+        back={{ href: `/admin/bookings/${id}`, label: 'กลับ', as: RouterLink }}
+        title="แก้การจอง"
+        description={start?.guestName}
+      />
       {!settings.data || !start ? (
         <Waiting
           error={settings.error ?? booking.error}
@@ -32,8 +34,8 @@ export default function EditBookingPage() {
       ) : start.editable ? (
         <BookingForm settings={settings.data} booking={start} />
       ) : (
-        <p>รายการนี้จบแล้ว แก้ไม่ได้</p>
+        <EmptyState title="รายการนี้จบแล้ว แก้ไม่ได้" />
       )}
-    </main>
+    </Page>
   );
 }

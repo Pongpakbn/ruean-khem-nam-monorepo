@@ -1,17 +1,14 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { BookingPanel } from '../../_components/BookingPanel';
+import { Page } from '../../_components/ui';
 
 export default function BookingPage() {
   const { id } = useParams<{ id: string }>();
   return (
-    <main className="narrow detail">
-      <Link className="back" href="/admin/bookings">
-        ‹ การจอง
-      </Link>
-      <BookingPanel id={id} heading="h1" />
-    </main>
+    <Page>
+      <BookingPanel id={id} />
+    </Page>
   );
 }

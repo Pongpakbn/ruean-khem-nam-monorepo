@@ -1,3 +1,20 @@
+'use client';
+
+import { CalendarIcon } from '@pongpakbn/icons';
+import {
+  Alert,
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  Field,
+  Input,
+  SectionCard,
+  Switch,
+  Textarea,
+} from '@pongpakbn/ui';
 import {
   addDays,
   addMonths,
@@ -15,7 +32,7 @@ import {
   todayInThailand,
 } from '@rkn/shared';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   messageOf,
@@ -24,10 +41,11 @@ import {
   useCustomers,
   useEditBooking,
 } from '../_lib/api';
-import { baht, nightsText, shortDate, useNow } from '../_lib/format';
+import { baht, monthName, nightsText, shortDate, useNow } from '../_lib/format';
+import { monthRange, monthStart, type NightRange, pickNight } from '../_lib/nights';
 import { useWide } from '../_lib/useWide';
-import { MonthGrid, monthRange, monthStart, type NightRange, pickNight } from './MonthGrid';
-import { Choices, ErrorText, Sheet, Stepper, Switch, useToast } from './ui';
+import { MonthCard, MonthGrid, MonthNav } from './Month';
+import { ActionBar, Choices, Column, CountField, done, Split } from './ui';
 
 interface Draft extends Omit<Stay, 'checkIn' | 'checkOut'> {
   checkIn: string | null;
@@ -43,72 +61,99 @@ const SOURCES = [
   ['other', 'อื่น ๆ'],
 ] as const;
 
-function DatePicker({
-  range,
-  onRange,
-  booking,
-}: {
-  range: NightRange | null;
-  onRange: (range: NightRange | null) => void;
-  booking?: BookingDetail;
-}) {
+/** เลือกคืนในปฏิทิน เห็นว่าคืนไหนมีคนจองแล้ว */
+function useNightPicker(
+  range: NightRange | null,
+  onRange: (range: NightRange | null) => void,
+  booking?: BookingDetail,
+) {
   const today = todayInThailand(useNow());
   const [month, setMonth] = useState(monthStart(range?.from ?? today));
   const calendar = useCalendar(addMonths(month, -1), monthRange(addMonths(month, 1)).to);
   // คืนของรายการนี้เองนับว่าว่าง เลื่อนเหลื่อมกันได้
-  const nights = calendar.data?.nights.filter((n) => !booking || n.bookingId !== booking.id);
-  const taken = new Set(nights?.map((n) => n.night));
+  const nights = calendar.data?.nights.filter((n) => !booking || n.bookingId !== booking.id) ?? [];
+  const taken = new Set(nights.map((n) => n.night));
   const staying = booking?.status === 'checked_in';
   const free = (night: string) =>
-    !taken.has(night) && (night >= today || (staying && night >= (booking?.checkIn ?? night)));
+    !!calendar.data &&
+    !taken.has(night) &&
+    (night >= today || (staying && night >= (booking?.checkIn ?? night)));
   const pick = (night: string) => {
     if (!staying || !booking) return onRange(pickNight(range, night, free));
     if (nightsOf(booking.checkIn, addDays(night, 1)).every(free))
       onRange({ from: booking.checkIn, to: night });
   };
-  return (
-    <>
-      <p className="muted">{staying ? 'แตะคืนสุดท้ายที่พัก' : 'แตะคืนแรก ถ้าพักหลายคืนให้แตะคืนสุดท้ายต่อ'}</p>
-      <MonthGrid
-        month={month}
-        onMonth={setMonth}
-        calendar={calendar.data && { ...calendar.data, nights: nights ?? [] }}
-        today={today}
-        range={range}
-        canPick={free}
-        onPick={pick}
-      />
-    </>
-  );
+  return {
+    hint: staying ? 'กดคืนสุดท้ายที่พัก' : 'กดคืนแรก ถ้าพักหลายคืนให้กดคืนสุดท้ายต่อ',
+    calendar,
+    month,
+    setMonth,
+    today,
+    data: calendar.data && { ...calendar.data, nights },
+    press: (night: string) => (free(night) ? () => pick(night) : null),
+  };
+}
+
+interface PickerProps {
+  range: NightRange | null;
+  booking?: BookingDetail;
+}
+
+function DateCard({
+  range,
+  onRange,
+  booking,
+}: PickerProps & { onRange: (range: NightRange | null) => void }) {
+  const { setMonth, ...picker } = useNightPicker(range, onRange, booking);
+  return <MonthCard {...picker} onMonth={setMonth} range={range} />;
 }
 
 /** มือถือเลือกวันในแผ่นที่เลื่อนขึ้นมา แล้วกดยืนยัน */
-function DateSheet({
-  start,
+function DateDrawer({
+  range: start,
   booking,
   onPick,
   onClose,
-}: {
-  start: NightRange | null;
-  booking?: BookingDetail;
-  onPick: (range: NightRange) => void;
-  onClose: () => void;
-}) {
+}: PickerProps & { onPick: (range: NightRange) => void; onClose: () => void }) {
   const [range, setRange] = useState(start);
+  const p = useNightPicker(range, setRange, booking);
   return (
-    <Sheet title={booking?.status === 'checked_in' ? 'เปลี่ยนวันออก' : 'เลือกวัน'} onClose={onClose}>
-      <DatePicker range={range} onRange={setRange} booking={booking} />
-      <button
-        type="button"
-        className="primary"
-        disabled={!range}
-        onClick={() => range && onPick(range)}
-      >
-        {range
-          ? `เข้า ${shortDate(range.from)} ออก ${shortDate(addDays(range.to, 1))}`
-          : 'ยังไม่ได้เลือกวัน'}
-      </button>
-    </Sheet>
+    <Drawer open onOpenChange={(open) => !open && onClose()}>
+      <DrawerContent side="bottom" aria-describedby={undefined}>
+        <DrawerHeader>
+          <DrawerTitle>
+            {booking?.status === 'checked_in' ? 'เปลี่ยนวันออก' : 'เลือกวันเข้าพัก'}
+          </DrawerTitle>
+          <p className="text-body-sm text-text-secondary">{p.hint}</p>
+        </DrawerHeader>
+        <div className="flex items-center justify-between">
+          <p aria-live="polite" className="text-label-lg">
+            {monthName(p.month)}
+          </p>
+          <MonthNav month={p.month} onMonth={p.setMonth} today={p.today} />
+        </div>
+        {p.calendar.isError && (
+          <Alert tone="danger" role="alert" title="โหลดปฏิทินไม่ได้">
+            {p.calendar.error.message}
+          </Alert>
+        )}
+        <MonthGrid
+          month={p.month}
+          calendar={p.data}
+          loading={p.calendar.isPending || p.calendar.isPlaceholderData}
+          today={p.today}
+          press={p.press}
+          range={range}
+        />
+        <DrawerFooter>
+          <Button fullWidth disabled={!range} onClick={() => range && onPick(range)}>
+            {range
+              ? `เข้า ${shortDate(range.from)} ออก ${shortDate(addDays(range.to, 1))}`
+              : 'ยังไม่ได้เลือกวัน'}
+          </Button>
+        </DrawerFooter>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
@@ -144,7 +189,6 @@ export function BookingForm({
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const create = useCreateBooking();
   const edit = useEditBooking(booking?.id ?? '');
-  const toast = useToast();
   const up = (o: Partial<Draft>) => {
     setError(null);
     setDraft((d) => {
@@ -174,6 +218,12 @@ export function BookingForm({
   const stayChanged = !booking || stayKeys.some((k) => booking[k] !== draft[k]);
   const total = stayChanged ? price?.total : booking.total;
   const saving = create.isPending || edit.isPending;
+
+  // พาไปช่องที่ผิด
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (error?.field) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
+  }, [error]);
 
   const failed = (e: unknown) =>
     setError({ message: messageOf(e), field: e instanceof ApiError ? e.field : undefined });
@@ -208,7 +258,7 @@ export function BookingForm({
         { version: booking.version, ...fields },
         {
           onSuccess: () => {
-            toast('บันทึกแล้ว');
+            done('บันทึกแล้ว');
             router.replace(`/admin/bookings/${booking.id}`);
           },
           onError: failed,
@@ -219,7 +269,7 @@ export function BookingForm({
         { ...fields, source, waiveDeposit },
         {
           onSuccess: (b) => {
-            toast(waiveDeposit ? 'จองแล้ว' : 'กันวันไว้แล้ว รอมัดจำ');
+            done(waiveDeposit ? 'จองแล้ว' : 'กันวันไว้แล้ว รอมัดจำ');
             router.replace(`/admin/bookings/${b.id}`);
           },
           onError: failed,
@@ -227,154 +277,158 @@ export function BookingForm({
       );
   }
 
-  const invalid = (field: string) => (error?.field === field ? true : undefined);
-  const dateInvalid = invalid('checkIn') ?? invalid('checkOut');
+  const wrong = (field: string) => (error?.field === field ? error.message : undefined);
+  const dateWrong = wrong('checkIn') ?? wrong('checkOut');
+  const general =
+    error && !dateWrong && !wrong('guestName') && !wrong('phone') && !wrong('note')
+      ? error.message
+      : null;
   const dates =
     checkIn && checkOut ? (
-      <>
+      <span className="flex flex-wrap items-baseline gap-x-inline-lg gap-y-stack-xs">
         <span>
-          <small>เข้าพัก</small>
-          <b>{shortDate(checkIn)}</b>
+          เข้า <b className="text-label-lg">{shortDate(checkIn)}</b>
         </span>
         <span>
-          <small>ออก</small>
-          <b>{shortDate(checkOut)}</b>
+          ออก <b className="text-label-lg">{shortDate(checkOut)}</b>
         </span>
-        <span>{nightsText(checkIn, checkOut)}</span>
-      </>
+        <span className="text-text-secondary">{nightsText(checkIn, checkOut)}</span>
+      </span>
     ) : (
-      <b>{wide ? 'เลือกวันในปฏิทินก่อน' : 'เลือกวันเข้าพักและวันออก'}</b>
+      <span className="text-text-secondary">{wide ? 'เลือกคืนในปฏิทินก่อน' : 'ยังไม่ได้เลือกวัน'}</span>
     );
-  return (
-    <form onSubmit={submit} noValidate className="booking-form">
-      {wide && (
-        <div className="picker">
-          <DatePicker range={range} onRange={setRange} booking={booking} />
+  const history = known && (
+    <>
+      ลูกค้าเก่า {known.name} เคยมา {known.visits} ครั้ง
+      {known.noShows > 0 && ` เคยไม่มา ${known.noShows} ครั้ง`}
+      {known.note && ` โน้ต: ${known.note}`}
+    </>
+  );
+  const fields = (
+    <>
+      <SectionCard
+        title="วันเข้าพัก"
+        action={
+          !wide && (
+            <Button variant="secondary" size="sm" onClick={() => setPicking(true)}>
+              <CalendarIcon size="sm" />
+              {range ? 'เปลี่ยนวัน' : 'เลือกวัน'}
+            </Button>
+          )
+        }
+      >
+        <div aria-live="polite" className="text-body-md">
+          {dates}
         </div>
-      )}
-      <div className="fields">
-        {wide ? (
-          <div className="datepick" aria-live="polite" data-invalid={dateInvalid}>
-            {dates}
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="datepick"
-            aria-invalid={dateInvalid}
-            onClick={() => setPicking(true)}
-          >
-            {dates}
-          </button>
+        {dateWrong && <Alert tone="danger" role="alert" title={dateWrong} />}
+      </SectionCard>
+      <SectionCard title="พักแบบไหน">
+        <Switch
+          label="บ้านพัก"
+          description={`2 คน คืนละ ${baht(rates.cabinPrice)}`}
+          checked={draft.cabin}
+          onCheckedChange={(cabin) => up({ cabin })}
+        />
+        {draft.cabin && (
+          <CountField
+            label="เตียงเสริม"
+            hint={
+              rates.extraBedPrice === null ? 'ยังไม่ได้ตั้งราคา' : `เตียงละ ${baht(rates.extraBedPrice)}`
+            }
+            value={draft.extraBeds}
+            max={settings.extraBedCount ?? 20}
+            onChange={(extraBeds) => up({ extraBeds })}
+          />
         )}
-        <fieldset className="group">
-          <legend>พักแบบไหน</legend>
-          <Switch
-            label="บ้านพัก"
-            hint={`2 คน คืนละ ${baht(rates.cabinPrice)}`}
-            checked={draft.cabin}
-            onChange={(cabin) => up({ cabin })}
+        <CountField
+          label="คนกางเต็นท์"
+          hint={`คนละ ${baht(rates.campPrice)}`}
+          value={draft.campGuests}
+          max={settings.campMaxGuests ?? 200}
+          onChange={(campGuests) => up({ campGuests })}
+        />
+      </SectionCard>
+      <SectionCard title="ผู้จอง">
+        <Field label="ชื่อ" error={wrong('guestName')}>
+          <Input
+            value={draft.guestName}
+            maxLength={100}
+            autoComplete="off"
+            onChange={(e) => up({ guestName: e.target.value })}
           />
-          {draft.cabin && (
-            <Stepper
-              label="เตียงเสริม"
-              hint={
-                rates.extraBedPrice === null
-                  ? 'ยังไม่ได้ตั้งราคา'
-                  : `เตียงละ ${baht(rates.extraBedPrice)}`
-              }
-              value={draft.extraBeds}
-              max={settings.extraBedCount ?? 20}
-              onChange={(extraBeds) => up({ extraBeds })}
-            />
-          )}
-          <Stepper
-            label="คนกางเต็นท์"
-            hint={`คนละ ${baht(rates.campPrice)}`}
-            value={draft.campGuests}
-            max={settings.campMaxGuests ?? 200}
-            onChange={(campGuests) => up({ campGuests })}
+        </Field>
+        <Field label="เบอร์โทร" error={wrong('phone')} hint={history}>
+          <Input
+            type="tel"
+            value={draft.phone}
+            autoComplete="off"
+            onChange={(e) => up({ phone: e.target.value })}
           />
-        </fieldset>
-        <fieldset className="group who">
-          <legend>ผู้จอง</legend>
-          <label className="field">
-            ชื่อ
-            <input
-              value={draft.guestName}
-              maxLength={100}
-              autoComplete="off"
-              aria-invalid={invalid('guestName')}
-              onChange={(e) => up({ guestName: e.target.value })}
-            />
-          </label>
-          <label className="field">
-            เบอร์โทร
-            <input
-              type="tel"
-              value={draft.phone}
-              autoComplete="off"
-              aria-invalid={invalid('phone')}
-              onChange={(e) => up({ phone: e.target.value })}
-            />
-            {known && (
-              <small>
-                ลูกค้าเก่า {known.name} เคยมา {known.visits} ครั้ง
-                {known.noShows > 0 && ` เคยไม่มา ${known.noShows} ครั้ง`}
-                {known.note && ` โน้ต: ${known.note}`}
-              </small>
-            )}
-          </label>
-          <label className="field">
-            โน้ต
-            <textarea
-              rows={2}
-              maxLength={1000}
-              placeholder="เช่น มาถึงค่ำ มีเด็กเล็ก"
-              value={draft.note}
-              onChange={(e) => up({ note: e.target.value })}
-            />
-          </label>
-          {!booking && (
-            <Choices label="จองมาทางไหน" options={SOURCES} value={source} onChange={setSource} />
-          )}
-        </fieldset>
+        </Field>
+        <Field label="โน้ต" markOptional error={wrong('note')}>
+          <Textarea
+            rows={2}
+            maxLength={1000}
+            placeholder="เช่น มาถึงค่ำ มีเด็กเล็ก"
+            value={draft.note}
+            onChange={(e) => up({ note: e.target.value })}
+          />
+        </Field>
         {!booking && (
-          <fieldset className="group">
-            <legend>มัดจำ</legend>
-            <Switch
-              label="ไม่ต้องมัดจำ"
-              hint="ลูกค้าประจำหรือคนรู้จัก ยืนยันเลย"
-              checked={waiveDeposit}
-              onChange={setWaive}
-            />
-          </fieldset>
+          <Choices label="จองมาทางไหน" options={SOURCES} value={source} onChange={setSource} />
         )}
-        <ErrorText>{error?.message}</ErrorText>
-        <div className="actionbar">
-          <p>
-            <b>{total === undefined ? 'ยอดรวม' : `รวม ${baht(total)}`}</b>
-            <small>
-              {total === undefined
-                ? 'เลือกวันและแบบที่พักก่อน'
-                : booking
-                  ? total === booking.total
-                    ? 'ยอดเท่าเดิม'
-                    : `เดิม ${baht(booking.total)}`
-                  : waiveDeposit
-                    ? 'ไม่มัดจำ'
-                    : `มัดจำ ${baht(price?.deposit ?? 0)}`}
-              {price?.extraBedPricePending && ' ยังไม่รวมเตียงเสริม'}
-            </small>
-          </p>
-          <button type="submit" className="primary" disabled={saving}>
-            {saving ? 'กำลังบันทึก' : booking ? 'บันทึก' : waiveDeposit ? 'จองเลย' : 'กันวันไว้'}
-          </button>
-        </div>
-      </div>
+      </SectionCard>
+      {!booking && (
+        <SectionCard title="มัดจำ">
+          <Switch
+            label="ไม่ต้องมัดจำ"
+            description="ลูกค้าประจำหรือคนรู้จัก ยืนยันเลย"
+            checked={waiveDeposit}
+            onCheckedChange={setWaive}
+          />
+        </SectionCard>
+      )}
+      {general && (
+        <Alert tone="danger" role="alert" title="ยังไม่ได้บันทึก">
+          {general}
+        </Alert>
+      )}
+      <ActionBar
+        title={total === undefined ? 'ยอดรวม' : `รวม ${baht(total)}`}
+        hint={
+          <>
+            {total === undefined
+              ? 'เลือกวันและแบบที่พักก่อน'
+              : booking
+                ? total === booking.total
+                  ? 'ยอดเท่าเดิม'
+                  : `เดิม ${baht(booking.total)}`
+                : waiveDeposit
+                  ? 'ไม่มัดจำ'
+                  : `มัดจำ ${baht(price?.deposit ?? 0)}`}
+            {price?.extraBedPricePending && ' ยังไม่รวมเตียงเสริม'}
+          </>
+        }
+      >
+        <Button type="submit" loading={saving}>
+          {booking ? 'บันทึก' : waiveDeposit ? 'จองเลย' : 'กันวันไว้'}
+        </Button>
+      </ActionBar>
+    </>
+  );
+  return (
+    <form ref={form} onSubmit={submit} noValidate>
+      {wide ? (
+        <Split>
+          <DateCard range={range} onRange={setRange} booking={booking} />
+          <Column>{fields}</Column>
+        </Split>
+      ) : (
+        <Column>{fields}</Column>
+      )}
       {picking && !wide && (
-        <DateSheet
-          start={range}
+        <DateDrawer
+          range={range}
           booking={booking}
           onClose={() => setPicking(false)}
           onPick={(r) => {

@@ -1,132 +1,238 @@
-import { type BookingStatus, STATUS_LABEL } from '@rkn/shared';
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react';
-import { fileUrl } from '../_lib/api';
+'use client';
 
-/** แผ่นที่เลื่อนขึ้นจากล่างจอ กด Esc หรือแตะข้างนอกเพื่อปิด */
-export function Sheet({
+import { MinusIcon, PlusIcon } from '@pongpakbn/icons';
+import {
+  Alert,
+  AmountInput,
+  Badge,
+  Button,
+  type ButtonProps,
+  ConfirmDialog,
+  cn,
+  ErrorState,
+  Field,
+  FileDropzone,
+  IconButton,
+  type LinkComponent,
+  Modal,
+  ModalCancel,
+  ModalContent,
+  ModalFooter,
+  ModalForm,
+  ModalHeader,
+  ModalTitle,
+  Radio,
+  RadioGroup,
+  Skeleton,
+  toast,
+} from '@pongpakbn/ui';
+import { type BookingStatus, STATUS_LABEL } from '@rkn/shared';
+import Link from 'next/link';
+import { type ReactNode, useState } from 'react';
+import { fileUrl, messageOf } from '../_lib/api';
+
+/** ลิงก์ของ Next.js รับ href ได้กว้างกว่าที่ design system กำหนดไว้ */
+export const RouterLink = Link as unknown as LinkComponent;
+
+let last: ReturnType<typeof toast> | undefined;
+/** ทำสำเร็จ มีทีละอันและหายเร็ว บนมือถือจะได้ไม่บังปุ่มนาน */
+export const done = (title: string) => {
+  last?.dismiss();
+  last = toast({ tone: 'success', title, duration: 3000 });
+};
+export const failed = (error: unknown) =>
+  toast({ tone: 'danger', title: 'ทำไม่สำเร็จ', description: messageOf(error) });
+
+/** กรอบเดียวกันทุกหน้า */
+export const Page = ({ children }: { children: ReactNode }) => (
+  <main className="mx-auto flex w-full max-w-content flex-col gap-inline-lg p-inset-md md:p-inset-lg">
+    {children}
+  </main>
+);
+
+/** เนื้อหาหลักซ้าย เรื่องรองขวา มือถือเรียงลงมา */
+export const Split = ({ children }: { children: ReactNode }) => (
+  <div className="grid items-start gap-inline-lg lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    {children}
+  </div>
+);
+
+export const Column = ({ children }: { children: ReactNode }) => (
+  <div className="flex min-w-0 flex-col gap-inline-lg">{children}</div>
+);
+
+export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => (
+  <Link
+    href={href}
+    className="wds-focus-ring rounded-control-sm text-text-link underline underline-offset-2"
+  >
+    {children}
+  </Link>
+);
+
+export const Muted = ({ children }: { children: ReactNode }) => (
+  <p className="text-body-sm text-text-secondary">{children}</p>
+);
+
+export const StatusBadge = ({ status }: { status: BookingStatus }) => (
+  <Badge
+    tone={status.startsWith('pending') ? 'warning' : 'neutral'}
+    emphasis={status === 'checked_in' ? 'solid' : 'subtle'}
+  >
+    {STATUS_LABEL[status]}
+  </Badge>
+);
+
+/** รายการมีเส้นคั่นระหว่างแถว */
+export const ruled = 'flex flex-col divide-y divide-border-subtle';
+
+/** หัวข้อซ้าย ค่าขวา */
+export const Facts = ({ rows }: { rows: (readonly [string, ReactNode] | false)[] }) => (
+  <dl className={ruled}>
+    {rows
+      .filter((r) => r !== false)
+      .map(([k, v]) => (
+        <div
+          key={k}
+          className="flex items-baseline justify-between gap-inline-lg py-inset-sm first:pt-0 last:pb-0"
+        >
+          <dt className="shrink-0 text-body-sm text-text-secondary">{k}</dt>
+          <dd className="min-w-0 whitespace-pre-line break-words text-end text-body-md tabular-nums">
+            {v}
+          </dd>
+        </div>
+      ))}
+  </dl>
+);
+
+/** ระหว่างโหลดหรือโหลดไม่ได้ */
+export function Waiting({
+  error,
+  retry,
+  lines = 5,
+}: {
+  error: Error | null;
+  retry: () => void;
+  lines?: number;
+}) {
+  if (!error) return <Skeleton lines={lines} />;
+  return <ErrorState size="sm" live title="โหลดไม่ได้" description={error.message} onRetry={retry} />;
+}
+
+export const Problem = ({ children }: { children: ReactNode }) =>
+  children ? (
+    <Alert tone="danger" role="alert" title="ยังไม่ได้บันทึก">
+      {children}
+    </Alert>
+  ) : null;
+
+/** ฟอร์มในหน้าต่าง เปิดอยู่ตราบที่ถูกวาด ปิดตอนที่กรอกค้างไว้จะถามก่อน */
+export function FormDialog({
   title,
+  submit,
+  onSubmit,
   onClose,
   children,
+  error,
+  start,
+  size = 'sm',
+  danger = false,
+  dirty = false,
+  busy = false,
+  blocked = false,
 }: {
   title: string;
+  /** ข้อความบนปุ่มบันทึก */
+  submit: string;
+  onSubmit: () => void;
   onClose: () => void;
   children: ReactNode;
+  error?: ReactNode;
+  /** ปุ่มฝั่งซ้ายของแถวล่าง เช่น ลบ */
+  start?: ReactNode;
+  size?: 'sm' | 'md';
+  danger?: boolean;
+  dirty?: boolean;
+  busy?: boolean;
+  blocked?: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  useEffect(() => {
-    const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: dialog รับปุ่ม Esc เองผ่าน onCancel
-    <dialog
-      ref={ref}
-      className="sheet"
-      aria-labelledby={id}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="sheet-body">
-        <header>
-          <h2 id={id}>{title}</h2>
-          <button type="button" className="quiet" onClick={onClose}>
-            ปิด
-          </button>
-        </header>
-        {children}
-      </div>
-    </dialog>
+    <Modal open onOpenChange={(open) => !open && onClose()}>
+      <ModalContent size={size} aria-describedby={undefined} dirty={dirty}>
+        <ModalHeader>
+          <ModalTitle>{title}</ModalTitle>
+        </ModalHeader>
+        <ModalForm
+          noValidate
+          disabled={busy}
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSubmit();
+          }}
+          footer={
+            <ModalFooter>
+              {start && <div className="me-auto">{start}</div>}
+              <ModalCancel>ปิด</ModalCancel>
+              <Button
+                type="submit"
+                variant={danger ? 'danger' : 'primary'}
+                disabled={blocked}
+                loading={busy}
+              >
+                {submit}
+              </Button>
+            </ModalFooter>
+          }
+        >
+          {children}
+          <Problem>{error}</Problem>
+        </ModalForm>
+      </ModalContent>
+    </Modal>
   );
 }
 
-export function Stepper({
-  label,
-  hint,
-  value,
-  min = 0,
-  max,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: number;
-  min?: number;
-  max: number;
-  onChange: (n: number) => void;
+/** ปุ่มที่ย้อนไม่ได้ ถามก่อนทำ */
+export function ConfirmButton({
+  title,
+  description,
+  confirm,
+  onConfirm,
+  ...button
+}: Omit<ButtonProps, 'title' | 'onClick'> & {
+  title: string;
+  description: string;
+  confirm: string;
+  onConfirm: () => Promise<unknown>;
 }) {
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState<string>();
   return (
-    <fieldset className="row stepper">
-      <legend className="sr">{label}</legend>
-      <span aria-hidden="true">
-        {label}
-        {hint && <small>{hint}</small>}
-      </span>
-      <div>
-        <button
-          type="button"
-          aria-label={`ลด${label}`}
-          disabled={value <= min}
-          onClick={() => onChange(value - 1)}
-        >
-          −
-        </button>
-        <output aria-live="polite">{value}</output>
-        <button
-          type="button"
-          aria-label={`เพิ่ม${label}`}
-          disabled={value >= max}
-          onClick={() => onChange(value + 1)}
-        >
-          +
-        </button>
-      </div>
-    </fieldset>
-  );
-}
-
-export function Switch({
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <label className="row switch">
-      <span>
-        {label}
-        {hint && <small>{hint}</small>}
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        aria-checked={checked}
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
+    <>
+      <Button variant="ghost" size="sm" {...button} onClick={() => setOpen(true)} />
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        tone="danger"
+        title={title}
+        description={description}
+        confirmLabel={confirm}
+        errorMessage={problem}
+        onConfirm={async () => {
+          try {
+            await onConfirm();
+          } catch (e) {
+            setProblem(messageOf(e));
+            throw e;
+          }
+        }}
       />
-    </label>
+    </>
   );
 }
 
-export function Choices<T extends string>({
+/** เลือกหนึ่งอย่างในฟอร์ม เห็นทุกตัวเลือก */
+export const Choices = <T extends string>({
   label,
   options,
   value,
@@ -134,162 +240,228 @@ export function Choices<T extends string>({
 }: {
   label: string;
   options: readonly (readonly [T, string])[];
-  value: T;
+  value: T | '';
   onChange: (v: T) => void;
-}) {
-  return (
-    <fieldset className="choices">
-      <legend className="sr">{label}</legend>
-      {options.map(([v, text]) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
-          {text}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
+}) => (
+  <RadioGroup
+    legend={label}
+    variant="card"
+    orientation="horizontal"
+    value={value}
+    onValueChange={(v) => onChange(v as T)}
+  >
+    {options.map(([v, text]) => (
+      <Radio key={v} value={v} label={text} />
+    ))}
+  </RadioGroup>
+);
 
-/** ปุ่มที่ย้อนไม่ได้ กดครั้งแรกถามก่อน กดอีกครั้งจึงทำ */
-export function ConfirmButton({
-  children,
-  confirm,
-  disabled,
-  onConfirm,
+/** จำนวนเต็มบาท */
+export const AmountField = ({
   label,
+  hint,
+  optional,
+  value,
+  onChange,
 }: {
-  children: ReactNode;
-  confirm: string;
-  disabled?: boolean;
-  onConfirm: () => void;
-  label?: string;
-}) {
-  const [asking, setAsking] = useState(false);
-  useEffect(() => {
-    if (!asking) return;
-    const t = setTimeout(() => setAsking(false), 5000);
-    return () => clearTimeout(t);
-  }, [asking]);
-  return (
-    <button
-      type="button"
-      className={asking ? 'danger' : 'quiet'}
-      disabled={disabled}
-      aria-label={asking ? undefined : label}
-      onClick={() => {
-        if (asking) onConfirm();
-        setAsking(!asking);
-      }}
-    >
-      {asking ? confirm : children}
-    </button>
-  );
-}
+  label: string;
+  hint?: string;
+  optional?: boolean;
+  value: string;
+  onChange: (v: string) => void;
+}) => (
+  <Field label={label} hint={hint} markOptional={optional}>
+    <AmountInput decimalScale={0} value={value} onValueChange={(v) => onChange(v.value)} />
+  </Field>
+);
 
-/** ปุ่มเลือกรูปจากเครื่องหรือถ่ายใหม่ */
-export function PhotoPicker({
-  children,
-  busy,
-  onPick,
+/** ปุ่มลดและเพิ่มทีละหนึ่ง */
+export const Count = ({
+  value,
+  less,
+  more,
+  min = 0,
+  max = Number.POSITIVE_INFINITY,
+  busy = false,
+  onChange,
 }: {
-  children: ReactNode;
-  busy: boolean;
-  onPick: (file: File) => void;
-}) {
-  return (
-    <label className="button file" aria-disabled={busy}>
-      {busy ? 'กำลังส่งรูป' : children}
-      <input
-        type="file"
-        accept="image/*"
-        className="sr"
-        disabled={busy}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (file) onPick(file);
-        }}
-      />
-    </label>
-  );
-}
+  value: number;
+  /** ชื่อปุ่มสำหรับโปรแกรมอ่านจอ */
+  less: string;
+  more: string;
+  min?: number;
+  max?: number;
+  busy?: boolean;
+  onChange: (n: number) => void;
+}) => (
+  <span className="inline-flex items-center gap-inline-xs">
+    <IconButton
+      variant="secondary"
+      size="sm"
+      tooltip={false}
+      label={less}
+      icon={<MinusIcon />}
+      disabled={busy || value <= min}
+      onClick={() => onChange(value - 1)}
+    />
+    <output aria-live="polite" className="w-control-sm text-center text-label-lg tabular-nums">
+      {value}
+    </output>
+    <IconButton
+      variant="secondary"
+      size="sm"
+      tooltip={false}
+      label={more}
+      icon={<PlusIcon />}
+      disabled={busy || value >= max}
+      onClick={() => onChange(value + 1)}
+    />
+  </span>
+);
+
+export const CountField = ({
+  label,
+  hint,
+  ...count
+}: {
+  label: string;
+  hint?: string;
+  value: number;
+  min?: number;
+  max: number;
+  onChange: (n: number) => void;
+}) => (
+  <fieldset className="flex items-center justify-between gap-inline-md">
+    <legend className="sr-only">{label}</legend>
+    <span aria-hidden="true" className="flex flex-col">
+      <span className="text-label-md">{label}</span>
+      {hint && <span className="text-caption text-text-secondary">{hint}</span>}
+    </span>
+    <Count less={`ลด${label}`} more={`เพิ่ม${label}`} {...count} />
+  </fieldset>
+);
 
 /** รูปเล็ก กดแล้วดูเต็ม */
 export function Photo({ id, alt }: { id: string; alt: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="photo" onClick={() => setOpen(true)}>
-        <img src={fileUrl(id)} alt={alt} loading="lazy" />
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="wds-focus-ring block w-full overflow-hidden rounded-container-sm border border-border-default"
+      >
+        <img
+          src={fileUrl(id)}
+          alt={alt}
+          loading="lazy"
+          className="aspect-[4/3] w-full object-cover"
+        />
       </button>
-      {open && (
-        <Sheet title={alt} onClose={() => setOpen(false)}>
-          <img src={fileUrl(id)} alt={alt} />
-        </Sheet>
-      )}
+      <Modal open={open} onOpenChange={setOpen}>
+        <ModalContent size="lg" aria-describedby={undefined}>
+          <ModalHeader>
+            <ModalTitle>{alt}</ModalTitle>
+          </ModalHeader>
+          <div className="min-h-0 overflow-y-auto">
+            <img src={fileUrl(id)} alt={alt} className="w-full rounded-container-sm" />
+          </div>
+        </ModalContent>
+      </Modal>
     </>
   );
 }
 
-export const AmountField = ({
+/** ลากรูปมาวาง เลือกจากเครื่อง หรือถ่ายใหม่ */
+export const PhotoField = ({
   label,
-  value,
-  onChange,
+  hint,
+  optional = false,
+  photo,
+  busy,
+  onPick,
 }: {
   label: string;
-  value: string;
-  onChange: (v: string) => void;
+  hint?: string;
+  /** อยู่ในฟอร์มที่บันทึกได้โดยไม่ใส่รูป */
+  optional?: boolean;
+  /** รูปที่มีอยู่แล้ว */
+  photo?: { id: string; alt: string } | null;
+  busy: boolean;
+  onPick: (file: File) => void;
 }) => (
-  <label className="field">
-    {label}
-    <input
-      inputMode="numeric"
-      autoComplete="off"
-      value={value}
-      onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
-    />
-  </label>
-);
-
-export const StatusTag = ({ status }: { status: BookingStatus }) => (
-  <span className={`tag ${status}`}>{STATUS_LABEL[status]}</span>
-);
-
-export const ErrorText = ({ children }: { children: ReactNode }) =>
-  children ? (
-    <p className="error" role="alert">
-      {children}
-    </p>
-  ) : null;
-
-/** ระหว่างโหลดหรือโหลดไม่ได้ */
-export function Waiting({ error, retry }: { error: Error | null; retry: () => void }) {
-  if (!error) return <p className="muted pad">กำลังโหลด</p>;
-  return (
-    <div className="pad">
-      <ErrorText>{error.message}</ErrorText>
-      <button type="button" onClick={retry}>
-        ลองใหม่
-      </button>
+  <Field label={label} hint={hint} markOptional={optional} disabled={busy}>
+    <div className={cn('grid gap-inline-sm', photo && 'grid-cols-2')}>
+      {photo && <Photo id={photo.id} alt={photo.alt} />}
+      <FileDropzone
+        accept="image/*"
+        file={null}
+        hint={busy ? 'กำลังส่งรูป' : photo ? 'ใส่รูปใหม่แทนรูปเดิม' : undefined}
+        onFileChange={(file) => file && onPick(file)}
+      />
     </div>
-  );
-}
+  </Field>
+);
 
-const ToastContext = createContext<(text: string) => void>(() => {});
-export const useToast = () => useContext(ToastContext);
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<{ text: string; key: number } | null>(null);
-  const show = useCallback((text: string) => setToast({ text, key: Date.now() }), []);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(t);
-  }, [toast]);
-  return (
-    <ToastContext value={show}>
-      {children}
-      <div className="toast" role="status">
-        {toast && <p key={toast.key}>{toast.text}</p>}
-      </div>
-    </ToastContext>
-  );
-}
+/** แถบสรุปกับปุ่มหลัก ติดขอบล่างจอตลอด */
+export const ActionBar = ({
+  title,
+  hint,
+  children,
+  floating = false,
+}: {
+  title: ReactNode;
+  hint?: ReactNode;
+  children: ReactNode;
+  /** บนมือถือลอยทับหน้า ใช้เมื่อแถบไม่ได้อยู่ท้ายหน้า */
+  floating?: boolean;
+}) => (
+  <div
+    className={cn(
+      'z-sticky flex flex-wrap items-center justify-between gap-inline-md rounded-container-lg border border-border-default bg-surface-raised p-inset-md shadow-overlay',
+      'max-md:bottom-above-nav md:bottom-inset-md',
+      floating
+        ? 'max-lg:fixed max-lg:inset-x-inset-md md:max-lg:start-auto lg:shadow-none'
+        : 'sticky',
+    )}
+  >
+    <p aria-live="polite" className="flex min-w-0 flex-col">
+      <b className="text-label-lg tabular-nums">{title}</b>
+      {hint && <span className="text-body-sm text-text-secondary">{hint}</span>}
+    </p>
+    <div className="flex items-center gap-inline-sm">{children}</div>
+  </div>
+);
+
+/** ใส่ที่ตาราง คู่กับ RowLink ให้กดตรงไหนของแถวก็เปิดได้ */
+export const rowsPressable = '[&_tbody_tr]:relative [&_li]:relative';
+
+const stretched =
+  "wds-focus-ring rounded-control-sm text-start after:absolute after:inset-0 after:content-['']";
+
+export const RowLink = ({
+  href,
+  onClick,
+  note,
+  children,
+}: {
+  href?: string;
+  onClick?: () => void;
+  note?: ReactNode;
+  children: ReactNode;
+}) => (
+  <span className="flex flex-col items-start">
+    {href ? (
+      <Link href={href} className={stretched}>
+        {children}
+      </Link>
+    ) : onClick ? (
+      <button type="button" onClick={onClick} className={stretched}>
+        {children}
+      </button>
+    ) : (
+      children
+    )}
+    {note && <span className="text-caption text-text-secondary">{note}</span>}
+  </span>
+);

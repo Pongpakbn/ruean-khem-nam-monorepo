@@ -1,23 +1,24 @@
 'use client';
 
-import Link from 'next/link';
+import { PageHeader } from '@pongpakbn/ui';
 import { BookingForm } from '../../_components/BookingForm';
-import { Waiting } from '../../_components/ui';
+import { Page, RouterLink, Waiting } from '../../_components/ui';
 import { useSettings } from '../../_lib/api';
 
 export default function NewBookingPage() {
   const settings = useSettings();
   return (
-    <main className="narrow has-bar form-page">
-      <Link className="back" href="/admin/calendar">
-        ‹ ปฏิทิน
-      </Link>
-      <h1>เพิ่มการจอง</h1>
+    <Page>
+      <PageHeader
+        className="mb-0"
+        back={{ href: '/admin/bookings', label: 'การจอง', as: RouterLink }}
+        title="เพิ่มการจอง"
+      />
       {settings.data ? (
         <BookingForm settings={settings.data} />
       ) : (
         <Waiting error={settings.error} retry={() => void settings.refetch()} />
       )}
-    </main>
+    </Page>
   );
 }

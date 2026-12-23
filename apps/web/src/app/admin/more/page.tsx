@@ -1,7 +1,8 @@
 'use client';
 
 import { List, ListItem, PageHeader } from '@pongpakbn/ui';
-import { RouterLink, ThemeButton } from '../_components/Shell';
+import { ThemeButton } from '../_components/Shell';
+import { RouterLink } from '../_components/ui';
 import { MORE } from '../_lib/menu';
 
 export default function MorePage() {

@@ -1,11 +1,4 @@
-import '@fontsource/ibm-plex-sans-thai-looped/thai-400.css';
-import '@fontsource/ibm-plex-sans-thai-looped/latin-400.css';
-import '@fontsource/ibm-plex-sans-thai-looped/thai-600.css';
-import '@fontsource/ibm-plex-sans-thai-looped/latin-600.css';
-import '@fontsource/trirong/thai-500.css';
-import '@fontsource/trirong/latin-500.css';
 import './globals.css';
-import './admin.css';
 import { readTheme, ThemeProvider, ThemeScript } from '@pongpakbn/themes';
 import { WdsProvider } from '@pongpakbn/ui';
 import type { Metadata } from 'next';

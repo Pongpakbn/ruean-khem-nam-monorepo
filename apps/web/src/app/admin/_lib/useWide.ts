@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-/** จอคอม กว้างพอให้วางสองคอลัมน์ข้างเมนู ต้องตรงกับ media query ใน admin.css */
-const WIDE = '(min-width: 1100px)';
+/** จอคอม กว้างพอให้วางสองคอลัมน์ข้างเมนู ต้องตรงกับ breakpoint lg ของ design system */
+const WIDE = '(min-width: 64rem)';
 
 const subscribe = (f: () => void) => {
   const m = window.matchMedia(WIDE);

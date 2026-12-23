@@ -1,7 +1,23 @@
 'use client';
 
+import { DownloadIcon, PlusIcon } from '@pongpakbn/icons';
 import {
-  addMonths,
+  Button,
+  type ColumnDef,
+  DataTable,
+  DataTableToolbar,
+  DatePicker,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  SectionCard,
+  Select,
+  SignedAmount,
+  StatCard,
+  StatGrid,
+} from '@pongpakbn/ui';
+import {
   EXPENSE_LABEL,
   type Expense,
   type ExpenseCategory,
@@ -12,28 +28,31 @@ import {
   signed,
   todayInThailand,
 } from '@rkn/shared';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, type ReactNode, useState } from 'react';
-import { MonthChart } from '../_components/MonthChart';
+import { useMemo, useState } from 'react';
+import { MoneyChart } from '../_components/MoneyChart';
+import { MonthNav } from '../_components/Month';
 import {
   AmountField,
-  Choices,
   ConfirmButton,
-  ErrorText,
-  Photo,
-  PhotoPicker,
-  Sheet,
-  useToast,
+  done,
+  Facts,
+  FormDialog,
+  Muted,
+  Page,
+  PhotoField,
+  RowLink,
+  rowsPressable,
   Waiting,
 } from '../_components/ui';
 import { messageOf, useMoney, useRemoveExpense, useSaveExpense, useUpload } from '../_lib/api';
 import { download, moneyCsv } from '../_lib/csv';
 import { baht, monthName, shortDate, useNow } from '../_lib/format';
+import { isMonth, monthStart } from '../_lib/nights';
 
-const CATEGORIES = Object.entries(EXPENSE_LABEL) as [ExpenseCategory, string][];
+const CATEGORIES = Object.entries(EXPENSE_LABEL).map(([value, label]) => ({ value, label }));
 
-function ExpenseSheet({
+function ExpenseDialog({
   expense,
   today,
   onClose,
@@ -42,236 +61,317 @@ function ExpenseSheet({
   today: string;
   onClose: () => void;
 }) {
-  const [spentOn, setSpentOn] = useState(expense?.spentOn ?? today);
-  const [category, setCategory] = useState<ExpenseCategory>(expense?.category ?? 'electricity');
-  const [amount, setAmount] = useState(String(expense?.amount ?? ''));
-  const [note, setNote] = useState(expense?.note ?? '');
-  const [fileId, setFileId] = useState(expense?.fileId ?? null);
+  const [start] = useState({
+    spentOn: expense?.spentOn ?? today,
+    category: expense?.category ?? ('electricity' as ExpenseCategory),
+    amount: String(expense?.amount ?? ''),
+    note: expense?.note ?? '',
+    fileId: expense?.fileId ?? null,
+  });
+  const [d, setD] = useState(start);
   const [error, setError] = useState('');
   const save = useSaveExpense();
   const remove = useRemoveExpense();
   const upload = useUpload();
-  const toast = useToast();
-  const failed = (e: unknown) => setError(messageOf(e));
+  const problem = (e: unknown) => setError(messageOf(e));
+  const up = (o: Partial<typeof d>) => {
+    setError('');
+    setD((p) => ({ ...p, ...o }));
+  };
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const checked = expenseSchema.safeParse({
-      spentOn,
-      category,
-      amount: Number(amount),
-      note,
-      fileId,
-    });
+  function submit() {
+    const checked = expenseSchema.safeParse({ ...d, amount: Number(d.amount) });
     if (!checked.success) return setError(checked.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง');
     save.mutate(
       { ...checked.data, id: expense?.id },
       {
         onSuccess: () => {
-          toast('บันทึกรายจ่ายแล้ว');
+          done('บันทึกรายจ่ายแล้ว');
           onClose();
         },
-        onError: failed,
+        onError: problem,
       },
     );
   }
   return (
-    <Sheet title={expense ? 'แก้รายจ่าย' : 'เพิ่มรายจ่าย'} onClose={onClose}>
-      <form onSubmit={submit} noValidate>
-        <Choices label="ค่าอะไร" options={CATEGORIES} value={category} onChange={setCategory} />
-        <div className="pair">
-          <AmountField label="ยอด (บาท)" value={amount} onChange={setAmount} />
-          <label className="field">
-            วันที่จ่าย
-            <input
-              type="date"
-              max={today}
-              value={spentOn}
-              onChange={(e) => setSpentOn(e.target.value)}
-            />
-          </label>
-        </div>
-        <label className="field">
-          โน้ต (ไม่ใส่ก็ได้)
-          <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-        </label>
-        <div className="actions">
-          {fileId && <Photo id={fileId} alt="รูปบิล" />}
-          <PhotoPicker
-            busy={upload.isPending}
-            onPick={(file) =>
-              upload.mutate(
-                { kind: 'bill', file },
-                { onSuccess: ({ id }) => setFileId(id), onError: failed },
-              )
-            }
-          >
-            {fileId ? 'เปลี่ยนรูปบิล' : 'แนบรูปบิล'}
-          </PhotoPicker>
-        </div>
-        <ErrorText>{error}</ErrorText>
-        <button
-          type="submit"
-          className="primary"
-          disabled={Number(amount) < 1 || save.isPending || upload.isPending}
-        >
-          บันทึก
-        </button>
-        {expense && (
+    <FormDialog
+      title={expense ? 'แก้รายจ่าย' : 'เพิ่มรายจ่าย'}
+      submit="บันทึก"
+      size="md"
+      onSubmit={submit}
+      onClose={onClose}
+      dirty={(Object.keys(d) as (keyof typeof d)[]).some((k) => d[k] !== start[k])}
+      busy={save.isPending}
+      blocked={Number(d.amount) < 1 || upload.isPending}
+      error={error}
+      start={
+        expense && (
           <ConfirmButton
-            confirm="ยืนยันลบรายจ่ายนี้"
-            disabled={remove.isPending}
-            onConfirm={() =>
-              remove.mutate(expense.id, {
-                onSuccess: () => {
-                  toast('ลบรายจ่ายแล้ว');
-                  onClose();
-                },
-                onError: failed,
-              })
-            }
+            size="md"
+            title="ลบรายจ่ายนี้"
+            description={`${EXPENSE_LABEL[expense.category]} ${baht(expense.amount)} จะหายจากยอดเดือน เอากลับมาไม่ได้`}
+            confirm="ลบ"
+            onConfirm={async () => {
+              await remove.mutateAsync(expense.id);
+              done('ลบรายจ่ายแล้ว');
+              onClose();
+            }}
           >
             ลบรายจ่าย
           </ConfirmButton>
-        )}
-      </form>
-    </Sheet>
+        )
+      }
+    >
+      <Field label="ค่าอะไร">
+        <Select
+          options={CATEGORIES}
+          value={d.category}
+          onValueChange={(category) => up({ category: category as ExpenseCategory })}
+        />
+      </Field>
+      <div className="grid gap-inline-md sm:grid-cols-2">
+        <AmountField label="ยอด" value={d.amount} onChange={(amount) => up({ amount })} />
+        <Field label="วันที่จ่าย">
+          <DatePicker
+            max={today}
+            value={d.spentOn}
+            onValueChange={(spentOn) => up({ spentOn: spentOn ?? '' })}
+          />
+        </Field>
+      </div>
+      <Field label="โน้ต" markOptional>
+        <Input value={d.note} maxLength={500} onChange={(e) => up({ note: e.target.value })} />
+      </Field>
+      <PhotoField
+        optional
+        label="รูปบิล"
+        photo={d.fileId ? { id: d.fileId, alt: 'รูปบิล' } : null}
+        busy={upload.isPending}
+        onPick={(file) =>
+          upload.mutate(
+            { kind: 'bill', file },
+            { onSuccess: ({ id }) => up({ fileId: id }), onError: problem },
+          )
+        }
+      />
+    </FormDialog>
   );
 }
 
-const Rows = ({ rows }: { rows: (readonly [string, ReactNode])[] }) => (
-  <dl className="facts plain">
-    {rows.map(([k, v]) => (
-      <div key={k}>
-        <dt>{k}</dt>
-        <dd>{v}</dd>
-      </div>
-    ))}
-  </dl>
-);
+interface Row {
+  key: string;
+  date: string;
+  what: string;
+  detail: string;
+  how: string;
+  amount: number;
+  bookingId?: string;
+  expense?: Expense;
+}
 
-function Ledger({ data, onEdit }: { data: MoneyView; onEdit: (e: Expense) => void }) {
-  const rows = [
-    ...data.payments.map((p) => ({ key: `p${p.id}`, date: p.paidOn, p, e: null })),
-    ...data.expenses.map((e) => ({ key: `e${e.id}`, date: e.spentOn, p: null, e })),
+const rowsOf = ({ payments, expenses }: MoneyView): Row[] =>
+  [
+    ...payments.map((p) => ({
+      key: `p${p.id}`,
+      date: p.paidOn,
+      what: PAYMENT_LABEL[p.kind],
+      detail: p.guestName,
+      how: METHOD_LABEL[p.method],
+      amount: signed(p),
+      bookingId: p.bookingId,
+    })),
+    ...expenses.map((e) => ({
+      key: `e${e.id}`,
+      date: e.spentOn,
+      what: EXPENSE_LABEL[e.category],
+      detail: e.note,
+      how: '',
+      amount: -e.amount,
+      expense: e,
+    })),
   ].sort((a, b) => b.date.localeCompare(a.date));
-  if (rows.length === 0) return <p className="muted">เดือนนี้ยังไม่มีเงินเข้าออก</p>;
+
+const columnsFor = (onEdit: (e: Expense) => void): ColumnDef<Row>[] => [
+  {
+    id: 'what',
+    header: 'รายการ',
+    accessorFn: (r) => r.what,
+    cell: ({ row: { original: r } }) => (
+      <RowLink
+        {...(r.expense
+          ? { onClick: () => r.expense && onEdit(r.expense) }
+          : { href: `/admin/bookings/${r.bookingId}` })}
+        note={r.expense?.fileId && 'มีรูปบิล'}
+      >
+        {r.what}
+      </RowLink>
+    ),
+  },
+  { id: 'detail', header: 'รายละเอียด', accessorFn: (r) => r.detail },
+  {
+    id: 'date',
+    header: 'วันที่',
+    accessorFn: (r) => r.date,
+    cell: ({ row }) => <span className="whitespace-nowrap">{shortDate(row.original.date)}</span>,
+  },
+  { id: 'how', header: 'วิธีจ่าย', accessorFn: (r) => r.how, meta: { hideOnMobile: true } },
+  {
+    id: 'amount',
+    header: 'ยอด',
+    accessorFn: (r) => r.amount,
+    cell: ({ row }) => (
+      <SignedAmount
+        amount={row.original.amount}
+        sign={row.original.amount < 0 ? '-' : '+'}
+        fractionDigits={0}
+      />
+    ),
+    meta: { numeric: true },
+  },
+];
+
+function Ledger({
+  data,
+  month,
+  onEdit,
+}: {
+  data: MoneyView;
+  month: string;
+  onEdit: (e: Expense) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [side, setSide] = useState('all');
+  const columns = useMemo(() => columnsFor(onEdit), [onEdit]);
+  const all = useMemo(() => rowsOf(data), [data]);
+  const q = search.trim().toLowerCase();
+  const rows = all.filter(
+    (r) =>
+      (side === 'all' || r.amount > 0 === (side === 'in')) &&
+      `${r.what} ${r.detail} ${r.how}`.toLowerCase().includes(q),
+  );
   return (
-    <ul className="list todos">
-      {rows.map(({ key, date, p, e }) => (
-        <li key={key}>
-          {p ? (
-            <Link href={`/admin/bookings/${p.bookingId}`}>
-              <span>
-                {PAYMENT_LABEL[p.kind]} {p.guestName}
-                <small>
-                  {shortDate(date)} {METHOD_LABEL[p.method]}
-                </small>
-              </span>
-              <b className="nowrap">
-                {signed(p) < 0 ? '−' : '+'}
-                {p.amount.toLocaleString('th-TH')}
-              </b>
-            </Link>
+    <section className="flex flex-col gap-stack-sm">
+      <h2 className="text-heading-sm">เงินเข้าออก</h2>
+      <Muted>นับตามวันที่รับและจ่ายจริง มัดจำที่รับเดือนนี้จึงอยู่เดือนนี้ แม้เข้าพักเดือนหน้า</Muted>
+      <DataTable
+        caption={`เงินเข้าออก ${monthName(`${month}-01`)}`}
+        className={rowsPressable}
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.key}
+        pageSize={20}
+        toolbar={
+          <DataTableToolbar
+            search={{ label: 'ค้นหารายการเงิน', value: search, onChange: setSearch }}
+            filters={[
+              {
+                id: 'side',
+                label: 'รับหรือจ่าย',
+                value: side,
+                onChange: setSide,
+                options: [
+                  { value: 'all', label: 'รับและจ่าย' },
+                  { value: 'in', label: 'รับ' },
+                  { value: 'out', label: 'จ่าย' },
+                ],
+              },
+            ]}
+            actions={
+              all.length > 0 && (
+                <Button
+                  variant="secondary"
+                  iconStart={<DownloadIcon size="sm" />}
+                  onClick={() => download(`เรือนเข็มน้ำ-${month}.csv`, moneyCsv(data))}
+                >
+                  ดาวน์โหลดเป็น Excel
+                </Button>
+              )
+            }
+          />
+        }
+        empty={
+          all.length > 0 ? (
+            <EmptyState size="sm" variant="no-results" title="ไม่พบรายการที่ค้นหา" />
           ) : (
-            <button type="button" onClick={() => onEdit(e)}>
-              <span>
-                {EXPENSE_LABEL[e.category]} {e.note}
-                <small>
-                  {shortDate(date)}
-                  {e.fileId && ' มีรูปบิล'}
-                </small>
-              </span>
-              <span className="nowrap">−{e.amount.toLocaleString('th-TH')}</span>
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
+            <EmptyState size="sm" title="เดือนนี้ยังไม่มีเงินเข้าออก" />
+          )
+        }
+      />
+    </section>
   );
 }
 
 export default function MoneyPage() {
   const today = todayInThailand(useNow());
-  const searchParams = useSearchParams();
-  const asked = searchParams.get('month');
-  const thisMonth = today.slice(0, 7);
-  const [month, setMonth] = useState(
-    asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : thisMonth,
-  );
+  const asked = useSearchParams().get('month');
+  const [month, setMonth] = useState(isMonth(asked) ? asked : today.slice(0, 7));
   const [editing, setEditing] = useState<Expense | 'new' | null>(null);
   const money = useMoney(month);
   const data = money.data;
   const r = data?.report;
-  const step = (n: number) => setMonth((m) => addMonths(`${m}-01`, n).slice(0, 7));
+  const first = `${month}-01`;
   return (
-    <main className="wide">
-      <div className="title">
-        <h1>เงิน</h1>
-        <button type="button" className="primary" onClick={() => setEditing('new')}>
-          เพิ่มรายจ่าย
-        </button>
-      </div>
-      <div className="month">
-        <header>
-          <button type="button" aria-label="เดือนก่อน" onClick={() => step(-1)}>
-            ‹
-          </button>
-          <h2 aria-live="polite">{monthName(`${month}-01`)}</h2>
-          <button
-            type="button"
-            aria-label="เดือนถัดไป"
-            disabled={month >= thisMonth}
-            onClick={() => step(1)}
-          >
-            ›
-          </button>
-        </header>
+    <Page>
+      <PageHeader
+        className="mb-0"
+        title="เงิน"
+        action={
+          <Button iconStart={<PlusIcon size="sm" />} onClick={() => setEditing('new')}>
+            เพิ่มรายจ่าย
+          </Button>
+        }
+      />
+      <div className="flex items-center justify-between gap-inline-md">
+        <h2 aria-live="polite" className="text-heading-sm">
+          {monthName(first)}
+        </h2>
+        <MonthNav
+          month={first}
+          onMonth={(m) => setMonth(m.slice(0, 7))}
+          today={today}
+          last={monthStart(today)}
+        />
       </div>
       {!data || !r ? (
         <Waiting error={money.error} retry={() => void money.refetch()} />
       ) : (
-        <div className="money-page" aria-busy={money.isPlaceholderData}>
-          <dl className="figures">
-            <div>
-              <dt>เหลือ</dt>
-              <dd>{baht(r.profit)}</dd>
-            </div>
-            <div>
-              <dt>รับ</dt>
-              <dd>{baht(r.income)}</dd>
-            </div>
-            <div>
-              <dt>จ่าย</dt>
-              <dd>{baht(r.expense)}</dd>
-            </div>
-          </dl>
-          <MonthChart months={data.months} month={month} onMonth={setMonth} />
-          <div className="columns-3">
-            <section>
-              <h2>รับจากอะไร</h2>
-              <Rows
+        <>
+          <StatGrid aria-label="ยอดเดือนนี้" columns={3} aria-busy={money.isPlaceholderData}>
+            <StatCard label="เหลือ" value={baht(r.profit)} />
+            <StatCard label="รับ" value={baht(r.income)} />
+            <StatCard label="จ่าย" value={baht(r.expense)} />
+          </StatGrid>
+          <MoneyChart month={month} />
+          <div className="grid items-start gap-inline-lg sm:grid-cols-2 xl:grid-cols-4">
+            <SectionCard title="รับจากอะไร">
+              <Facts
                 rows={[
                   ['บ้านพัก', baht(r.byStay.cabin)],
                   ['ลานกางเต็นท์', baht(r.byStay.camp)],
-                  ...(r.byStay.extraBeds ? [['เตียงเสริม', baht(r.byStay.extraBeds)] as const] : []),
-                  ...(r.byStay.damage ? [['ค่าเสียหาย', baht(r.byStay.damage)] as const] : []),
+                  r.byStay.extraBeds > 0 && ['เตียงเสริม', baht(r.byStay.extraBeds)],
+                  r.byStay.damage > 0 && ['ค่าเสียหาย', baht(r.byStay.damage)],
+                ]}
+              />
+            </SectionCard>
+            <SectionCard title="รับทางไหน">
+              <Facts
+                rows={[
                   ['โอนเข้าบัญชี', baht(r.byMethod.transfer)],
                   ['เงินสด', baht(r.byMethod.cash)],
                 ]}
               />
-            </section>
-            <section>
-              <h2>จ่ายค่าอะไร</h2>
+            </SectionCard>
+            <SectionCard title="จ่ายค่าอะไร">
               {r.byCategory.length > 0 ? (
-                <Rows rows={r.byCategory.map((c) => [EXPENSE_LABEL[c.category], baht(c.amount)])} />
+                <Facts
+                  rows={r.byCategory.map((c) => [EXPENSE_LABEL[c.category], baht(c.amount)])}
+                />
               ) : (
-                <p className="muted">ยังไม่ได้ลงรายจ่าย</p>
+                <Muted>ยังไม่ได้ลงรายจ่าย</Muted>
               )}
-            </section>
-            <section>
-              <h2>คนพัก</h2>
-              <Rows
+            </SectionCard>
+            <SectionCard title="คนพัก">
+              <Facts
                 rows={[
                   ['พักแล้ว', `${r.nightsStayed} คืน`],
                   ['จองทั้งเดือน', `${r.nightsBooked} จาก ${r.nightsInMonth} คืน`],
@@ -287,32 +387,18 @@ export default function MoneyPage() {
                   ['ไม่มา', `${r.noShow} ครั้ง`],
                 ]}
               />
-            </section>
+            </SectionCard>
           </div>
-          <section>
-            <div className="title">
-              <h2>เงินเข้าออก</h2>
-              {data.payments.length + data.expenses.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => download(`เรือนเข็มน้ำ-${month}.csv`, moneyCsv(data))}
-                >
-                  ดาวน์โหลดเป็น Excel
-                </button>
-              )}
-            </div>
-            <p className="muted">นับตามวันที่รับและจ่ายจริง มัดจำที่รับเดือนนี้จึงอยู่เดือนนี้ แม้เข้าพักเดือนหน้า</p>
-            <Ledger data={data} onEdit={setEditing} />
-          </section>
-        </div>
+          <Ledger key={month} data={data} month={month} onEdit={setEditing} />
+        </>
       )}
       {editing && (
-        <ExpenseSheet
+        <ExpenseDialog
           expense={editing === 'new' ? null : editing}
           today={today}
           onClose={() => setEditing(null)}
         />
       )}
-    </main>
+    </Page>
   );
 }
