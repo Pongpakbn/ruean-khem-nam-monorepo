@@ -6,10 +6,7 @@ Next.js + Hono + PostgreSQL (Drizzle) แผนงานอยู่ที่ [d
 
 ## รันในเครื่อง
 
-ลงโปรแกรม 2 ตัวก่อน (ครั้งเดียว)
-
-1. [Node.js](https://nodejs.org) รุ่น 22.18 ขึ้นไป
-2. [Docker Desktop](https://www.docker.com/products/docker-desktop/) ลงแล้วเปิดโปรแกรมทิ้งไว้
+ลง [Node.js](https://nodejs.org) รุ่น 22.18 ขึ้นไปก่อน (ครั้งเดียว) ไม่ต้องใช้ Docker และไม่ต้องลง PostgreSQL เอง `pnpm install` โหลดมาให้
 
 เปิดหน้าต่างคำสั่งในโฟลเดอร์นี้ แล้วรันทีละบรรทัด
 
@@ -30,17 +27,13 @@ pnpm install
 ใช้ `pnpm` เท่านั้น ถ้าเผลอรัน `npm install` ให้ลบ `package-lock.json` กับ `node_modules` แล้วรัน `pnpm install` ใหม่
 
 ```bash
-docker compose up -d --wait
-```
-
-```bash
 pnpm dev
 ```
 
 - หลังบ้าน: http://localhost:3000/admin
 - เว็บลูกค้า: http://localhost:3000 (หน้าชั่วคราว ทำจริงใน Phase 5)
 
-ครั้งต่อไปเปิด Docker แล้วรันแค่ `pnpm dev` กด `Ctrl + C` เพื่อหยุด ข้อมูลที่ใส่ไว้ยังอยู่
+ครั้งต่อไปรันแค่ `pnpm dev` กด `Ctrl + C` เพื่อหยุด ฐานข้อมูลเปิดและปิดตามให้เอง ข้อมูลที่ใส่ไว้ยังอยู่
 
 ตอนรันแบบนี้เข้าหลังบ้านได้เลยโดยไม่ต้องล็อกอิน และเปิดได้จากเครื่องนี้เท่านั้น
 
@@ -87,10 +80,12 @@ pnpm db:backup
 กู้แล้วข้อมูลปัจจุบันจะถูกแทนทั้งหมด ระบบสำรองของปัจจุบันไว้ให้ก่อนเสมอ
 
 ```bash
-pnpm db:restore backups/ชื่อไฟล์.dump
+pnpm db:restore backups/ชื่อไฟล์.sql.gz
 ```
 
-อย่าใช้ `docker compose down -v` เพราะ `-v` ลบข้อมูลทั้งหมด
+ข้อมูลจริงอยู่ที่โฟลเดอร์ `.ruean-khem-nam` ในโฟลเดอร์ผู้ใช้ (home) ไม่ได้อยู่ในโฟลเดอร์โปรเจกต์ ลบหรือย้ายโปรเจกต์แล้วข้อมูลยังอยู่ แต่อย่าลบโฟลเดอร์นี้
+
+ถ้ามี PostgreSQL อยู่แล้วและอยากใช้ตัวนั้น ให้ใส่ `DATABASE_URL` ในไฟล์ `.env`
 
 ## โครงสร้าง
 

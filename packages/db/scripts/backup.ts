@@ -1,8 +1,5 @@
-import { backup } from './postgres.ts';
+import { backup } from '../src/backup.ts';
+import { databaseUrl } from '../src/url.ts';
+import { withDatabase } from './run.ts';
 
-try {
-  console.log(`สำรองแล้ว: ${await backup()}`);
-} catch (error) {
-  console.error((error as Error).message);
-  process.exit(1);
-}
+await withDatabase(async () => console.log(`สำรองแล้ว: ${await backup(databaseUrl())}`));

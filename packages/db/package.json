@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     "./schema": "./src/schema.ts",
+    "./backup": "./src/backup.ts",
+    "./local": "./src/local.ts",
     "./migrate": "./src/migrate.ts",
     "./url": "./src/url.ts"
   },
@@ -15,10 +17,18 @@
   "dependencies": {
     "@rkn/shared": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
+    "@types/pg-copy-streams": "^1.2.5",
     "drizzle-kit": "^0.31.11"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/darwin-arm64": "18.7.0-beta.19",
+    "@embedded-postgres/darwin-x64": "18.7.0-beta.19",
+    "@embedded-postgres/linux-arm64": "18.7.0-beta.19",
+    "@embedded-postgres/linux-x64": "18.7.0-beta.19"
   }
 }

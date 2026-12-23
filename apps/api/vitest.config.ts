@@ -9,7 +9,7 @@ export default defineProject({
     // ทุกไฟล์ใช้ฐานข้อมูลเดียวกัน
     fileParallelism: false,
     env: {
-      DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://rkn:rkn@127.0.0.1:5433/rkn_test',
+      DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://rkn:rkn@127.0.0.1:5434/rkn_test',
       ACCESS_TEAM_DOMAIN: 'test.cloudflareaccess.com',
       ACCESS_AUD: 'test-audience',
     },
