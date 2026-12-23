@@ -18,6 +18,8 @@ test('กติกายกเลิกตามจำนวนวันก่�
   expect(policy('2027-01-14')).toEqual(move);
   expect(policy('2027-01-19')).toEqual(move);
   expect(policy('2027-01-14', { lateMoves: 1 })).toMatchObject({ canMove: false, refund: 0 });
+  // เลื่อนไปแล้ว วันใหม่ยังอยู่ไกลก็ไม่คืน
+  expect(policy('2026-12-01', { lateMoves: 1 })).toMatchObject({ canMove: false, refund: 0 });
   expect(policy('2027-01-20')).toMatchObject({ rule: 'no_refund', refund: 0, canMove: false });
 });
 
@@ -28,7 +30,13 @@ test('เวลาโอนสั้นลงเมื่อเข้าพั�
 });
 
 test('ปุ่มที่กดได้ขึ้นกับสถานะ', () => {
-  expect(actionsFor('confirmed')).toEqual(['check_in', 'cancel', 'no_show']);
+  expect(actionsFor('confirmed')).toEqual([
+    'check_in',
+    'cancel',
+    'no_show',
+    'receive_payment',
+    'void_payment',
+  ]);
   expect(actionsFor('expired')).toEqual(['restore']);
 });
 

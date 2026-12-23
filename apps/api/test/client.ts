@@ -9,9 +9,23 @@ const other = await generateKeyPair('RS256');
 const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
 
 // ชุดกุญแจของ Cloudflare Access จำลอง คำขออื่นออกเน็ตไม่ได้
-vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+/** ข้อความที่ส่งไป LINE จำลอง */
+export const line = {
+  sent: [] as { to: string; text: string; auth: string | null }[],
+  status: 200,
+};
+
+vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = input instanceof Request ? input.url : String(input);
   if (url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
+  if (url === 'https://api.line.me/v2/bot/message/push') {
+    if (line.status === 200) {
+      const { to, messages } = JSON.parse(String(init?.body));
+      const auth = new Headers(init?.headers).get('authorization');
+      line.sent.push({ to, text: messages[0].text, auth });
+    }
+    return Response.json({}, { status: line.status });
+  }
   throw new Error(`เทสต์เรียกออกเน็ต: ${url}`);
 });
 
@@ -56,6 +70,21 @@ export async function admin(
     }),
   );
 }
+
+/** ส่งรูป แปลงผลเหมือน admin */
+export async function upload(path: string, data: Uint8Array, type = 'image/jpeg'): Promise<Reply> {
+  return read(
+    await adminApi.request(`/admin/api${path}`, {
+      method: 'POST',
+      headers: { 'cf-access-jwt-assertion': await token(), 'content-type': type },
+      body: new Uint8Array(data),
+    }),
+  );
+}
+export const download = async (path: string) =>
+  adminApi.request(`/admin/api${path}`, {
+    headers: { 'cf-access-jwt-assertion': await token() },
+  });
 
 export const guest = async (path: string, init?: RequestInit) =>
   read(await publicApi.request(`/api${path}`, init));

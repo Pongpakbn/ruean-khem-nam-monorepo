@@ -1,4 +1,6 @@
+import type { StayCheck } from './assets.ts';
 import type { BookingAction, BookingStatus, CancellationPolicy } from './booking.ts';
+import type { Payment } from './money.ts';
 import type { Rates, Stay } from './pricing.ts';
 
 // รูปแบบข้อมูลที่ api ส่งให้หน้าจอ ทั้งสองฝั่งใช้ type เดียวกัน
@@ -6,6 +8,7 @@ import type { Rates, Stay } from './pricing.ts';
 export interface BookingView extends Stay {
   id: string;
   version: number;
+  customerId: number;
   status: BookingStatus;
   source: 'phone' | 'walk_in' | 'other' | 'web';
   guestName: string;
@@ -16,6 +19,8 @@ export interface BookingView extends Stay {
   deposit: number;
   depositWaived: boolean;
   depositPaid: number;
+  /** ค่าที่พักที่รับแล้วทั้งหมด หักยอดที่คืนไป ไม่รวมค่าเสียหาย */
+  paid: number;
   balance: number;
   holdExpiresAt: number | null;
   originalCheckIn: string;
@@ -23,6 +28,7 @@ export interface BookingView extends Stay {
   cancelledBy: 'guest' | 'us' | null;
   cancelReason: string | null;
   refundDue: number | null;
+  refundedOn: string | null;
   createdAt: number;
   updatedAt: number;
   extraBedPricePending: boolean;
@@ -40,7 +46,23 @@ export interface Activity {
   detail: Record<string, unknown>;
 }
 
-export type BookingDetail = BookingView & { activity: Activity[] };
+export type BookingDetail = BookingView & {
+  activity: Activity[];
+  payments: Payment[];
+  slips: { id: string; createdAt: number }[];
+  check: StayCheck | null;
+  /** ไม่นับการจองนี้ */
+  history: { visits: number; noShows: number };
+};
+
+export interface SitePhoto {
+  id: string;
+  caption: string;
+}
+export interface Person {
+  actor: string;
+  lastAt: number;
+}
 
 export interface Holiday {
   date: string;

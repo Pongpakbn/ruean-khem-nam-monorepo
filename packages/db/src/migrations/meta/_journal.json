@@ -8,6 +8,13 @@
       "when": 1798003235847,
       "tag": "0000_booking_core",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798007280445,
+      "tag": "0001_money_customers_assets",
+      "breakpoints": true
     }
   ]
 }

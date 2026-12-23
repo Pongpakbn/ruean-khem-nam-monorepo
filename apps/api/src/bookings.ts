@@ -1,4 +1,12 @@
-import { activityLog, bookings, customers, nights } from '@rkn/db/schema';
+import {
+  activityLog,
+  bookings,
+  customers,
+  files,
+  itemChecks,
+  nights,
+  payments,
+} from '@rkn/db/schema';
 import {
   actionsFor,
   addDays,
@@ -13,16 +21,20 @@ import {
   holdUntil,
   type NewBooking,
   nightsOf,
+  type PaymentKind,
+  type PaymentMethod,
   quote,
   type Rates,
   ratesOf,
+  refundOnCancel,
   type Settings,
   STATUS_LABEL,
   type Stay,
   staySchema,
   todayInThailand,
 } from '@rkn/shared';
-import { and, desc, eq, getTableColumns, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, type SQLWrapper, sql } from 'drizzle-orm';
+import type { Context } from './context.ts';
 import {
   type Db,
   expireHolds,
@@ -33,29 +45,30 @@ import {
   sweep,
   takeNights,
 } from './db.ts';
+import { type Image, insertFile } from './files.ts';
 import { AppError, firstIssue } from './http.ts';
 
 type BookingRow = typeof bookings.$inferSelect;
-type BookingWithPhone = BookingRow & { phone: string };
-
-export interface Context {
-  db: Db;
-  user: string;
-  now: number;
-}
+type BookingWithPhone = BookingRow & { phone: string; paid: number };
 
 export const selectBookings = (db: Db) =>
   db
-    .select({ ...getTableColumns(bookings), phone: customers.phone })
+    .select({
+      ...getTableColumns(bookings),
+      phone: customers.phone,
+      paid: sql<number>`coalesce((
+        select sum(case when kind = 'refund' then -amount else amount end)
+        from payments where booking_id = ${bookings.id} and kind <> 'damage'
+      ), 0)::int`,
+    })
     .from(bookings)
     .innerJoin(customers, eq(customers.id, bookings.customerId));
 
 /** ข้อมูลที่หน้าจอต้องใช้ รวมปุ่มที่กดได้และผลของกติกายกเลิกวันนี้ */
 export function present(b: BookingWithPhone, settings: Settings, now: number): BookingView {
-  const { customerId, ...rest } = b;
   return {
-    ...rest,
-    balance: b.total - b.depositPaid,
+    ...b,
+    balance: b.total - b.paid,
     extraBedPricePending: b.extraBeds > 0 && b.rates.extraBedPrice === null,
     actions: actionsFor(b.status),
     editable: canEdit(b.status),
@@ -73,15 +86,36 @@ async function load(ctx: Context, id: string): Promise<BookingWithPhone> {
 
 export async function getBooking(ctx: Context, id: string): Promise<BookingDetail> {
   const row = await load(ctx, id);
-  const [settings, activity] = await Promise.all([
+  const [settings, activity, paid, slips, checks, others] = await Promise.all([
     loadSettings(ctx.db),
     ctx.db
       .select()
       .from(activityLog)
       .where(eq(activityLog.bookingId, id))
       .orderBy(desc(activityLog.id)),
+    ctx.db.select().from(payments).where(eq(payments.bookingId, id)).orderBy(payments.id),
+    ctx.db
+      .select({ id: files.id, createdAt: files.createdAt })
+      .from(files)
+      .where(eq(files.bookingId, id))
+      .orderBy(files.createdAt),
+    ctx.db.select().from(itemChecks).where(eq(itemChecks.bookingId, id)),
+    ctx.db
+      .select({ id: bookings.id, status: bookings.status })
+      .from(bookings)
+      .where(eq(bookings.customerId, row.customerId)),
   ]);
-  return { ...present(row, settings, ctx.now), activity };
+  const count = (...s: BookingRow['status'][]) =>
+    others.filter((o) => o.id !== id && s.includes(o.status)).length;
+  const check = checks[0];
+  return {
+    ...present(row, settings, ctx.now),
+    activity,
+    payments: paid.map(({ createdAt, createdBy, ...p }) => p),
+    slips,
+    check: check ? { at: check.at, actor: check.actor, issues: check.issues } : null,
+    history: { visits: count('checked_in', 'checked_out'), noShows: count('no_show') },
+  };
 }
 
 function checkCapacity(stay: Stay, settings: Settings) {
@@ -232,14 +266,15 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
     const price = quote(stay, rates, holidays);
     values.rates = rates;
     values.total = price.total;
-    if (b.status === 'pending_deposit') values.deposit = price.deposit;
+    if (b.status === 'pending_deposit' || b.status === 'pending_review')
+      values.deposit = price.deposit;
 
     if (stay.checkIn !== b.checkIn) {
       if (b.status === 'checked_in')
         throw new AppError('not_allowed', 'ลูกค้าเข้าพักแล้ว เปลี่ยนวันเข้าพักไม่ได้');
       if (stay.checkIn < today) throw pastCheckIn();
       const daysLeft = daysBetween(today, b.checkIn);
-      if (b.status === 'confirmed' && daysLeft < settings.fullRefundDays)
+      if (b.status === 'confirmed' && (daysLeft < settings.fullRefundDays || b.lateMoves > 0))
         values.lateMoves = b.lateMoves + 1;
       else values.originalCheckIn = stay.checkIn;
       if (b.holdExpiresAt !== null)
@@ -295,15 +330,45 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
   /** ปล่อยคืนตั้งแต่วันไหน all = ทุกคืน */
   let release: 'all' | 'from_today' | null = null;
   let retake: string[] = [];
+  const money: SQLWrapper[] = [];
+  const pay = (kind: PaymentKind, amount: number, method: PaymentMethod) => {
+    money.push(
+      db.insert(payments).values({
+        bookingId: id,
+        kind,
+        amount,
+        method,
+        paidOn: today,
+        createdAt: now,
+        createdBy: user,
+      }),
+    );
+    Object.assign(detail, { amount, method });
+  };
+  const collect = (amount: number, method: PaymentMethod) => {
+    const left = b.total - b.paid;
+    if (amount > left)
+      throw new AppError(
+        'invalid',
+        `ยอดที่ต้องเก็บเหลือ ${Math.max(0, left).toLocaleString('th-TH')} บาท`,
+        {
+          field: 'amount',
+        },
+      );
+    pay('balance', amount, method);
+  };
 
   switch (input.action) {
     case 'receive_deposit': {
       const amount = input.amount ?? b.deposit;
       if (amount > b.total) throw new AppError('invalid', 'ยอดมัดจำเกินยอดรวม', { field: 'amount' });
       values = { status: 'confirmed', depositPaid: amount, holdExpiresAt: null };
-      detail.amount = amount;
+      pay('deposit', amount, input.method);
       break;
     }
+    case 'reject_slip':
+      values = { status: 'pending_deposit', holdExpiresAt: newHold() };
+      break;
     case 'waive_deposit':
       values = { status: 'confirmed', depositWaived: true, deposit: 0, holdExpiresAt: null };
       break;
@@ -313,19 +378,21 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     case 'check_in':
       if (today < b.checkIn) throw new AppError('not_allowed', 'ยังไม่ถึงวันเข้าพัก');
       values = { status: 'checked_in' };
+      if (input.payment) collect(input.payment.amount, input.payment.method);
       break;
     case 'check_out':
       values = { status: 'checked_out' };
+      if (input.payment) collect(input.payment.amount, input.payment.method);
       release = 'from_today';
       break;
     case 'no_show':
       if (today < b.checkIn) throw new AppError('not_allowed', 'ยังไม่ถึงวันเข้าพัก');
-      values = { status: 'no_show', refundDue: 0 };
+      // มัดจำไม่คืน แต่ค่าที่พักที่จ่ายล่วงหน้าเกินมัดจำต้องคืน
+      values = { status: 'no_show', refundDue: b.paid - b.depositPaid };
       release = 'from_today';
       break;
     case 'cancel': {
-      const refundDue =
-        input.by === 'us' ? b.depositPaid : cancellationPolicy(b, today, settings).refund;
+      const refundDue = refundOnCancel(input.by, b, cancellationPolicy(b, today, settings));
       values = {
         status: 'cancelled',
         cancelledBy: input.by,
@@ -339,8 +406,12 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     }
     case 'restore': {
       if (b.checkOut <= today) throw new AppError('not_allowed', 'เลยวันออกแล้ว นำกลับมาไม่ได้');
-      const settled = b.depositWaived || b.depositPaid > 0;
+      // คืนเงินไปแล้วเท่ากับยังไม่ได้มัดจำ ต้องโอนใหม่
+      const depositPaid = Math.min(b.depositPaid, b.paid);
+      const settled = b.depositWaived || depositPaid > 0;
       values = {
+        depositPaid,
+        refundedOn: null,
         status: settled ? 'confirmed' : 'pending_deposit',
         holdExpiresAt: settled ? null : newHold(),
         cancelledBy: null,
@@ -352,6 +423,47 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       retake = nightsOf(b.checkIn, b.checkOut);
       break;
     }
+    case 'receive_payment':
+      if (input.kind === 'balance') collect(input.amount, input.method);
+      else pay('damage', input.amount, input.method);
+      detail.kind = input.kind;
+      break;
+    case 'pay_refund':
+      if (!b.refundDue || b.refundedOn !== null) throw new AppError('not_allowed', 'ไม่มียอดต้องคืน');
+      values = { refundedOn: today };
+      pay('refund', b.refundDue, input.method);
+      break;
+    case 'void_payment': {
+      // ถอยทีละรายการจากล่าสุด ยอดในแต่ละขั้นจึงกลับไปเหมือนก่อนกดเสมอ
+      const [last] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.bookingId, id))
+        .orderBy(desc(payments.id))
+        .limit(1);
+      if (last?.id !== input.paymentId)
+        throw new AppError('not_allowed', 'เอาออกได้เฉพาะรายการเงินล่าสุด');
+      if (last.kind === 'refund') {
+        if (b.refundedOn === null)
+          throw new AppError('not_allowed', 'นำการจองกลับมาแล้ว แก้รายการนี้ไม่ได้');
+        values = { refundedOn: null };
+      }
+      if (last.kind === 'deposit') {
+        if (b.status !== 'confirmed')
+          throw new AppError('not_allowed', 'เอามัดจำออกได้ตอนที่สถานะเป็น "จองแล้ว" เท่านั้น');
+        const depositPaid = Math.max(0, b.depositPaid - last.amount);
+        values =
+          depositPaid > 0
+            ? { depositPaid }
+            : { depositPaid, status: 'pending_deposit', holdExpiresAt: newHold() };
+      }
+      // เงินที่รับก่อนยกเลิกเป็นส่วนหนึ่งของยอดคืน ต้องหักออกด้วย
+      if (last.kind === 'balance' && b.refundDue)
+        values = { refundDue: Math.max(0, b.refundDue - last.amount) };
+      money.push(db.delete(payments).where(eq(payments.id, last.id)));
+      Object.assign(detail, { kind: last.kind, amount: last.amount });
+      break;
+    }
   }
 
   await runBatch(
@@ -359,6 +471,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     [
       ...sweep(now),
       updateBooking(ctx, id, input.version, values),
+      ...money,
       ...(release ? [releaseNights(db, id, release === 'all' ? undefined : today)] : []),
       ...(retake.length > 0 ? [takeNights(id, retake)] : []),
       logActivity(db, { at: now, actor: user, action: input.action, bookingId: id, detail }),
@@ -370,3 +483,40 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
 
 /** ช่วงวันแบบรวมวันสุดท้าย */
 export const datesIn = (from: string, to: string) => nightsOf(from, addDays(to, 1));
+
+const MAX_SLIPS = 5;
+
+/** แนบสลิปแล้วหยุดนับเวลาโอน รอเราตรวจ */
+export async function attachSlip(ctx: Context, id: string, image: Image) {
+  const { db, user, now } = ctx;
+  const b = await load(ctx, id);
+  if (!canEdit(b.status))
+    throw new AppError(
+      'not_allowed',
+      `รายการนี้${STATUS_LABEL[b.status]}แล้ว ${b.status === 'expired' ? 'กดนำกลับมาก่อนแนบสลิป' : 'แนบสลิปไม่ได้'}`,
+    );
+  const slips = await db.select({ id: files.id }).from(files).where(eq(files.bookingId, id));
+  if (slips.length >= MAX_SLIPS) throw new AppError('not_allowed', `แนบสลิปได้ไม่เกิน ${MAX_SLIPS} รูป`);
+  await runBatch(db, [
+    ...sweep(now),
+    updateBooking(
+      ctx,
+      id,
+      b.version,
+      b.status === 'pending_deposit' ? { status: 'pending_review', holdExpiresAt: null } : {},
+    ),
+    insertFile(ctx, { id: crypto.randomUUID(), kind: 'slip', bookingId: id, ...image }),
+    logActivity(db, { at: now, actor: user, action: 'attach_slip', bookingId: id }),
+  ]);
+  return getBooking(ctx, id);
+}
+
+export async function removeSlip(ctx: Context, id: string, fileId: string) {
+  const { db, user, now } = ctx;
+  await load(ctx, id);
+  await runBatch(db, [
+    db.delete(files).where(and(eq(files.id, fileId), eq(files.bookingId, id))),
+    logActivity(db, { at: now, actor: user, action: 'remove_slip', bookingId: id }),
+  ]);
+  return getBooking(ctx, id);
+}

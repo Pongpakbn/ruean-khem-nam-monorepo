@@ -1,0 +1,69 @@
+import {
+  type BookingView,
+  baht,
+  describeStay,
+  needsRefund,
+  shortDate,
+  type TodayView,
+} from '@rkn/shared';
+import type { Context } from './context.ts';
+import { getDb, loadSettings } from './db.ts';
+import { cleanUp } from './files.ts';
+import { lineReady, sendOnce } from './line.ts';
+import { getToday } from './today.ts';
+
+/** ชั่วโมงตามเวลาไทย ไทยไม่มีการปรับเวลาตามฤดู */
+const hourInThailand = (now: number) => new Date(now + 7 * 3_600_000).getUTCHours();
+
+/** สรุปเช้า ไม่มีอะไรต้องรู้ก็ไม่ส่ง และไม่ใส่เบอร์ลูกค้าลงไปใน LINE */
+export function morningText(t: TodayView): string | null {
+  const collect = (b: BookingView) => (b.balance > 0 ? ` เก็บ ${baht(b.balance)}` : '');
+  const lines = [
+    ...t.arriving.map((b) => `เข้าวันนี้: ${b.guestName} ${describeStay(b)}${collect(b)}`),
+    ...t.leaving.map((b) => `ออกวันนี้: ${b.guestName}${collect(b)}`),
+    ...t.tomorrow.map((b) => `เข้าพรุ่งนี้: ${b.guestName} ${describeStay(b)}`),
+    ...t.overdue.map((b) => `เลยวันเข้าพัก ยังไม่ได้กด: ${b.guestName}`),
+    ...t.refunds
+      .filter(needsRefund)
+      .map((b) => `ต้องคืนเงิน: ${b.guestName} ${baht(b.refundDue ?? 0)}`),
+    ...(t.low.length > 0 ? [`ของใกล้หมด: ${t.low.map((i) => i.name).join(', ')}`] : []),
+    ...(t.missingBill ? ['ยังไม่ได้ลงค่าไฟเกิน 1 เดือน'] : []),
+  ];
+  return lines.length > 0 ? [`เรือนเข็มน้ำ ${shortDate(t.date)}`, ...lines].join('\n') : null;
+}
+
+/** งานตามเวลา เรียกทุกนาที */
+export async function runJobs(now: number) {
+  const db = getDb();
+  if (!lineReady()) return;
+  const settings = await loadSettings(db);
+  const ctx: Context = { db, user: 'system', now };
+  const hour = hourInThailand(now);
+  const morning = settings.notifyMorning && hour >= 7 && hour < 11;
+  if (!morning && !settings.notifyHold) return;
+  const today = await getToday(ctx);
+  if (morning) {
+    const text = morningText(today);
+    if (text) await sendOnce(db, `morning:${today.date}`, now, text);
+  }
+  if (settings.notifyHold)
+    for (const b of today.waiting) {
+      const left = b.holdExpiresAt === null ? Number.POSITIVE_INFINITY : b.holdExpiresAt - now;
+      if (left > 30 * 60_000) continue;
+      await sendOnce(
+        db,
+        `hold:${b.id}:${b.holdExpiresAt}`,
+        now,
+        `ใกล้หมดเวลาโอน: ${b.guestName} มัดจำ ${baht(b.deposit)} เหลือ ${Math.ceil(left / 60_000)} นาที\nถ้าโอนแล้วให้กดรับมัดจำ ไม่อย่างนั้นวันจะกลับมาว่าง`,
+      );
+    }
+}
+
+const quietly = (job: Promise<unknown>) =>
+  job.catch((error) => console.error('งานตามเวลาไม่สำเร็จ', error));
+
+export function startJobs() {
+  void quietly(cleanUp(getDb(), Date.now()));
+  setInterval(() => void quietly(runJobs(Date.now())), 60_000);
+  setInterval(() => void quietly(cleanUp(getDb(), Date.now())), 3_600_000);
+}

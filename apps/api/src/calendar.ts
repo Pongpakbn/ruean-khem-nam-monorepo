@@ -1,7 +1,8 @@
 import { bookings, holidays, nights } from '@rkn/db/schema';
 import type { AdminCalendar } from '@rkn/shared';
 import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
-import { type Context, datesIn } from './bookings.ts';
+import { datesIn } from './bookings.ts';
+import type { Context } from './context.ts';
 import { closeNights, type Db, expireHolds, logActivity, runBatch, sweep } from './db.ts';
 import { AppError } from './http.ts';
 

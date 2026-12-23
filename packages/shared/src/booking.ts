@@ -26,6 +26,7 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
 
 export const BOOKING_ACTIONS = [
   'receive_deposit',
+  'reject_slip',
   'waive_deposit',
   'extend_hold',
   'check_in',
@@ -33,12 +34,17 @@ export const BOOKING_ACTIONS = [
   'cancel',
   'no_show',
   'restore',
+  'receive_payment',
+  'pay_refund',
+  'void_payment',
 ] as const;
 export type BookingAction = (typeof BOOKING_ACTIONS)[number];
 
 /** สถานะที่กดแต่ละอย่างได้ */
 const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   receive_deposit: ['pending_deposit', 'pending_review'],
+  // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่
+  reject_slip: ['pending_review'],
   waive_deposit: ['pending_deposit', 'pending_review'],
   extend_hold: ['pending_deposit'],
   check_in: ['confirmed'],
@@ -47,6 +53,9 @@ const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   no_show: ['confirmed'],
   // แก้การกดพลาด หรือลูกค้าที่หมดเวลาแล้วกลับมาโอน
   restore: ['expired', 'cancelled', 'no_show', 'checked_in', 'checked_out'],
+  receive_payment: ['confirmed', 'checked_in', 'checked_out'],
+  pay_refund: ['cancelled', 'no_show'],
+  void_payment: ['confirmed', 'checked_in', 'checked_out', 'cancelled', 'no_show'],
 };
 
 export const canDo = (action: BookingAction, status: BookingStatus): boolean =>
@@ -70,7 +79,8 @@ export interface CancellationPolicy {
 
 /**
  * ก่อน 7 วันคืนเต็ม / 1–6 วันไม่คืนแต่เลื่อนได้ 1 ครั้ง / วันเข้าพักหรือไม่มาไม่คืน
- * น้ำหลากหรือเราปิดเองคืนเต็มเสมอ ดูที่คำสั่งยกเลิก
+ * ใช้สิทธิ์เลื่อนไปแล้วไม่คืน ต่อให้วันใหม่อยู่ไกลแค่ไหน
+ * น้ำหลากหรือเราปิดเองคืนเต็มเสมอ ดูที่ refundOnCancel
  */
 export function cancellationPolicy(
   booking: { checkIn: string; originalCheckIn: string; lateMoves: number; depositPaid: number },
@@ -79,7 +89,7 @@ export function cancellationPolicy(
 ): CancellationPolicy {
   const days = daysBetween(today, booking.checkIn);
   const moveUntil = addMonths(booking.originalCheckIn, settings.moveWithinMonths);
-  if (days >= settings.fullRefundDays)
+  if (days >= settings.fullRefundDays && booking.lateMoves === 0)
     return { rule: 'full_refund', refund: booking.depositPaid, canMove: true, moveUntil: null };
   if (days >= 1) {
     const canMove = booking.lateMoves === 0;
@@ -87,6 +97,13 @@ export function cancellationPolicy(
   }
   return { rule: 'no_refund', refund: 0, canMove: false, moveUntil: null };
 }
+
+/** ยอดที่ต้องคืนเมื่อยกเลิก ค่าที่พักที่จ่ายล่วงหน้าเกินมัดจำคืนเสมอ */
+export const refundOnCancel = (
+  by: 'guest' | 'us',
+  b: { paid: number; depositPaid: number },
+  policy: Pick<CancellationPolicy, 'refund'>,
+): number => (by === 'us' ? b.paid : policy.refund + (b.paid - b.depositPaid));
 
 /** เวลาที่ต้องโอนมัดจำให้ทัน (มิลลิวินาที) */
 export function holdUntil(

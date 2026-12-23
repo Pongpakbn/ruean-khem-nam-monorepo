@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BOOKING_STATUSES } from './booking.ts';
 import { daysBetween, isDate } from './dates.ts';
+import { amountSchema, methodSchema } from './money.ts';
 
 export const MAX_NIGHTS = 30;
 
@@ -53,6 +54,9 @@ export const newBookingSchema = z
 export type NewBooking = z.infer<typeof newBookingSchema>;
 
 const version = z.int().min(1);
+const method = methodSchema.default('transfer');
+/** เงินที่เก็บพร้อมกับกดเข้าพักหรือออก */
+const payment = z.strictObject({ amount: amountSchema, method: methodSchema }).optional();
 
 export const editBookingSchema = z.strictObject({
   version,
@@ -65,12 +69,14 @@ export const bookingActionSchema = z.discriminatedUnion('action', [
     action: z.literal('receive_deposit'),
     version,
     /** ไม่ใส่ = รับตามยอดมัดจำ */
-    amount: z.int().min(1).max(1_000_000).optional(),
+    amount: amountSchema.optional(),
+    method,
   }),
+  z.strictObject({ action: z.literal('reject_slip'), version }),
   z.strictObject({ action: z.literal('waive_deposit'), version }),
   z.strictObject({ action: z.literal('extend_hold'), version }),
-  z.strictObject({ action: z.literal('check_in'), version }),
-  z.strictObject({ action: z.literal('check_out'), version }),
+  z.strictObject({ action: z.literal('check_in'), version, payment }),
+  z.strictObject({ action: z.literal('check_out'), version, payment }),
   z.strictObject({
     action: z.literal('cancel'),
     version,
@@ -80,8 +86,19 @@ export const bookingActionSchema = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('no_show'), version }),
   z.strictObject({ action: z.literal('restore'), version }),
+  z.strictObject({
+    action: z.literal('receive_payment'),
+    version,
+    kind: z.enum(['balance', 'damage']),
+    amount: amountSchema,
+    method,
+  }),
+  z.strictObject({ action: z.literal('pay_refund'), version, method }),
+  z.strictObject({ action: z.literal('void_payment'), version, paymentId: z.int().min(1) }),
 ]);
 export type BookingActionInput = z.infer<typeof bookingActionSchema>;
+/** แบบที่หน้าจอส่ง ค่าเริ่มต้นไม่ต้องใส่ */
+export type BookingActionRequest = z.input<typeof bookingActionSchema>;
 
 const rangeShape = { from: dateSchema, to: dateSchema };
 const validRange = (v: { from: string; to: string }) => {

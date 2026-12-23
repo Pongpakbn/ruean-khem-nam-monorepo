@@ -1,10 +1,18 @@
-import type { Rates } from '@rkn/shared';
-import { BOOKING_STATUSES } from '@rkn/shared';
+import type { Rates, StayCheck } from '@rkn/shared';
+import {
+  BOOKING_STATUSES,
+  EXPENSE_CATEGORIES,
+  HEARD_FROM,
+  PAYMENT_KINDS,
+  PAYMENT_METHODS,
+  WATER_LEVELS,
+} from '@rkn/shared';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -16,11 +24,15 @@ import {
 
 // เงินเป็นจำนวนเต็มบาท วันที่เป็น YYYY-MM-DD ตามเวลาไทย เวลาเป็นมิลลิวินาที
 const time = (name: string) => bigint(name, { mode: 'number' });
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 export const customers = pgTable('customers', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   name: text('name').notNull(),
   phone: text('phone').notNull().unique(),
+  note: text('note').notNull().default(''),
+  /** รู้จักเราจากไหน */
+  heardFrom: text('heard_from', { enum: HEARD_FROM }),
   createdAt: time('created_at').notNull(),
 });
 
@@ -55,6 +67,8 @@ export const bookings = pgTable(
     cancelledBy: text('cancelled_by', { enum: ['guest', 'us'] }),
     cancelReason: text('cancel_reason'),
     refundDue: integer('refund_due'),
+    /** วันที่คืนเงินแล้ว */
+    refundedOn: date('refunded_on'),
     createdAt: time('created_at').notNull(),
     updatedAt: time('updated_at').notNull(),
   },
@@ -106,3 +120,122 @@ export const activityLog = pgTable(
   },
   (t) => [index('activity_booking').on(t.bookingId)],
 );
+
+/** รูปทั้งหมดอยู่ในฐานข้อมูล สำรองไฟล์เดียวจึงได้ครบ และไม่มีรูปสลิปวางอยู่ในโฟลเดอร์ที่คนนอกเปิดได้ */
+export const files = pgTable(
+  'files',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind', { enum: ['slip', 'bill', 'item', 'site'] }).notNull(),
+    mime: text('mime').notNull(),
+    data: bytea('data').notNull(),
+    /** เฉพาะสลิป */
+    bookingId: text('booking_id').references(() => bookings.id),
+    createdAt: time('created_at').notNull(),
+    createdBy: text('created_by').notNull(),
+  },
+  (t) => [
+    index('files_booking').on(t.bookingId),
+    check('slip_booking', sql`(${t.kind} = 'slip') = (${t.bookingId} is not null)`),
+  ],
+);
+
+/** เงินที่รับและคืนจริง ยอดเป็นบวกเสมอ kind บอกทิศทาง */
+export const payments = pgTable(
+  'payments',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    bookingId: text('booking_id')
+      .notNull()
+      .references(() => bookings.id),
+    kind: text('kind', { enum: PAYMENT_KINDS }).notNull(),
+    method: text('method', { enum: PAYMENT_METHODS }).notNull(),
+    amount: integer('amount').notNull(),
+    paidOn: date('paid_on').notNull(),
+    createdAt: time('created_at').notNull(),
+    createdBy: text('created_by').notNull(),
+  },
+  (t) => [
+    index('payments_booking').on(t.bookingId),
+    index('payments_paid_on').on(t.paidOn),
+    check('payment_amount', sql`${t.amount} > 0`),
+  ],
+);
+
+export const items = pgTable(
+  'items',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: ['asset', 'supply'] }).notNull(),
+    location: text('location').notNull(),
+    quantity: integer('quantity').notNull(),
+    lowAt: integer('low_at'),
+    condition: text('condition', { enum: ['good', 'worn', 'broken'] }).notNull(),
+    inCheck: boolean('in_check').notNull(),
+    note: text('note').notNull(),
+    fileId: text('file_id').references(() => files.id),
+    /** เอาออกแล้วไม่ลบ ประวัติเช็กของและซ่อมจึงยังอ่านได้ */
+    archivedAt: time('archived_at'),
+    createdAt: time('created_at').notNull(),
+  },
+  (t) => [check('item_quantity', sql`${t.quantity} >= 0`)],
+);
+
+/** เช็กของหลังลูกค้าออก การจองละ 1 ครั้ง */
+export const itemChecks = pgTable('item_checks', {
+  bookingId: text('booking_id')
+    .primaryKey()
+    .references(() => bookings.id),
+  at: time('at').notNull(),
+  actor: text('actor').notNull(),
+  issues: jsonb('issues').$type<StayCheck['issues']>().notNull(),
+});
+
+export const repairs = pgTable('repairs', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  itemId: integer('item_id').references(() => items.id),
+  bookingId: text('booking_id').references(() => bookings.id),
+  title: text('title').notNull(),
+  note: text('note').notNull(),
+  reportedOn: date('reported_on').notNull(),
+  doneOn: date('done_on'),
+});
+
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    spentOn: date('spent_on').notNull(),
+    category: text('category', { enum: EXPENSE_CATEGORIES }).notNull(),
+    amount: integer('amount').notNull(),
+    note: text('note').notNull(),
+    fileId: text('file_id').references(() => files.id),
+    repairId: integer('repair_id').references(() => repairs.id),
+    createdAt: time('created_at').notNull(),
+    createdBy: text('created_by').notNull(),
+  },
+  (t) => [index('expenses_spent_on').on(t.spentOn), check('expense_amount', sql`${t.amount} > 0`)],
+);
+
+export const waterReports = pgTable('water_reports', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  at: time('at').notNull(),
+  actor: text('actor').notNull(),
+  level: text('level', { enum: WATER_LEVELS }).notNull(),
+  note: text('note').notNull(),
+});
+
+export const sitePhotos = pgTable('site_photos', {
+  fileId: text('file_id')
+    .primaryKey()
+    .references(() => files.id),
+  caption: text('caption').notNull(),
+  position: integer('position').notNull(),
+});
+
+/** ข้อความ LINE ที่ส่งไปแล้ว กันส่งซ้ำแม้เปิดระบบไว้สองตัว */
+export const notices = pgTable('notices', {
+  key: text('key').primaryKey(),
+  at: time('at').notNull(),
+});

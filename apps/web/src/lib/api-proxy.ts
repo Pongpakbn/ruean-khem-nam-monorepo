@@ -27,10 +27,12 @@ export async function toApi(request: Request): Promise<Response> {
         signal: AbortSignal.timeout(20_000),
       } as RequestInit,
     );
-    return new Response(res.body, {
-      status: res.status,
-      headers: { 'content-type': res.headers.get('content-type') ?? 'application/json' },
+    const reply = new Headers({
+      'content-type': res.headers.get('content-type') ?? 'application/json',
     });
+    const cache = res.headers.get('cache-control');
+    if (cache) reply.set('cache-control', cache);
+    return new Response(res.body, { status: res.status, headers: reply });
   } catch (error) {
     console.error('ต่อ API ไม่ได้', error);
     return Response.json(

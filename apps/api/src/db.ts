@@ -55,6 +55,12 @@ function violated(error: unknown): string | undefined {
     if (e instanceof pg.DatabaseError) return e.constraint;
 }
 
+/** กฎอื่นที่ผู้ใช้ทำผิดได้ */
+const RULES: Record<string, string> = {
+  customers_phone_unique: 'เบอร์นี้เป็นของลูกค้าอีกคนแล้ว',
+  item_checks_pkey: 'การจองนี้เช็กของไปแล้ว',
+};
+
 /** เลขอะไรก็ได้ ขอให้ทุกการเขียนใช้เลขเดียวกัน */
 const WRITE_LOCK = 4141;
 
@@ -83,6 +89,7 @@ export async function runBatch(
     }
     if (rule === 'booking_version')
       throw new AppError('stale', 'รายการนี้เพิ่งถูกแก้ไป เปิดดูใหม่ก่อนแก้อีกครั้ง');
+    if (rule && RULES[rule]) throw new AppError('not_allowed', RULES[rule]);
     throw error;
   }
 }

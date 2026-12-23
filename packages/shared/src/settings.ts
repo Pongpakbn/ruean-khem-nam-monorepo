@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
 const baht = z.int().min(0).max(1_000_000);
+/** ลิงก์จะไปอยู่บนเว็บลูกค้า จึงรับเฉพาะ https */
+const link = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((v) => v === '' || (/^https:\/\//.test(v) && URL.canParse(v)), 'ลิงก์ต้องขึ้นต้นด้วย https://');
 
 /** ค่าที่แก้ได้ในหลังบ้าน ค่า null คือยังรอข้อมูลจากเจ้าของ */
 export const settingsSchema = z.strictObject({
@@ -23,6 +29,17 @@ export const settingsSchema = z.strictObject({
   bankName: z.string().trim().max(100),
   bankAccountName: z.string().trim().max(100),
   bankAccountNumber: z.string().trim().max(50),
+  /** แจ้งเตือนทาง LINE */
+  notifyMorning: z.boolean(),
+  notifyHold: z.boolean(),
+  /** ข้อความและลิงก์บนเว็บลูกค้า */
+  siteHeadline: z.string().trim().max(120),
+  siteIntro: z.string().trim().max(2000),
+  sitePhone: z.string().trim().max(30),
+  siteLine: link,
+  siteFacebook: link,
+  siteTiktok: link,
+  siteMap: link,
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -46,4 +63,13 @@ export const DEFAULT_SETTINGS: Settings = {
   bankName: '',
   bankAccountName: '',
   bankAccountNumber: '',
+  notifyMorning: true,
+  notifyHold: true,
+  siteHeadline: '',
+  siteIntro: '',
+  sitePhone: '',
+  siteLine: '',
+  siteFacebook: '',
+  siteTiktok: '',
+  siteMap: '',
 };

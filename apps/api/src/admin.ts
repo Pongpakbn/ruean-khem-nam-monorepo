@@ -1,43 +1,81 @@
-import { activityLog, bookings, customers, holidays, settings } from '@rkn/db/schema';
 import {
+  activityLog,
+  bookings,
+  customers,
+  files,
+  holidays,
+  settings,
+  sitePhotos,
+} from '@rkn/db/schema';
+import {
+  adjustSchema,
   bookingActionSchema,
   bookingFilterSchema,
+  checkSchema,
   closureSchema,
+  customerEditSchema,
   dateSchema,
   editBookingSchema,
+  expenseSchema,
   holidaySchema,
+  itemSchema,
+  monthSchema,
   newBookingSchema,
   rangeSchema,
+  repairDoneSchema,
+  repairSchema,
   type Settings,
   settingsUpdateSchema,
   todayInThailand,
+  waterSchema,
 } from '@rkn/shared';
-import { and, asc, desc, eq, gt, lt, lte, or, sql } from 'drizzle-orm';
-import { Hono, type Context as HonoContext } from 'hono';
+import { and, asc, desc, eq, gt, inArray, lt, lte, max, ne, or, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
+import {
+  addItem,
+  addRepair,
+  adjustItem,
+  archiveItem,
+  checkStay,
+  editItem,
+  finishRepair,
+  listItems,
+  listRepairs,
+  removeRepair,
+} from './assets.ts';
 import { type AdminEnv, requireUser } from './auth.ts';
 import {
   actOnBooking,
-  type Context,
+  attachSlip,
   createBooking,
   editBooking,
   getBooking,
   present,
+  removeSlip,
   selectBookings,
 } from './bookings.ts';
 import { adminCalendar, closeDays, listHolidays, openDays } from './calendar.ts';
+import { context } from './context.ts';
+import { editCustomer, getCustomer, listCustomers } from './customers.ts';
 import { expireHolds, getDb, loadSettings, logActivity, runBatch } from './db.ts';
-import { onError, valid } from './http.ts';
-
-const context = (c: HonoContext<AdminEnv>): Context => ({
-  db: getDb(),
-  user: c.var.user,
-  now: Date.now(),
-});
+import { readImage, saveFile, sendFile } from './files.ts';
+import { AppError, onError, valid } from './http.ts';
+import { lineReady, sendLine } from './line.ts';
+import { addExpense, editExpense, getMoney, removeExpense } from './money.ts';
+import { listPhotos } from './site.ts';
+import { getToday, reportWater } from './today.ts';
 
 const listSchema = bookingFilterSchema.extend({
   when: z.enum(['upcoming', 'past']).default('upcoming'),
 });
+const idParam = z.object({ id: z.coerce.number().int().min(1) });
+const fileParam = z.object({ id: z.uuid() });
+const photosSchema = z
+  .array(z.strictObject({ id: z.uuid(), caption: z.string().trim().max(200) }))
+  .max(40)
+  .refine((l) => new Set(l.map((p) => p.id)).size === l.length, 'มีรูปซ้ำ');
 const pageSchema = z.object({ before: z.coerce.number().int().min(1).optional() });
 
 /** คำสั่งของหลังบ้าน ทุกคำสั่งต้องล็อกอินและเก็บประวัติว่าใครทำ */
@@ -45,6 +83,15 @@ export const adminApi = new Hono<AdminEnv>()
   .basePath('/admin/api')
   .onError(onError)
   .use(requireUser)
+  // หน้าจอย่อรูปก่อนส่งอยู่แล้ว ปกติไม่ถึง 1 MB
+  .use(
+    bodyLimit({
+      maxSize: 4 * 1024 * 1024,
+      onError: () => {
+        throw new AppError('invalid', 'รูปใหญ่เกิน 4 MB');
+      },
+    }),
+  )
   .get('/health', async (c) => {
     await getDb().execute(sql`select 1`);
     return c.json({ ok: true, app: 'admin', today: todayInThailand(), user: c.var.user });
@@ -151,6 +198,140 @@ export const adminApi = new Hono<AdminEnv>()
         }),
       ]);
     return c.json(await loadSettings(db));
+  })
+
+  .get('/today', async (c) => c.json(await getToday(context(c))))
+  .post('/water', valid('json', waterSchema), async (c) => {
+    await reportWater(context(c), c.req.valid('json'));
+    return c.json({ ok: true });
+  })
+
+  .post('/bookings/:id/slips', async (c) =>
+    c.json(await attachSlip(context(c), c.req.param('id'), await readImage(c)), 201),
+  )
+  .delete('/bookings/:id/slips/:file', async (c) =>
+    c.json(await removeSlip(context(c), c.req.param('id'), c.req.param('file'))),
+  )
+  .post('/bookings/:id/check', valid('json', checkSchema), async (c) => {
+    await checkStay(context(c), c.req.param('id'), c.req.valid('json'));
+    return c.json({ ok: true });
+  })
+
+  .post('/files', valid('query', z.object({ kind: z.enum(['bill', 'item', 'site']) })), async (c) =>
+    c.json(await saveFile(context(c), c.req.valid('query').kind, await readImage(c)), 201),
+  )
+  .get('/files/:id', valid('param', fileParam), (c) =>
+    sendFile(getDb(), c.req.valid('param').id, 'private, max-age=86400'),
+  )
+
+  .get(
+    '/customers',
+    valid('query', z.object({ q: z.string().trim().max(100).optional() })),
+    async (c) => c.json(await listCustomers(context(c), c.req.valid('query').q)),
+  )
+  .get('/customers/:id', valid('param', idParam), async (c) =>
+    c.json(await getCustomer(context(c), c.req.valid('param').id)),
+  )
+  .put('/customers/:id', valid('param', idParam), valid('json', customerEditSchema), async (c) =>
+    c.json(await editCustomer(context(c), c.req.valid('param').id, c.req.valid('json'))),
+  )
+
+  .get('/money', valid('query', z.object({ month: monthSchema })), async (c) =>
+    c.json(await getMoney(context(c), c.req.valid('query').month)),
+  )
+  .post('/expenses', valid('json', expenseSchema), async (c) => {
+    await addExpense(context(c), c.req.valid('json'));
+    return c.json({ ok: true }, 201);
+  })
+  .put('/expenses/:id', valid('param', idParam), valid('json', expenseSchema), async (c) => {
+    await editExpense(context(c), c.req.valid('param').id, c.req.valid('json'));
+    return c.json({ ok: true });
+  })
+  .delete('/expenses/:id', valid('param', idParam), async (c) => {
+    await removeExpense(context(c), c.req.valid('param').id);
+    return c.json({ ok: true });
+  })
+
+  .get('/items', async (c) => c.json(await listItems(getDb())))
+  .post('/items', valid('json', itemSchema), async (c) => {
+    await addItem(context(c), c.req.valid('json'));
+    return c.json({ ok: true }, 201);
+  })
+  .put('/items/:id', valid('param', idParam), valid('json', itemSchema), async (c) => {
+    await editItem(context(c), c.req.valid('param').id, c.req.valid('json'));
+    return c.json({ ok: true });
+  })
+  .post('/items/:id/adjust', valid('param', idParam), valid('json', adjustSchema), async (c) => {
+    await adjustItem(context(c), c.req.valid('param').id, c.req.valid('json').by);
+    return c.json({ ok: true });
+  })
+  .delete('/items/:id', valid('param', idParam), async (c) => {
+    await archiveItem(context(c), c.req.valid('param').id);
+    return c.json({ ok: true });
+  })
+  .get('/repairs', async (c) => c.json(await listRepairs(getDb())))
+  .post('/repairs', valid('json', repairSchema), async (c) => {
+    await addRepair(context(c), c.req.valid('json'));
+    return c.json({ ok: true }, 201);
+  })
+  .post(
+    '/repairs/:id/done',
+    valid('param', idParam),
+    valid('json', repairDoneSchema),
+    async (c) => {
+      await finishRepair(context(c), c.req.valid('param').id, c.req.valid('json').cost);
+      return c.json({ ok: true });
+    },
+  )
+  .delete('/repairs/:id', valid('param', idParam), async (c) => {
+    await removeRepair(context(c), c.req.valid('param').id);
+    return c.json({ ok: true });
+  })
+
+  .get('/line', (c) => c.json({ ready: lineReady() }))
+  .post('/line/test', valid('json', z.strictObject({})), async (c) => {
+    await sendLine('ทดสอบจากหลังบ้านเรือนเข็มน้ำ ต่อ LINE ได้แล้ว');
+    return c.json({ ok: true });
+  })
+  .get('/people', async (c) =>
+    c.json(
+      await getDb()
+        .select({
+          actor: activityLog.actor,
+          lastAt: sql<number>`${max(activityLog.at)}`.mapWith(Number),
+        })
+        .from(activityLog)
+        .where(ne(activityLog.actor, 'system'))
+        .groupBy(activityLog.actor)
+        .orderBy(desc(max(activityLog.at))),
+    ),
+  )
+  .get('/photos', async (c) => c.json(await listPhotos(getDb())))
+  // ส่งทั้งรายการตามลำดับ ใช้คำสั่งเดียวทั้งเพิ่ม เอาออก สลับ และแก้คำบรรยาย
+  .put('/photos', valid('json', photosSchema), async (c) => {
+    const { db, user, now } = context(c);
+    const list = c.req.valid('json');
+    if (list.length > 0) {
+      const ids = list.map((p) => p.id);
+      const known = await db
+        .select({ id: files.id })
+        .from(files)
+        .where(and(inArray(files.id, ids), eq(files.kind, 'site')));
+      if (known.length !== list.length) throw new AppError('not_found', 'มีรูปที่หาไม่พบ');
+    }
+    await runBatch(db, [
+      db.delete(sitePhotos),
+      ...list.map((p, position) =>
+        db.insert(sitePhotos).values({ fileId: p.id, caption: p.caption, position }),
+      ),
+      logActivity(db, {
+        at: now,
+        actor: user,
+        action: 'site_photos',
+        detail: { count: list.length },
+      }),
+    ]);
+    return c.json(await listPhotos(db));
   })
 
   .get('/activity', valid('query', pageSchema), async (c) => {

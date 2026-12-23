@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { adminApi } from '../src/admin.ts';
 import { app } from '../src/app.ts';
 import { publicApi } from '../src/public.ts';
 import { admin, guest, token } from './client.ts';
@@ -26,6 +27,15 @@ test.each([
     ['PATCH', '/settings'],
   ] as const)
     expect((await admin(method, path, method === 'GET' ? undefined : {}, auth)).status).toBe(401);
+});
+
+test('ทุกคำสั่งหลังบ้านต้องล็อกอิน รวมคำสั่งที่เพิ่มทีหลัง', async () => {
+  const routes = adminApi.routes.filter((r) => r.method !== 'ALL');
+  expect(routes.length).toBeGreaterThan(35);
+  for (const r of routes) {
+    const path = r.path.replace(/:\w+/g, '1');
+    expect([path, (await app.request(path, { method: r.method })).status]).toEqual([path, 401]);
+  }
 });
 
 test('ตั้งค่า Access ไม่ครบ ต้องไม่ให้ใครเข้า', async () => {
