@@ -1,0 +1,26 @@
+{
+  "name": "@rkn/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "cf workers types && tsc",
+    "test": "vitest run",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@rkn/shared": "workspace:*",
+    "hono": "^5.0.5"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "cf": "^1.3.0",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
