@@ -9,7 +9,7 @@ export default function NewBookingPage() {
   const settings = useSettings();
   return (
     <main className="narrow has-bar form-page">
-      <Link className="back" href="/admin">
+      <Link className="back" href="/admin/calendar">
         ‹ ปฏิทิน
       </Link>
       <h1>เพิ่มการจอง</h1>

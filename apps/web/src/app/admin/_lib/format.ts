@@ -1,25 +1,34 @@
 import {
   type Activity,
   type BookingView,
+  baht,
   daysBetween,
+  describeStay,
+  EXPENSE_LABEL,
+  METHOD_LABEL,
+  PAYMENT_LABEL,
   type Settings,
   STATUS_LABEL,
-  type Stay,
+  shortDate,
   TIME_ZONE,
+  WATER_LABEL,
 } from '@rkn/shared';
 import { useEffect, useState } from 'react';
+
+export { baht, describeStay, shortDate };
 
 const dateFormat = (o: Intl.DateTimeFormatOptions) => {
   const f = new Intl.DateTimeFormat('th-TH', { ...o, timeZone: 'UTC' });
   return (date: string) => f.format(new Date(`${date}T00:00:00Z`));
 };
-export const shortDate = dateFormat({ weekday: 'short', day: 'numeric', month: 'short' });
 export const longDate = dateFormat({
   weekday: 'long',
   day: 'numeric',
   month: 'long',
   year: 'numeric',
 });
+export const numericMonth = dateFormat({ month: 'narrow' });
+export const shortMonth = dateFormat({ month: 'short' });
 export const monthName = dateFormat({ month: 'long', year: 'numeric' });
 
 const clock = new Intl.DateTimeFormat('th-TH', {
@@ -31,18 +40,8 @@ const clock = new Intl.DateTimeFormat('th-TH', {
 });
 export const dateTime = (ms: number) => `${clock.format(ms)} น.`;
 
-export const baht = (n: number) => `${n.toLocaleString('th-TH')} บาท`;
 export const nightsText = (checkIn: string, checkOut: string) =>
   `${daysBetween(checkIn, checkOut)} คืน`;
-
-export const describeStay = (s: Stay) =>
-  [
-    s.cabin && 'บ้านพัก',
-    s.extraBeds > 0 && `เตียงเสริม ${s.extraBeds}`,
-    s.campGuests > 0 && `กางเต็นท์ ${s.campGuests} คน`,
-  ]
-    .filter(Boolean)
-    .join(' + ');
 
 export const phoneText = (p: string) =>
   /^0\d{9}$/.test(p) ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p;
@@ -113,6 +112,27 @@ const ACTION_TEXT: Record<string, string> = {
   set_holiday: 'ตั้งวันหยุด',
   remove_holiday: 'เอาวันหยุดออก',
   settings: 'แก้ตั้งค่า',
+  attach_slip: 'แนบสลิป',
+  remove_slip: 'เอารูปสลิปออก',
+  reject_slip: 'สลิปไม่ถูก ให้โอนใหม่',
+  receive_payment: 'รับเงิน',
+  pay_refund: 'คืนเงินแล้ว',
+  void_payment: 'เอารายการเงินออก',
+  edit_customer: 'แก้ข้อมูลลูกค้า',
+  add_expense: 'ลงรายจ่าย',
+  edit_expense: 'แก้รายจ่าย',
+  remove_expense: 'ลบรายจ่าย',
+  add_item: 'เพิ่มของ',
+  edit_item: 'แก้ข้อมูลของ',
+  use_item: 'ใช้ของ',
+  refill_item: 'เติมของ',
+  remove_item: 'เอาของออกจากรายการ',
+  check_items: 'เช็กของแล้ว',
+  add_repair: 'เพิ่มงานซ่อม',
+  finish_repair: 'ซ่อมเสร็จ',
+  remove_repair: 'ลบงานซ่อม',
+  water: 'อัปเดตสภาพน้ำ',
+  site_photos: 'แก้รูปบนเว็บ',
 };
 export const SETTING_LABEL: Record<keyof Settings, string> = {
   cabinPrice: 'บ้านพัก ต่อคืน',
@@ -130,6 +150,15 @@ export const SETTING_LABEL: Record<keyof Settings, string> = {
   bankName: 'ธนาคาร',
   bankAccountName: 'ชื่อบัญชี',
   bankAccountNumber: 'เลขบัญชี',
+  notifyMorning: 'สรุปทุกเช้า 7 โมง',
+  notifyHold: 'เตือนใกล้หมดเวลาโอน',
+  siteHeadline: 'ข้อความหลัก',
+  siteIntro: 'แนะนำที่พัก',
+  sitePhone: 'เบอร์โทร',
+  siteLine: 'ลิงก์ LINE',
+  siteFacebook: 'ลิงก์ Facebook',
+  siteTiktok: 'ลิงก์ TikTok',
+  siteMap: 'ลิงก์แผนที่',
 };
 const FIELD_LABEL: Record<string, string> = {
   ...SETTING_LABEL,
@@ -142,7 +171,13 @@ const FIELD_LABEL: Record<string, string> = {
   phone: 'เบอร์',
   note: 'โน้ต',
   total: 'ยอดรวม',
+  amount: 'ยอด',
+  quantity: 'จำนวน',
+  name: 'ชื่อ',
+  heardFrom: 'รู้จักเราจาก',
 };
+const labelIn = (labels: Record<string, string>, v: unknown) =>
+  typeof v === 'string' ? labels[v] : undefined;
 
 const isDateText = (v: unknown): v is string =>
   typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -171,7 +206,24 @@ export function describeActivity(a: Activity): { title: string; detail: string }
     parts.push(d.from === d.to ? shortDate(d.from) : `${shortDate(d.from)} ถึง ${shortDate(d.to)}`);
   if (isDateText(d.date)) parts.push(shortDate(d.date));
   if (typeof d.name === 'string') parts.push(d.name);
+  if (typeof d.count === 'number') parts.push(`จำนวน ${d.count}`);
+  for (const text of [
+    labelIn(WATER_LABEL, d.level),
+    labelIn(EXPENSE_LABEL, d.category),
+    labelIn(PAYMENT_LABEL, d.kind),
+  ])
+    if (text) parts.push(text);
   if (typeof d.amount === 'number') parts.push(baht(d.amount));
+  if (typeof d.method === 'string') parts.push(labelIn(METHOD_LABEL, d.method) ?? '');
+  if (a.action === 'water' && typeof d.note === 'string' && d.note) parts.push(d.note);
+  if (Array.isArray(d.issues))
+    parts.push(
+      d.issues.length === 0
+        ? 'ของครบ'
+        : d.issues
+            .map((i) => `${i.name} ${i.problem === 'missing' ? 'หาย' : 'เสีย'} ${i.count}`)
+            .join(', '),
+    );
   if (d.by) parts.push(d.by === 'us' ? 'เราปิดเอง' : 'ลูกค้ายกเลิก');
   if (typeof d.reason === 'string' && d.reason) parts.push(d.reason);
   if (typeof d.refundDue === 'number' && d.refundDue > 0) parts.push(`คืน ${baht(d.refundDue)}`);

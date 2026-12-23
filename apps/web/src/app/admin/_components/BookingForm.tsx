@@ -6,6 +6,7 @@ import {
   isDate,
   newBookingSchema,
   nightsOf,
+  phoneSchema,
   quote,
   type Rates,
   ratesOf,
@@ -15,7 +16,14 @@ import {
 } from '@rkn/shared';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
-import { ApiError, messageOf, useCalendar, useCreateBooking, useEditBooking } from '../_lib/api';
+import {
+  ApiError,
+  messageOf,
+  useCalendar,
+  useCreateBooking,
+  useCustomers,
+  useEditBooking,
+} from '../_lib/api';
 import { baht, nightsText, shortDate, useNow } from '../_lib/format';
 import { useWide } from '../_lib/useWide';
 import { MonthGrid, monthRange, monthStart, type NightRange, pickNight } from './MonthGrid';
@@ -144,6 +152,10 @@ export function BookingForm({
       return next.cabin ? next : { ...next, extraBeds: 0 };
     });
   };
+
+  // เบอร์ที่เคยจองแล้ว บอกประวัติก่อนรับจอง
+  const typed = phoneSchema.safeParse(draft.phone).data;
+  const known = useCustomers(typed, !booking && !!typed).data?.find((c) => c.phone === typed);
 
   const { checkIn, checkOut } = draft;
   const wide = useWide();
@@ -305,6 +317,13 @@ export function BookingForm({
               aria-invalid={invalid('phone')}
               onChange={(e) => up({ phone: e.target.value })}
             />
+            {known && (
+              <small>
+                ลูกค้าเก่า {known.name} เคยมา {known.visits} ครั้ง
+                {known.noShows > 0 && ` เคยไม่มา ${known.noShows} ครั้ง`}
+                {known.note && ` โน้ต: ${known.note}`}
+              </small>
+            )}
           </label>
           <label className="field">
             โน้ต

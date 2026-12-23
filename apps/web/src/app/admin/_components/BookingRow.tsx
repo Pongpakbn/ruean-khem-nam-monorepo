@@ -1,4 +1,4 @@
-import { type BookingView, daysBetween, todayInThailand } from '@rkn/shared';
+import { type BookingView, daysBetween, needsRefund, todayInThailand } from '@rkn/shared';
 import Link from 'next/link';
 import { baht, describeStay, nightsText, shortDate, timeLeft } from '../_lib/format';
 import { StatusTag } from './ui';
@@ -15,7 +15,10 @@ export function nextStep(b: BookingView, now: number): string {
   }
   if (b.status === 'checked_in')
     return `ออก ${shortDate(b.checkOut)}${b.balance > 0 ? ` ยอดที่ต้องเก็บ ${baht(b.balance)}` : ''}`;
-  if (b.refundDue) return `ต้องคืนมัดจำ ${baht(b.refundDue)}`;
+  if (b.status === 'pending_review') return `เช็กยอดเข้าบัญชี ${baht(b.deposit)}`;
+  if (needsRefund(b)) return `ต้องคืนเงิน ${baht(b.refundDue ?? 0)}`;
+  if (b.refundedOn) return `คืนเงินแล้ว ${baht(b.refundDue ?? 0)}`;
+  if (b.status === 'checked_out' && b.balance > 0) return `ยังเก็บไม่ครบ ขาด ${baht(b.balance)}`;
   return `ยอดรวม ${baht(b.total)}`;
 }
 

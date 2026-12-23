@@ -1,17 +1,37 @@
 'use client';
 
-import { addMonths, type Settings, settingsUpdateSchema, todayInThailand } from '@rkn/shared';
+import {
+  addMonths,
+  type Settings,
+  type SitePhoto,
+  settingsUpdateSchema,
+  todayInThailand,
+} from '@rkn/shared';
 import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
-import { ErrorText, useToast, Waiting } from '../_components/ui';
+import {
+  ConfirmButton,
+  ErrorText,
+  Photo,
+  PhotoPicker,
+  Switch,
+  useToast,
+  Waiting,
+} from '../_components/ui';
 import {
   messageOf,
   useActivity,
   useHolidays,
+  useLine,
+  usePeople,
+  usePhotos,
   useRemoveHoliday,
+  useSavePhotos,
   useSaveSettings,
   useSetHoliday,
   useSettings,
+  useTestLine,
+  useUpload,
 } from '../_lib/api';
 import {
   actorName,
@@ -25,7 +45,16 @@ import {
 
 type Key = keyof Settings;
 type Field = { key: Key; unit?: string; hint?: string };
-const TEXT_KEYS: Key[] = ['bankName', 'bankAccountName', 'bankAccountNumber'];
+const SITE_KEYS: Key[] = [
+  'siteHeadline',
+  'siteIntro',
+  'sitePhone',
+  'siteLine',
+  'siteFacebook',
+  'siteTiktok',
+  'siteMap',
+];
+const TEXT_KEYS: Key[] = ['bankName', 'bankAccountName', 'bankAccountNumber', ...SITE_KEYS];
 const EMPTY_OK: Key[] = ['extraBedPrice', 'extraBedCount', 'campMaxGuests'];
 
 const SECTIONS: { title: string; note?: string; fields: Field[] }[] = [
@@ -57,6 +86,11 @@ const SECTIONS: { title: string; note?: string; fields: Field[] }[] = [
     note: 'ใช้ในข้อความส่งลูกค้า',
     fields: [{ key: 'bankName' }, { key: 'bankAccountNumber' }, { key: 'bankAccountName' }],
   },
+  {
+    title: 'ข้อความบนเว็บลูกค้า',
+    note: 'เตรียมไว้ได้เลย จะขึ้นจริงเมื่อทำเว็บลูกค้าเสร็จ',
+    fields: SITE_KEYS.map((key) => ({ key })),
+  },
 ];
 
 function Section({ settings, section }: { settings: Settings; section: (typeof SECTIONS)[0] }) {
@@ -66,6 +100,7 @@ function Section({ settings, section }: { settings: Settings; section: (typeof S
   const [draft, setDraft] = useState<Partial<Record<Key, string>>>({});
   const [error, setError] = useState('');
   const saved = (k: Key) => String(settings[k] ?? '');
+  const up = (k: Key, v: string) => setDraft((d) => ({ ...d, [k]: v }));
   const changed = section.fields.filter(
     ({ key }) => draft[key] !== undefined && draft[key].trim() !== saved(key),
   );
@@ -84,7 +119,12 @@ function Section({ settings, section }: { settings: Settings; section: (typeof S
     const checked = settingsUpdateSchema.safeParse(input);
     if (!checked.success) {
       const key = checked.error.issues[0]?.path[0] as Key | undefined;
-      return setError(key ? `ค่า "${SETTING_LABEL[key]}" ใช้ไม่ได้` : 'ค่าไม่ถูกต้อง');
+      const link = ['siteLine', 'siteFacebook', 'siteTiktok', 'siteMap'].includes(key ?? '');
+      return setError(
+        key
+          ? `ค่า "${SETTING_LABEL[key]}" ใช้ไม่ได้${link ? ' ลิงก์ต้องขึ้นต้นด้วย https://' : ''}`
+          : 'ค่าไม่ถูกต้อง',
+      );
     }
     save.mutate(checked.data, {
       onSuccess: () => {
@@ -100,7 +140,7 @@ function Section({ settings, section }: { settings: Settings; section: (typeof S
       <h2>{section.title}</h2>
       {section.note && <p className="muted">{section.note}</p>}
       {section.fields.map(({ key, unit, hint }) => (
-        <label key={key} className={TEXT_KEYS.includes(key) ? 'field' : 'row'}>
+        <label key={key} htmlFor={key} className={TEXT_KEYS.includes(key) ? 'field' : 'row'}>
           <span>
             {SETTING_LABEL[key]}
             {hint && <small>{hint}</small>}
@@ -109,20 +149,31 @@ function Section({ settings, section }: { settings: Settings; section: (typeof S
             )}
           </span>
           <span className="amount">
-            <input
-              inputMode={
-                TEXT_KEYS.includes(key) && key !== 'bankAccountNumber' ? 'text' : 'numeric'
-              }
-              autoComplete="off"
-              placeholder={EMPTY_OK.includes(key) ? 'รอข้อมูล' : undefined}
-              value={draft[key] ?? saved(key)}
-              onChange={(e) => {
-                const v = TEXT_KEYS.includes(key)
-                  ? e.target.value
-                  : e.target.value.replace(/\D/g, '');
-                setDraft((d) => ({ ...d, [key]: v }));
-              }}
-            />
+            {key === 'siteIntro' ? (
+              <textarea
+                id={key}
+                rows={4}
+                maxLength={2000}
+                value={draft[key] ?? saved(key)}
+                onChange={(e) => up(key, e.target.value)}
+              />
+            ) : (
+              <input
+                id={key}
+                inputMode={
+                  TEXT_KEYS.includes(key) && key !== 'bankAccountNumber' ? 'text' : 'numeric'
+                }
+                autoComplete="off"
+                placeholder={EMPTY_OK.includes(key) ? 'รอข้อมูล' : undefined}
+                value={draft[key] ?? saved(key)}
+                onChange={(e) =>
+                  up(
+                    key,
+                    TEXT_KEYS.includes(key) ? e.target.value : e.target.value.replace(/\D/g, ''),
+                  )
+                }
+              />
+            )}
             {unit}
           </span>
         </label>
@@ -216,6 +267,186 @@ function Holidays() {
   );
 }
 
+function Line({ settings }: { settings: Settings }) {
+  const line = useLine();
+  const test = useTestLine();
+  const save = useSaveSettings();
+  const toast = useToast();
+  const set = (o: Partial<Settings>) =>
+    save.mutate(o, {
+      onSuccess: () => toast('บันทึกแล้ว'),
+      onError: (e) => toast(messageOf(e)),
+    });
+  return (
+    <section className="group">
+      <h2>แจ้งเตือน LINE</h2>
+      {line.data?.ready ? (
+        <>
+          <p>ต่อ LINE แล้ว</p>
+          <div>
+            <button
+              type="button"
+              disabled={test.isPending}
+              onClick={() =>
+                test.mutate(undefined, {
+                  onSuccess: () => toast('ส่งแล้ว เช็กใน LINE'),
+                  onError: (e) => toast(messageOf(e)),
+                })
+              }
+            >
+              ส่งข้อความทดสอบ
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="muted">
+          ยังไม่ได้ต่อ ใส่รหัสของ LINE ในไฟล์ .env ตามวิธีใน README ตัวเลือกข้างล่างตั้งไว้ก่อนได้
+        </p>
+      )}
+      <Switch
+        label={SETTING_LABEL.notifyMorning}
+        hint="ใครเข้า ใครออก เก็บเงินเท่าไร และของใกล้หมด"
+        checked={settings.notifyMorning}
+        onChange={(notifyMorning) => set({ notifyMorning })}
+      />
+      <Switch
+        label={SETTING_LABEL.notifyHold}
+        hint="ก่อนวันกลับมาว่าง 30 นาที"
+        checked={settings.notifyHold}
+        onChange={(notifyHold) => set({ notifyHold })}
+      />
+    </section>
+  );
+}
+
+function Photos() {
+  const photos = usePhotos();
+  const upload = useUpload();
+  const save = useSavePhotos();
+  const toast = useToast();
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const list = photos.data;
+  const failed = (e: unknown) => toast(messageOf(e));
+  const put = (next: SitePhoto[], done: string) =>
+    save.mutate(next, { onSuccess: () => toast(done), onError: failed });
+  const move = (i: number) => {
+    if (!list) return;
+    const next = [...list];
+    next.splice(i - 1, 2, ...next.slice(i - 1, i + 1).reverse());
+    put(next, 'เลื่อนรูปแล้ว');
+  };
+  return (
+    <section className="group">
+      <h2>รูปบนเว็บลูกค้า</h2>
+      <p className="muted">รูปแรกเป็นรูปหลัก</p>
+      {!list ? (
+        <Waiting error={photos.error} retry={() => void photos.refetch()} />
+      ) : (
+        <ul className="list site-photos">
+          {list.map((p, i) => (
+            <li key={p.id}>
+              <Photo id={p.id} alt={p.caption || `รูปที่ ${i + 1}`} />
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  put(
+                    list.map((x) =>
+                      x.id === p.id ? { ...x, caption: draft[p.id] ?? x.caption } : x,
+                    ),
+                    'บันทึกคำบรรยายแล้ว',
+                  );
+                }}
+              >
+                <label className="field">
+                  <span className="sr">คำบรรยายรูปที่ {i + 1}</span>
+                  <input
+                    value={draft[p.id] ?? p.caption}
+                    maxLength={200}
+                    placeholder="คำบรรยาย"
+                    onChange={(e) => setDraft((d) => ({ ...d, [p.id]: e.target.value }))}
+                  />
+                </label>
+                <div className="actions">
+                  {(draft[p.id] ?? p.caption) !== p.caption && (
+                    <button type="submit" className="primary" disabled={save.isPending}>
+                      บันทึก
+                    </button>
+                  )}
+                  {i > 0 && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      aria-label={`เลื่อนรูปที่ ${i + 1} ขึ้น`}
+                      disabled={save.isPending}
+                      onClick={() => move(i)}
+                    >
+                      เลื่อนขึ้น
+                    </button>
+                  )}
+                  <ConfirmButton
+                    label={`เอารูปที่ ${i + 1} ออก`}
+                    confirm="ยืนยัน"
+                    disabled={save.isPending}
+                    onConfirm={() =>
+                      put(
+                        list.filter((x) => x.id !== p.id),
+                        'เอารูปออกแล้ว',
+                      )
+                    }
+                  >
+                    เอาออก
+                  </ConfirmButton>
+                </div>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list && list.length < 40 && (
+        <div>
+          <PhotoPicker
+            busy={upload.isPending || save.isPending}
+            onPick={(file) =>
+              upload.mutate(
+                { kind: 'site', file },
+                {
+                  onSuccess: ({ id }) => put([...list, { id, caption: '' }], 'เพิ่มรูปแล้ว'),
+                  onError: failed,
+                },
+              )
+            }
+          >
+            เพิ่มรูป
+          </PhotoPicker>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function People() {
+  const people = usePeople();
+  return (
+    <section className="group">
+      <h2>คนที่เคยเข้ามาแก้ข้อมูล</h2>
+      {people.data ? (
+        <ul>
+          {people.data.map((p) => (
+            <li key={p.actor} className="row">
+              <span>{p.actor}</span>
+              <small>ล่าสุด {dateTime(p.lastAt)}</small>
+            </li>
+          ))}
+          {people.data.length === 0 && <li className="muted">ยังไม่มี</li>}
+        </ul>
+      ) : (
+        <Waiting error={people.error} retry={() => void people.refetch()} />
+      )}
+      <p className="muted">เพิ่มหรือเอาคนออกทำที่ Cloudflare Access เมื่อขึ้นใช้จริง</p>
+    </section>
+  );
+}
+
 function History() {
   const activity = useActivity();
   if (!activity.data)
@@ -251,6 +482,9 @@ export default function SettingsPage() {
         <Waiting error={settings.error} retry={() => void settings.refetch()} />
       )}
       <Holidays />
+      {data && <Line settings={data} />}
+      <Photos />
+      <People />
       <details className="group">
         <summary>
           <h2>ประวัติการแก้ล่าสุด</h2>

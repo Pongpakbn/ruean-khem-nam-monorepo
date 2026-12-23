@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { fileUrl } from '../_lib/api';
 
 /** แผ่นที่เลื่อนขึ้นจากล่างจอ กด Esc หรือแตะข้างนอกเพื่อปิด */
 export function Sheet({
@@ -147,6 +148,107 @@ export function Choices<T extends string>({
     </fieldset>
   );
 }
+
+/** ปุ่มที่ย้อนไม่ได้ กดครั้งแรกถามก่อน กดอีกครั้งจึงทำ */
+export function ConfirmButton({
+  children,
+  confirm,
+  disabled,
+  onConfirm,
+  label,
+}: {
+  children: ReactNode;
+  confirm: string;
+  disabled?: boolean;
+  onConfirm: () => void;
+  label?: string;
+}) {
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!asking) return;
+    const t = setTimeout(() => setAsking(false), 5000);
+    return () => clearTimeout(t);
+  }, [asking]);
+  return (
+    <button
+      type="button"
+      className={asking ? 'danger' : 'quiet'}
+      disabled={disabled}
+      aria-label={asking ? undefined : label}
+      onClick={() => {
+        if (asking) onConfirm();
+        setAsking(!asking);
+      }}
+    >
+      {asking ? confirm : children}
+    </button>
+  );
+}
+
+/** ปุ่มเลือกรูปจากเครื่องหรือถ่ายใหม่ */
+export function PhotoPicker({
+  children,
+  busy,
+  onPick,
+}: {
+  children: ReactNode;
+  busy: boolean;
+  onPick: (file: File) => void;
+}) {
+  return (
+    <label className="button file" aria-disabled={busy}>
+      {busy ? 'กำลังส่งรูป' : children}
+      <input
+        type="file"
+        accept="image/*"
+        className="sr"
+        disabled={busy}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) onPick(file);
+        }}
+      />
+    </label>
+  );
+}
+
+/** รูปเล็ก กดแล้วดูเต็ม */
+export function Photo({ id, alt }: { id: string; alt: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="photo" onClick={() => setOpen(true)}>
+        <img src={fileUrl(id)} alt={alt} loading="lazy" />
+      </button>
+      {open && (
+        <Sheet title={alt} onClose={() => setOpen(false)}>
+          <img src={fileUrl(id)} alt={alt} />
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+export const AmountField = ({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) => (
+  <label className="field">
+    {label}
+    <input
+      inputMode="numeric"
+      autoComplete="off"
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+    />
+  </label>
+);
 
 export const StatusTag = ({ status }: { status: BookingStatus }) => (
   <span className={`tag ${status}`}>{STATUS_LABEL[status]}</span>

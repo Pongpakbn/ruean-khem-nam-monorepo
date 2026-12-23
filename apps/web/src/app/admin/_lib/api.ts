@@ -1,15 +1,30 @@
 import type {
   Activity,
   AdminCalendar,
-  BookingActionInput,
+  BookingActionRequest,
   BookingDetail,
   BookingView,
+  CheckInput,
+  Customer,
+  CustomerDetail,
+  CustomerEdit,
   EditBooking,
+  ExpenseInput,
   Holiday,
+  Item,
+  ItemInput,
+  MoneyView,
   NewBooking,
+  Person,
+  Repair,
+  RepairInput,
   Settings,
+  SitePhoto,
+  TodayView,
+  WaterInput,
 } from '@rkn/shared';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { shrink } from './image';
 
 export class ApiError extends Error {
   constructor(
@@ -29,7 +44,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       method,
       ...(body === undefined
         ? {}
-        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+        : body instanceof Blob
+          ? { headers: { 'content-type': body.type }, body }
+          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     });
   } catch {
     throw new ApiError('offline', 'ต่ออินเทอร์เน็ตไม่ได้ ยังไม่ได้บันทึก');
@@ -97,7 +114,7 @@ export const useCreateBooking = () =>
 export const useEditBooking = (id: string) =>
   useSave((input: EditBooking) => request<BookingDetail>('PATCH', `/bookings/${id}`, input));
 export const useBookingAction = (id: string) =>
-  useSave((input: BookingActionInput) =>
+  useSave((input: BookingActionRequest) =>
     request<BookingDetail>('POST', `/bookings/${id}/actions`, input),
   );
 export const useCloseDays = () =>
@@ -111,6 +128,85 @@ export const useSaveSettings = () =>
 export const useSetHoliday = () => useSave((input: Holiday) => request('PUT', '/holidays', input));
 export const useRemoveHoliday = () =>
   useSave((date: string) => request('DELETE', `/holidays/${date}`));
+
+export const useToday = () =>
+  useQuery({ queryKey: ['today'], queryFn: () => request<TodayView>('GET', '/today') });
+export const useReportWater = () =>
+  useSave((input: WaterInput) => request('POST', '/water', input));
+
+export const fileUrl = (id: string) => `/admin/api/files/${id}`;
+export const useUpload = () =>
+  useMutation({
+    mutationFn: async ({ kind, file }: { kind: 'bill' | 'item' | 'site'; file: File }) =>
+      request<{ id: string }>('POST', `/files?kind=${kind}`, await shrink(file)),
+  });
+export const useAttachSlip = (id: string) =>
+  useSave(async (file: File) =>
+    request<BookingDetail>('POST', `/bookings/${id}/slips`, await shrink(file)),
+  );
+export const useRemoveSlip = (id: string) =>
+  useSave((file: string) => request<BookingDetail>('DELETE', `/bookings/${id}/slips/${file}`));
+
+export const useCustomers = (q = '', enabled = true) =>
+  useQuery({
+    queryKey: ['customers', q],
+    queryFn: () => request<Customer[]>('GET', `/customers?${query(q ? { q } : {})}`),
+    placeholderData: enabled ? (previous) => previous : undefined,
+    enabled,
+  });
+export const useCustomer = (id: string) =>
+  useQuery({
+    queryKey: ['customer', id],
+    queryFn: () => request<CustomerDetail>('GET', `/customers/${encodeURIComponent(id)}`),
+  });
+export const useEditCustomer = (id: number) =>
+  useSave((input: CustomerEdit) => request<CustomerDetail>('PUT', `/customers/${id}`, input));
+
+export const useMoney = (month: string) =>
+  useQuery({
+    queryKey: ['money', month],
+    queryFn: () => request<MoneyView>('GET', `/money?month=${month}`),
+    placeholderData: (previous) => previous,
+  });
+export const useSaveExpense = () =>
+  useSave(({ id, ...input }: ExpenseInput & { id?: number }) =>
+    id ? request('PUT', `/expenses/${id}`, input) : request('POST', '/expenses', input),
+  );
+export const useRemoveExpense = () => useSave((id: number) => request('DELETE', `/expenses/${id}`));
+
+export const useItems = () =>
+  useQuery({ queryKey: ['items'], queryFn: () => request<Item[]>('GET', '/items') });
+export const useSaveItem = () =>
+  useSave(({ id, ...input }: ItemInput & { id?: number }) =>
+    id ? request('PUT', `/items/${id}`, input) : request('POST', '/items', input),
+  );
+export const useAdjustItem = () =>
+  useSave(({ id, by }: { id: number; by: number }) =>
+    request('POST', `/items/${id}/adjust`, { by }),
+  );
+export const useRemoveItem = () => useSave((id: number) => request('DELETE', `/items/${id}`));
+export const useRepairs = () =>
+  useQuery({ queryKey: ['repairs'], queryFn: () => request<Repair[]>('GET', '/repairs') });
+export const useAddRepair = () =>
+  useSave((input: RepairInput) => request('POST', '/repairs', input));
+export const useFinishRepair = () =>
+  useSave(({ id, cost }: { id: number; cost: number | null }) =>
+    request('POST', `/repairs/${id}/done`, { cost }),
+  );
+export const useRemoveRepair = () => useSave((id: number) => request('DELETE', `/repairs/${id}`));
+export const useCheckStay = (id: string) =>
+  useSave((input: CheckInput) => request('POST', `/bookings/${id}/check`, input));
+
+export const useLine = () =>
+  useQuery({ queryKey: ['line'], queryFn: () => request<{ ready: boolean }>('GET', '/line') });
+export const useTestLine = () =>
+  useMutation({ mutationFn: () => request('POST', '/line/test', {}) });
+export const usePeople = () =>
+  useQuery({ queryKey: ['people'], queryFn: () => request<Person[]>('GET', '/people') });
+export const usePhotos = () =>
+  useQuery({ queryKey: ['photos'], queryFn: () => request<SitePhoto[]>('GET', '/photos') });
+export const useSavePhotos = () =>
+  useSave((list: SitePhoto[]) => request<SitePhoto[]>('PUT', '/photos', list));
 
 export const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : 'ระบบขัดข้อง ลองใหม่อีกครั้ง';
