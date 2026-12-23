@@ -3,6 +3,8 @@ import type { NextConfig } from 'next';
 export default {
   poweredByHeader: false,
   agentRules: false,
+  // ปุ่มของ Next.js ตอนพัฒนาบังเมนูล่างบนจอมือถือ
+  devIndicators: false,
   headers: async () => [
     {
       source: '/:path*',
