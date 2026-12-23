@@ -6,22 +6,20 @@
 
 Phase 1–3 เสร็จแล้ว (หลังบ้านใช้งานได้ อยู่ที่ `/home/user/rkn` branch `phase-3-admin-ui`) พี่ตัดสินใจ **เปลี่ยนเป็น Next.js ทั้งเว็บลูกค้าและหลังบ้าน รันในเครื่องก่อน** และเผื่ออนาคตรันบน mini PC ผ่าน Cloudflare Tunnel งานถัดไปคือย้ายโค้ดเดิมมาโครงใหม่ โดยหน้าตาและกติกาเหมือนเดิม
 
-## โครงสร้างใหม่ (โปรเจกต์เดียว ไม่แยก apps/packages แล้ว)
+## โครงสร้าง (monorepo แยกหน้าจอกับ API)
 
 ```text
-src/app/page.tsx                        เว็บลูกค้า (Phase 5)
-src/app/admin/...                       หลังบ้าน: ปฏิทิน การจอง ตั้งค่า
-src/app/api/[[...route]]/route.ts       → Hono publicApi   ลูกค้าเรียกได้
-src/app/admin/api/[[...route]]/route.ts → Hono adminApi    ต้องล็อกอิน
-src/server/   คำสั่งจอง ปฏิทิน ล็อกอิน (จาก apps/api)
-src/shared/   กติกา วันที่ คิดเงิน (จาก packages/shared)
-src/db/       ตาราง Drizzle + migrations (จาก packages/db)
-compose.yaml  PostgreSQL สำหรับรันในเครื่อง เปิดพอร์ตเฉพาะ localhost
+apps/web         หน้าจอ Next.js: เว็บลูกค้า / และหลังบ้าน /admin
+apps/api         API Hono: publicApi (/api) ลูกค้าเรียกได้, adminApi (/admin/api) ต้องล็อกอิน
+packages/shared  กติกา วันที่ คิดเงิน ใช้ร่วมกันทั้งสองฝั่ง
+packages/db      ตาราง Drizzle, migrations, สำรองและกู้ข้อมูล
+compose.yaml     PostgreSQL สำหรับรันในเครื่อง เปิดพอร์ตเฉพาะ localhost
 ```
 
+- เว็บส่ง `/api` และ `/admin/api` ต่อไปที่ API ผู้ใช้จึงเห็นที่อยู่เดียว และ API ไม่ต้องเปิดออกเน็ต
 - Next.js 16 + React 19 + TypeScript, Hono 5, Zod 4, Drizzle, PostgreSQL 18 ผ่าน `pg`, TanStack Query, CSS เดิม
 - ทุกอย่างของหลังบ้านอยู่ใต้ `/admin` รวม API จึงล็อกด้วย Cloudflare Access กฎเดียวได้ และ API ยังตรวจ JWT ซ้ำเอง
-- ตัดออก: Vite, Cloudflare Workers, D1, `cf`
+- ตัดออก: Cloudflare Workers, D1, `cf`
 - **ฐานข้อมูล: PostgreSQL** รันด้วย Docker ทั้งในคอมและบน mini PC เผื่อขยายหลายที่พักหรือหลายห้อง เปลี่ยนตอนนี้ง่ายสุดเพราะยังไม่มีข้อมูลจริง แลกกับต้องลง Docker และดูแลฐานข้อมูลเพิ่มอีกตัว
 
 ## กติกาที่ตกลงแล้ว
@@ -61,7 +59,7 @@ compose.yaml  PostgreSQL สำหรับรันในเครื่อง 
 | Phase  | ทำอะไร                       | จบแล้วได้อะไร                      | ต้องใช้จากพี่                            |
 | ------ | ---------------------------- | -------------------------------- | ------------------------------------ |
 | ✅ 1–3 | โครง, กติกา, API, หน้าจอหลังบ้าน | หลังบ้านใช้งานได้                    | –                                    |
-| **4**  | ย้ายเป็น Next.js รันในเครื่อง     | เปิดหลังบ้านในคอมของพี่ได้             | ลง Docker แล้วลองรันในคอม              |
+| ✅ 4   | ย้ายเป็น Next.js รันในเครื่อง     | เปิดหลังบ้านในคอมของพี่ได้             | ลง Docker แล้วลองรันในคอม              |
 | **5**  | เว็บลูกค้า + มัดจำ               | ลองจองและแนบสลิปได้ครบทั้งเส้นในเครื่อง | ลองจองเหมือนเป็นลูกค้า                   |
 | **6**  | ขึ้น mini PC + Tunnel + ล็อกอิน  | ⭐ **ครอบครัวเลิกจดสมุด**           | mini PC, โดเมน, Cloudflare, อีเมลคนใช้ |
 | **7**  | LINE + กันคนแกล้ง + เปิดจอง     | ⭐ **เปิดให้ลูกค้าจองจริง**           | LINE OA, บัญชีรับโอน                    |
@@ -70,7 +68,9 @@ compose.yaml  PostgreSQL สำหรับรันในเครื่อง 
 
 ถ้า mini PC พร้อมก่อน สลับ Phase 6 มาทำก่อน 5 ได้
 
-### Phase 4: ย้ายเป็น Next.js (งานถัดไป)
+### Phase 4: ย้ายเป็น Next.js (เสร็จแล้ว)
+
+ตอนทำเป็นโปรเจกต์เดียวก่อน แล้วแยกเป็น monorepo ตามโครงสร้างด้านบนทีหลัง ที่อยู่ไฟล์ข้างล่างจึงเป็นของเดิม
 
 1. ตั้ง Next.js ที่ราก repo ย้าย `packages/shared` → `src/shared`, `packages/db` → `src/db` โดยไม่แก้กติกา เขียน `schema.ts` ใหม่เป็น `pgTable` (เวลาเป็น `bigint` เพราะมิลลิวินาทีเกินขนาด `integer`, `jsonb`, `boolean`, `date`) และสร้าง migration แรกใหม่
 2. `apps/api/src` → `src/server`: ใช้ `bookings.ts`, `calendar.ts`, `admin.ts`, `public.ts`, `http.ts` เดิม แก้เฉพาะ
@@ -92,7 +92,7 @@ compose.yaml  PostgreSQL สำหรับรันในเครื่อง 
 
 ### Phase 6: ขึ้น mini PC
 
-- Docker Compose: แอป + PostgreSQL + `cloudflared` เปิดเองเมื่อไฟมา ไม่เปิดพอร์ตที่เราเตอร์ ใช้ชุดเดียวกันกับ VPS ได้
+- Docker Compose: เว็บ + API + PostgreSQL + `cloudflared` เปิดเองเมื่อไฟมา ไม่เปิดพอร์ตที่เราเตอร์ ใช้ชุดเดียวกันกับ VPS ได้
 - ล็อก `/admin` ด้วย Cloudflare Access, สำรองข้อมูลทุกวันไปเก็บนอกบ้าน, ลองกู้จริง
 - **ผ่านเมื่อ:** ถอดปลั๊กแล้วเสียบใหม่ระบบกลับมาเอง, คนในบ้านเข้าได้ คนอื่นเข้าไม่ได้, กู้จากไฟล์สำรองได้ครบ
 

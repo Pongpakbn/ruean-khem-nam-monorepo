@@ -1,0 +1,100 @@
+import { addMonths, daysBetween } from './dates.ts';
+import type { Settings } from './settings.ts';
+
+export const BOOKING_STATUSES = [
+  'pending_deposit',
+  'pending_review',
+  'confirmed',
+  'checked_in',
+  'checked_out',
+  'expired',
+  'cancelled',
+  'no_show',
+] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+
+export const STATUS_LABEL: Record<BookingStatus, string> = {
+  pending_deposit: 'รอมัดจำ',
+  pending_review: 'รอตรวจสลิป',
+  confirmed: 'จองแล้ว',
+  checked_in: 'เข้าพัก',
+  checked_out: 'ออกแล้ว',
+  expired: 'หมดเวลา',
+  cancelled: 'ยกเลิก',
+  no_show: 'ไม่มา',
+};
+
+export const BOOKING_ACTIONS = [
+  'receive_deposit',
+  'waive_deposit',
+  'extend_hold',
+  'check_in',
+  'check_out',
+  'cancel',
+  'no_show',
+  'restore',
+] as const;
+export type BookingAction = (typeof BOOKING_ACTIONS)[number];
+
+/** สถานะที่กดแต่ละอย่างได้ */
+const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
+  receive_deposit: ['pending_deposit', 'pending_review'],
+  waive_deposit: ['pending_deposit', 'pending_review'],
+  extend_hold: ['pending_deposit'],
+  check_in: ['confirmed'],
+  check_out: ['checked_in'],
+  cancel: ['pending_deposit', 'pending_review', 'confirmed'],
+  no_show: ['confirmed'],
+  // แก้การกดพลาด หรือลูกค้าที่หมดเวลาแล้วกลับมาโอน
+  restore: ['expired', 'cancelled', 'no_show', 'checked_in', 'checked_out'],
+};
+
+export const canDo = (action: BookingAction, status: BookingStatus): boolean =>
+  ALLOWED_FROM[action].includes(status);
+
+export const actionsFor = (status: BookingStatus): BookingAction[] =>
+  BOOKING_ACTIONS.filter((a) => canDo(a, status));
+
+/** แก้วัน จำนวนคน หรือข้อมูลติดต่อได้เฉพาะรายการที่ยังไม่จบ */
+export const canEdit = (status: BookingStatus): boolean =>
+  ['pending_deposit', 'pending_review', 'confirmed', 'checked_in'].includes(status);
+
+export interface CancellationPolicy {
+  rule: 'full_refund' | 'move_once' | 'no_refund';
+  /** ยอดคืนเมื่อลูกค้าเป็นฝ่ายยกเลิก */
+  refund: number;
+  canMove: boolean;
+  /** เลื่อนไปเข้าพักได้ไม่เกินวันนี้ */
+  moveUntil: string | null;
+}
+
+/**
+ * ก่อน 7 วันคืนเต็ม / 1–6 วันไม่คืนแต่เลื่อนได้ 1 ครั้ง / วันเข้าพักหรือไม่มาไม่คืน
+ * น้ำหลากหรือเราปิดเองคืนเต็มเสมอ ดูที่คำสั่งยกเลิก
+ */
+export function cancellationPolicy(
+  booking: { checkIn: string; originalCheckIn: string; lateMoves: number; depositPaid: number },
+  today: string,
+  settings: Pick<Settings, 'fullRefundDays' | 'moveWithinMonths'>,
+): CancellationPolicy {
+  const days = daysBetween(today, booking.checkIn);
+  const moveUntil = addMonths(booking.originalCheckIn, settings.moveWithinMonths);
+  if (days >= settings.fullRefundDays)
+    return { rule: 'full_refund', refund: booking.depositPaid, canMove: true, moveUntil: null };
+  if (days >= 1) {
+    const canMove = booking.lateMoves === 0;
+    return { rule: 'move_once', refund: 0, canMove, moveUntil: canMove ? moveUntil : null };
+  }
+  return { rule: 'no_refund', refund: 0, canMove: false, moveUntil: null };
+}
+
+/** เวลาที่ต้องโอนมัดจำให้ทัน (มิลลิวินาที) */
+export function holdUntil(
+  checkIn: string,
+  today: string,
+  now: number,
+  settings: Pick<Settings, 'holdHours' | 'holdHoursSoon'>,
+): number {
+  const soon = daysBetween(today, checkIn) <= 1;
+  return now + (soon ? settings.holdHoursSoon : settings.holdHours) * 3_600_000;
+}
