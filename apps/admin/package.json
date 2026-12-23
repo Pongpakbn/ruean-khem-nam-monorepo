@@ -1,0 +1,30 @@
+{
+  "name": "@rkn/admin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3001",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3001",
+    "typecheck": "next typegen && tsc"
+  },
+  "dependencies": {
+    "@pongpakbn/fonts": "0.23.2",
+    "@pongpakbn/icons": "0.23.2",
+    "@pongpakbn/themes": "0.23.2",
+    "@pongpakbn/tokens": "0.23.2",
+    "@pongpakbn/ui": "0.23.2",
+    "@rkn/shared": "workspace:*",
+    "@tanstack/react-query": "^5.108.9",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "4.3.5"
+  }
+}

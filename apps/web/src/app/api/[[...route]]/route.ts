@@ -1,1 +1,5 @@
-export { toApi as GET, toApi as POST } from '@/lib/api-proxy';
+import { proxyTo } from '@rkn/shared/api-proxy';
+
+const toApi = proxyTo('/api');
+
+export { toApi as GET, toApi as POST };

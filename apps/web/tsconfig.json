@@ -13,9 +13,6 @@
         "name": "next"
       }
     ],
-    "paths": {
-      "@/*": ["./src/*"]
-    },
     "erasableSyntaxOnly": false
   },
   "include": [

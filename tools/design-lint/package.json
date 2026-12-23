@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint": "cd ../.. && eslint -c tools/design-lint/eslint.config.mjs apps/web/src/app/admin && stylelint --config tools/design-lint/stylelint.config.mjs apps/web/src/app/admin/globals.css"
+    "lint": "cd ../.. && eslint -c tools/design-lint/eslint.config.mjs apps/admin/src/app && stylelint --config tools/design-lint/stylelint.config.mjs apps/admin/src/app/globals.css"
   },
   "devDependencies": {
     "@pongpakbn/eslint-plugin": "0.3.0",
