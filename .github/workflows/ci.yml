@@ -19,10 +19,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: https://npm.pkg.github.com
-          scope: "@pongpakbn"
       - run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WDS_TOKEN }}
       - run: docker compose up -d --wait
       - run: pnpm check

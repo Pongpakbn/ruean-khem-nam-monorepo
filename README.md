@@ -17,22 +17,15 @@ Next.js + Hono + PostgreSQL (Drizzle) แผนงานอยู่ที่ [d
 npm install -g pnpm@10
 ```
 
-หน้าตาหลังบ้านใช้แพ็กเกจ `@pongpakbn/*` บน GitHub Packages ซึ่งต้องล็อกอินก่อนโหลด (ครั้งเดียวต่อเครื่อง)
-
-1. สร้าง token ที่ [GitHub > Tokens (classic)](https://github.com/settings/tokens/new?scopes=read:packages) เลือกสิทธิ์ `read:packages` อย่างเดียว
-2. รันบรรทัดล่างนี้ ใส่ชื่อบัญชี GitHub แล้ววาง token ในช่อง Password (ตอนวางจะไม่เห็นตัวอักษร)
+ถ้าลงแล้วยังขึ้น `command not found: pnpm` ให้รันบรรทัดนี้ แล้วเปิดหน้าต่างคำสั่งใหม่
 
 ```bash
-npm login --scope=@pongpakbn --auth-type=legacy --registry=https://npm.pkg.github.com
+echo "export PATH=\"$(npm prefix -g)/bin:\$PATH\"" >> ~/.zshrc
 ```
-
-token ถูกเก็บใน `~/.npmrc` ของเครื่องนั้น ห้ามใส่ใน `.npmrc` ของโฟลเดอร์นี้หรือเอาขึ้น GitHub
 
 ```bash
 pnpm install
 ```
-
-ถ้าขึ้น `401` หรือ `403` แปลว่ายังไม่ได้ล็อกอินหรือ token ไม่มีสิทธิ์ `read:packages`
 
 ใช้ `pnpm` เท่านั้น ถ้าเผลอรัน `npm install` ให้ลบ `package-lock.json` กับ `node_modules` แล้วรัน `pnpm install` ใหม่
 
@@ -112,11 +105,6 @@ repo เดียว แยกหน้าจอกับ API เป็นคน
 
 เบราว์เซอร์คุยกับเว็บที่พอร์ต 3000 อย่างเดียว เว็บส่ง `/api` และ `/admin/api` ต่อไปที่ API พอร์ต 4000 ซึ่งเปิดเฉพาะในเครื่อง
 
-## CI และ mini PC
-
-- GitHub Actions: ใส่ token เดียวกันเป็น secret ชื่อ `WDS_TOKEN` ที่ Settings > Secrets and variables > Actions ของ repo
-- mini PC: รัน `npm login` ข้างบนในเครื่องนั้นหนึ่งครั้ง ก่อน `pnpm install`
-
 ## สำหรับคนแก้โค้ด
 
 ก่อนส่งงาน ตรวจทั้งหมดด้วยคำสั่งเดียว (รูปแบบโค้ด, type, เทสต์, build) เทสต์ใช้ฐานข้อมูล `rkn_test` แยกจากข้อมูลที่ใช้อยู่
@@ -137,6 +125,7 @@ pnpm db:generate
 - โค้ดใน `apps/api` และ `packages` ต้องใส่ `.ts` ท้ายชื่อไฟล์ตอน import เพราะ Node.js รันไฟล์ TypeScript ตรง ๆ โดยไม่ต้อง build
 - เงินทุกก้อนอยู่ในตาราง `payments` ยอดค้างคำนวณจากตารางนี้เสมอ ห้ามเก็บยอดคงเหลือไว้ที่อื่น
 - หน้าจอหลังบ้านใช้ component จาก `@pongpakbn/ui` ก่อนเสมอ ชิ้นส่วนที่ประกอบเพิ่มอยู่ใน `apps/web/src/app/admin/_components/ui.tsx` สีและระยะใช้ชื่อ token เท่านั้น `pnpm lint` จับให้
+- แพ็กเกจ `@pongpakbn/*` อยู่ใน `vendor/` เป็นไฟล์ที่ build จากซอร์ส ไม่ได้โหลดจาก GitHub Packages อัปเดตโดยรัน `pnpm pack` ใน repo `work-space` เอาไฟล์มาแทน แล้วแก้ชื่อไฟล์ใน `pnpm-workspace.yaml`
 - เรื่องวันที่ให้ใช้ฟังก์ชันจาก `packages/shared/src/dates.ts` เท่านั้น เพราะเครื่องที่รันอาจไม่ได้ตั้งเวลาไทย
 - ตัวที่ใช้จริง (`pnpm build` แล้ว `pnpm start`) ต้องตั้ง `DATABASE_URL`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` ถ้าไม่ตั้ง ไม่มีใครเข้าหลังบ้านได้
 - ห้ามใส่รหัสหรือ API key จริงใน repo

@@ -4,3 +4,12 @@ packages:
   - tools/*
 onlyBuiltDependencies:
   - esbuild
+# แพ็กเกจ design system ใช้ไฟล์ใน vendor/ จึงลงได้โดยไม่ต้องล็อกอิน GitHub Packages
+overrides:
+  "@pongpakbn/eslint-plugin": file:vendor/pongpakbn-eslint-plugin-0.3.0.tgz
+  "@pongpakbn/fonts": file:vendor/pongpakbn-fonts-0.23.2.tgz
+  "@pongpakbn/icons": file:vendor/pongpakbn-icons-0.23.2.tgz
+  "@pongpakbn/stylelint-config": file:vendor/pongpakbn-stylelint-config-0.2.1.tgz
+  "@pongpakbn/themes": file:vendor/pongpakbn-themes-0.23.2.tgz
+  "@pongpakbn/tokens": file:vendor/pongpakbn-tokens-0.23.2.tgz
+  "@pongpakbn/ui": file:vendor/pongpakbn-ui-0.23.2.tgz
