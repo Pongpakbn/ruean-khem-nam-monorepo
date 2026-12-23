@@ -1,4 +1,5 @@
 import { bookings, holidays, nights } from '@rkn/db';
+import type { AdminCalendar } from '@rkn/shared';
 import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { type Context, datesIn } from './bookings';
 import { closeNights, type Db, logActivity, runBatch, sweep } from './db';
@@ -6,7 +7,10 @@ import { AppError } from './http';
 
 type Range = { from: string; to: string };
 
-export async function adminCalendar({ db, now }: Context, { from, to }: Range) {
+export async function adminCalendar(
+  { db, now }: Context,
+  { from, to }: Range,
+): Promise<AdminCalendar> {
   await runBatch(db, sweep(db, now));
   const [taken, holidayRows] = await Promise.all([
     db

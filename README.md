@@ -42,3 +42,4 @@ pnpm --filter @rkn/db generate
 - เว็บลูกค้าเรียกได้แค่ `PublicApi` ส่วนหลังบ้านเรียก `AdminApi` แยกกันที่ `cloudflare.config.ts` ของแต่ละแอป
 - เซิร์ฟเวอร์ของ Cloudflare ใช้เวลา UTC เรื่องวันที่ให้ใช้ฟังก์ชันจาก `@rkn/shared` เท่านั้น
 - ห้ามใส่รหัสหรือ API key ใน repo
+- รูปแบบข้อมูลที่ API ส่งให้หน้าจออยู่ที่ `packages/shared/src/api.ts` ใช้ร่วมกันทั้งสองฝั่ง

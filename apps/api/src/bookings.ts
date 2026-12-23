@@ -3,6 +3,8 @@ import {
   actionsFor,
   addDays,
   type BookingActionInput,
+  type BookingDetail,
+  type BookingView,
   cancellationPolicy,
   canDo,
   canEdit,
@@ -48,12 +50,12 @@ export const selectBookings = (db: Db) =>
     .innerJoin(customers, eq(customers.id, bookings.customerId));
 
 /** ข้อมูลที่หน้าจอต้องใช้ รวมปุ่มที่กดได้และผลของกติกายกเลิกวันนี้ */
-export function present(b: BookingWithPhone, settings: Settings, now: number) {
-  const { rates, customerId, ...rest } = b;
+export function present(b: BookingWithPhone, settings: Settings, now: number): BookingView {
+  const { customerId, ...rest } = b;
   return {
     ...rest,
     balance: b.total - b.depositPaid,
-    extraBedPricePending: b.extraBeds > 0 && rates.extraBedPrice === null,
+    extraBedPricePending: b.extraBeds > 0 && b.rates.extraBedPrice === null,
     actions: actionsFor(b.status),
     editable: canEdit(b.status),
     policy: cancellationPolicy(b, todayInThailand(now), settings),
@@ -68,7 +70,7 @@ async function load(ctx: Context, id: string): Promise<BookingWithPhone> {
   return row;
 }
 
-export async function getBooking(ctx: Context, id: string) {
+export async function getBooking(ctx: Context, id: string): Promise<BookingDetail> {
   const row = await load(ctx, id);
   const [settings, activity] = await Promise.all([
     loadSettings(ctx.db),

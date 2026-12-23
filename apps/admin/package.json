@@ -9,6 +9,10 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans-thai-looped": "^5.3.1",
+    "@fontsource/trirong": "^5.3.1",
+    "@rkn/shared": "workspace:*",
+    "@tanstack/react-query": "^5.108.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
