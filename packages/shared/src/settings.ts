@@ -17,8 +17,8 @@ export const settingsSchema = z.strictObject({
   campMaxGuests: z.int().min(1).max(200).nullable(),
   /** ยอดขั้นต่ำต่อคืน เมื่อจองลานอย่างเดียวในคืนศุกร์ เสาร์ หรือวันหยุด */
   campPeakMinimum: baht,
-  depositPercent: z.int().min(0).max(100),
-  depositMinimum: baht,
+  /** ยอดเดียวต่อการจอง ไม่คูณจำนวนคืนหรือคน */
+  depositAmount: baht.min(1),
   holdHours: z.int().min(1).max(72),
   /** เข้าพักวันนี้หรือพรุ่งนี้ */
   holdHoursSoon: z.int().min(1).max(72),
@@ -54,8 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   extraBedCount: null,
   campMaxGuests: null,
   campPeakMinimum: 100,
-  depositPercent: 50,
-  depositMinimum: 300,
+  depositAmount: 500,
   holdHours: 3,
   holdHoursSoon: 1,
   fullRefundDays: 7,
@@ -65,11 +64,14 @@ export const DEFAULT_SETTINGS: Settings = {
   bankAccountNumber: '',
   notifyMorning: true,
   notifyHold: true,
-  siteHeadline: '',
-  siteIntro: '',
-  sitePhone: '',
+  // ข้อความและช่องทางติดต่อจาก landing page เดิม แก้ได้ในหน้าตั้งค่า
+  siteHeadline: 'นอนฟังเสียงน้ำ',
+  siteIntro: 'บ้านหนึ่งหลัง ลานกว้างใต้ร่มปาล์ม\nและลำธารที่ไหลผ่านหน้าระเบียงทั้งวันทั้งคืน',
+  sitePhone: '081-0801287, 085-6912096',
   siteLine: '',
-  siteFacebook: '',
-  siteTiktok: '',
-  siteMap: '',
+  siteFacebook:
+    'https://www.facebook.com/p/Ruean-Khem-Nam-%E0%B9%80%E0%B8%A3%E0%B8%B7%E0%B8%AD%E0%B8%99%E0%B9%80%E0%B8%82%E0%B9%87%E0%B8%A1%E0%B8%99%E0%B9%89%E0%B8%B3-100063522123847/',
+  siteTiktok: 'https://www.tiktok.com/@rueankhemnam',
+  siteMap:
+    'https://www.google.com/maps/search/?api=1&query=%E0%B9%80%E0%B8%A3%E0%B8%B7%E0%B8%AD%E0%B8%99%E0%B9%80%E0%B8%82%E0%B9%87%E0%B8%A1%E0%B8%99%E0%B9%89%E0%B8%B3%20%E0%B8%81%E0%B8%B0%E0%B8%9B%E0%B8%87%20%E0%B8%9E%E0%B8%B1%E0%B8%87%E0%B8%87%E0%B8%B2',
 };

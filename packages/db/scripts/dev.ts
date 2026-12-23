@@ -14,7 +14,11 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
 await withDatabase(async () => {
   if (stopping) return;
   console.log('ฐานข้อมูลพร้อมใช้');
-  child = spawn('pnpm', ['-r', '--parallel', 'dev'], { stdio: 'inherit' });
+  // pnpm บน Windows เป็นไฟล์ .cmd ต้องเปิดผ่าน shell
+  child =
+    process.platform === 'win32'
+      ? spawn('pnpm -r --parallel dev', { stdio: 'inherit', shell: true })
+      : spawn('pnpm', ['-r', '--parallel', 'dev'], { stdio: 'inherit' });
   const [code] = await once(child, 'exit');
   if (code && !stopping) process.exitCode = code;
 });

@@ -41,7 +41,6 @@ import {
   ruled,
   Waiting,
 } from '../_components/ui';
-import { WaterCard } from '../_components/Water';
 import {
   messageOf,
   useActivity,
@@ -99,8 +98,11 @@ const SECTIONS = {
   deposit: {
     title: 'มัดจำและการยกเลิก',
     fields: [
-      { key: 'depositPercent', unit: '%' },
-      { key: 'depositMinimum', unit: 'บาท' },
+      {
+        key: 'depositAmount',
+        unit: 'บาท',
+        hint: 'เก็บเท่ากันทุกการจองใหม่ ถ้ายอดรวมน้อยกว่านี้เก็บเท่ายอดรวม',
+      },
       { key: 'holdHours', unit: 'ชั่วโมง' },
       { key: 'holdHoursSoon', unit: 'ชั่วโมง' },
       { key: 'fullRefundDays', unit: 'วัน' },
@@ -114,7 +116,7 @@ const SECTIONS = {
   },
   site: {
     title: 'ข้อความบนเว็บลูกค้า',
-    note: 'เตรียมไว้ได้เลย จะขึ้นจริงเมื่อทำเว็บลูกค้าเสร็จ',
+    note: 'บันทึกแล้วขึ้นหน้าแรกทันที ลูกค้าดูวันว่างแล้วโทรหรือทัก LINE มาจอง',
     fields: SITE_KEYS.map((key) => ({ key })),
   },
 } satisfies Record<string, Group>;
@@ -507,7 +509,11 @@ const TABS: { id: string; label: string; content: (settings: Settings) => ReactN
     label: 'เว็บลูกค้า',
     content: (s) => (
       <>
-        <WaterCard />
+        {!s.sitePhone && !s.siteLine && (
+          <Alert tone="warning" title="ลูกค้ายังติดต่อจองไม่ได้">
+            ใส่เบอร์โทรหรือลิงก์ LINE ปุ่มติดต่อจะขึ้นบนเว็บทันที
+          </Alert>
+        )}
         <Section settings={s} section={SECTIONS.site} />
         <Photos />
       </>

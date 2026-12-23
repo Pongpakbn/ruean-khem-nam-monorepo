@@ -47,6 +47,9 @@ importers:
       '@rkn/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      cross-env:
+        specifier: ^10.1.0
+        version: 10.1.0
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@cloudflare/workers-types@5.20261217.1)(@types/pg@8.23.1)(pg@8.23.1)
@@ -148,6 +151,9 @@ importers:
         specifier: 18.7.0-beta.19
         version: 18.7.0-beta.19
       '@embedded-postgres/linux-x64':
+        specifier: 18.7.0-beta.19
+        version: 18.7.0-beta.19
+      '@embedded-postgres/windows-x64':
         specifier: 18.7.0-beta.19
         version: 18.7.0-beta.19
 
@@ -337,8 +343,17 @@ packages:
     cpu: [x64]
     os: [linux]
 
+  '@embedded-postgres/windows-x64@18.7.0-beta.19':
+    resolution: {integrity: sha512-kDpdkqevQukNc6SLj4X0C97RaDFz2OM5JhxDiDXoAv5R9+AdYZjdNED56aZPuE0z46cCTchna++RBnQph5i7gQ==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [win32]
+
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
+
+  '@epic-web/invariant@1.0.0':
+    resolution: {integrity: sha512-lrTPqgvfFQtR/eY/qkIzp98OGdNJu0m5ji3q/nJI8v3SXkRKEnWiOxMmbvcSoAIzv/cGiuvRy57k4suKQSAdwA==}
 
   '@esbuild-kit/core-utils@3.3.2':
     resolution: {integrity: sha512-sPRAnw9CdSsRmEtnsl2WXWdyquogVpB3yZ3dgwJfe8zrOzTsV7cJvmwrKVa+0ma5BoiGJ+BoqkMvawbayKUsqQ==}
@@ -2538,6 +2553,11 @@ packages:
       typescript:
         optional: true
 
+  cross-env@10.1.0:
+    resolution: {integrity: sha512-GsYosgnACZTADcmEyJctkJIoqAhHjttw7RsFrVoJNXbsWWqaq6Ym+7kZjq6mS45O0jij6vtiReppKQEtqWy6Dw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   cross-spawn@7.1.2:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
@@ -3890,10 +3910,15 @@ snapshots:
   '@embedded-postgres/linux-x64@18.7.0-beta.19':
     optional: true
 
+  '@embedded-postgres/windows-x64@18.7.0-beta.19':
+    optional: true
+
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.9.1
     optional: true
+
+  '@epic-web/invariant@1.0.0': {}
 
   '@esbuild-kit/core-utils@3.3.2':
     dependencies:
@@ -5732,6 +5757,11 @@ snapshots:
       parse-json: 5.2.0
     optionalDependencies:
       typescript: 6.0.3
+
+  cross-env@10.1.0:
+    dependencies:
+      '@epic-web/invariant': 1.0.0
+      cross-spawn: 7.1.2
 
   cross-spawn@7.1.2:
     dependencies:

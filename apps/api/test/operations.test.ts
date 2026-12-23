@@ -104,7 +104,9 @@ describe('เงิน', () => {
   });
 
   test('ลดคืนหลังจ่ายครบ คืนส่วนเกินได้ กดผิดถอยได้ และยกเลิกทีหลังยอดคืนไม่ติดลบ', async () => {
-    let b = await mustAct(await book({ checkOut: '2027-01-23' }), 'receive_deposit');
+    let b = await mustAct(await book({ checkOut: '2027-01-23' }), 'receive_deposit', {
+      amount: 1500,
+    });
     expect((await act(b, 'pay_refund')).status).toBe(409);
     b = await mustAct(b, 'receive_payment', { kind: 'balance', amount: 1500 });
     b = await ok('PATCH', `/bookings/${b.id}`, { version: b.version, checkOut: '2027-01-21' });
@@ -513,19 +515,19 @@ describe('วันนี้และ LINE', () => {
 
   test('LINE: ผู้รับคนหนึ่งส่งไม่ได้ คนอื่นได้ครบและไม่ได้ซ้ำ', async () => {
     await confirmed();
-    at('2027-01-20T07:00:00+07:00');
+    at('2027-01-20T09:00:00+07:00');
     await book({ checkIn: '2027-01-21', checkOut: '2027-01-22' });
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
     vi.stubEnv('LINE_TO', 'BAD,U2');
     line.broken = 'BAD';
     for (const minute of [35, 36, 37]) {
-      at(`2027-01-20T07:${minute}:00+07:00`);
+      at(`2027-01-20T09:${minute}:00+07:00`);
       await expect(runJobs(Date.now())).rejects.toThrow('LINE');
     }
     expect(line.sent.map((s) => s.to)).toEqual(['U2', 'U2']);
     expect(line.sent.map((s) => s.text).join()).toMatch(/ใกล้หมดเวลาโอน/);
     line.broken = '';
-    at('2027-01-20T07:38:00+07:00');
+    at('2027-01-20T09:38:00+07:00');
     await runJobs(Date.now());
     expect(line.sent.map((s) => s.to)).toEqual(['U2', 'U2', 'BAD', 'BAD']);
   });

@@ -59,6 +59,8 @@ export const bookings = pgTable(
     note: text('note').notNull().default(''),
     /** ราคาตอนจอง */
     rates: jsonb('rates').$type<Rates>().notNull(),
+    /** ยอดที่ตกลงกันนอกราคาปกติ รวมอยู่ใน total แล้ว ติดลบคือลดให้ */
+    adjustment: integer('adjustment').notNull().default(0),
     total: integer('total').notNull(),
     deposit: integer('deposit').notNull(),
     depositWaived: boolean('deposit_waived').notNull().default(false),

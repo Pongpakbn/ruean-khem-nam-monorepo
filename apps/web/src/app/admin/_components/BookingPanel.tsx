@@ -316,6 +316,8 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
               : undefined;
   // ใกล้วันเข้าพักแล้ว ข้อความเตือนมีประโยชน์กว่าใบยืนยัน ใบยืนยันย้ายไปอยู่ในเมนู
   const soon = b.status === 'confirmed' && b.checkIn <= addDays(today, REMIND_DAYS);
+  /** ข้อความแจ้งโอนที่ไม่มีเลขบัญชีใช้ไม่ได้ จึงไม่ให้คัดลอก */
+  const noBank = b.status === 'pending_deposit' && !s.bankAccountNumber;
   const copyGuest = () => void copyForGuest(guestMessage(b, s));
   const copyReminder = () => void copyForGuest(reminderMessage(b, s, water, now));
   const restorable = can('restore') && b.checkOut > today;
@@ -392,7 +394,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
           <Link href={checkStay.href}>{checkStay.label}</Link>
         </Button>
       )}
-      {(b.status === 'pending_deposit' || b.status === 'confirmed') && (
+      {((b.status === 'pending_deposit' && !noBank) || b.status === 'confirmed') && (
         <Button {...other} onClick={soon ? copyReminder : copyGuest}>
           {soon
             ? 'คัดลอกข้อความเตือนก่อนมา'
@@ -425,6 +427,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
           ['ที่พัก', describeStay(b)],
           ['จำนวนคน', describePeople(b) || 'ยังไม่ได้ใส่'],
           !!b.note && ['โน้ต', b.note],
+          b.adjustment !== 0 && [b.adjustment < 0 ? 'ลดให้' : 'คิดเพิ่ม', baht(Math.abs(b.adjustment))],
           ['ยอดรวม', `${baht(b.total)}${b.extraBedPricePending ? ' ยังไม่รวมเตียงเสริม รอราคา' : ''}`],
           [
             'มัดจำ',
@@ -463,10 +466,11 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
   );
   const missing = (
     <>
-      {b.status === 'pending_deposit' && !s.bankAccountNumber && (
-        <Muted>
-          ข้อความแจ้งโอนยังไม่มีเลขบัญชี <TextLink href="/admin/settings?tab=bank">ใส่ในตั้งค่า</TextLink>
-        </Muted>
+      {noBank && (
+        <Alert tone="danger" title="ยังไม่ได้ใส่เลขบัญชีรับโอน">
+          ลูกค้าจะไม่รู้ว่าต้องโอนไปที่ไหน <TextLink href="/admin/settings?tab=bank">ใส่ในตั้งค่า</TextLink>{' '}
+          แล้วกลับมาคัดลอกข้อความ
+        </Alert>
       )}
       {soon && !s.siteMap && (
         <Muted>
@@ -512,7 +516,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
             <DrawerTitle>{name}</DrawerTitle>
             <DrawerDescription>{about}</DrawerDescription>
           </DrawerHeader>
-          <DrawerBody className="flex flex-col gap-inline-lg">
+          <DrawerBody className="relative flex flex-col gap-inline-lg">
             <Steps b={b} />
             {nextCard}
             {details}

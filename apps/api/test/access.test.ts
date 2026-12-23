@@ -86,7 +86,9 @@ test('ปฏิทินของเว็บลูกค้าไม่มี�
   });
   const res = await guest('/calendar?from=2030-01-01&to=2030-01-31');
   expect(res.body.unavailable).toEqual(['2030-01-01', '2030-01-02']);
-  expect(res.body.prices.cabinPrice).toBe(1000);
+  const site = await guest('/site');
+  expect(site.body.prices.cabinPrice).toBe(1000);
+  expect(JSON.stringify(site.body)).not.toMatch(/SECRET/);
   expect(JSON.stringify(res.body)).not.toMatch(/SECRET|0812345678/);
   expect((await guest('/calendar?from=2030-01-01&to=2040-01-01')).status).toBe(400);
 });

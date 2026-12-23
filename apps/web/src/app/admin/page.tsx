@@ -28,6 +28,7 @@ import { BookingDrawer, NewBookingDrawer } from './_components/BookingDrawer';
 import type { StayDates } from './_components/BookingForm';
 import { MonthCard } from './_components/Month';
 import { Column, copyForGuest, Page, PhoneLink, ruled, TaskRow } from './_components/ui';
+import { WaterCard } from './_components/Water';
 import { useCalendar, useSettings, useToday } from './_lib/api';
 import {
   baht,
@@ -300,6 +301,7 @@ export default function DashboardPage() {
             <Column>
               <Guests t={t} now={now} {...handlers} />
               <Todos t={t} now={now} {...handlers} />
+              <WaterCard />
             </Column>
           </div>
         </>

@@ -2,6 +2,7 @@ import {
   type BookingView,
   baht,
   describeStay,
+  hourInThailand,
   refundOwed,
   shortDate,
   type TodayView,
@@ -11,9 +12,6 @@ import { getDb, loadSettings } from './db.ts';
 import { cleanUp } from './files.ts';
 import { lineReady, sendOnce, tryEach } from './line.ts';
 import { getToday } from './today.ts';
-
-/** ชั่วโมงตามเวลาไทย ไทยไม่มีการปรับเวลาตามฤดู */
-const hourInThailand = (now: number) => new Date(now + 7 * 3_600_000).getUTCHours();
 
 /** สรุปเช้า ไม่มีอะไรต้องรู้ก็ไม่ส่ง และไม่ใส่เบอร์ลูกค้าลงไปใน LINE */
 export function morningText(t: TodayView): string | null {

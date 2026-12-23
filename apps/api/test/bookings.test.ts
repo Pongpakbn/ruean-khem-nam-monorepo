@@ -18,7 +18,7 @@ describe('จองแล้วกันวัน', () => {
     expect(b).toMatchObject({
       status: 'pending_deposit',
       total: 3200,
-      deposit: 1600,
+      deposit: 500,
       balance: 3200,
       phone: '0812345678',
       holdExpiresAt: Date.parse('2027-01-10T15:00:00+07:00'),
@@ -93,7 +93,7 @@ describe('จองแล้วกันวัน', () => {
     expect(await unavailable()).toHaveLength(3);
   });
 
-  test('จองย้อนหลังไม่ได้ โดยนับวันตามเวลาไทย', async () => {
+  test('กันวันรอโอนย้อนหลังไม่ได้ โดยนับวันตามเวลาไทย', async () => {
     at('2027-01-20T00:30:00+07:00');
     const past = await admin(
       'POST',
@@ -102,6 +102,21 @@ describe('จองแล้วกันวัน', () => {
     );
     expect(past).toMatchObject({ status: 400, body: { error: { field: 'checkIn' } } });
     await book();
+  });
+
+  test('ลงแขกที่พักอยู่แล้วและรายการเก่าได้แบบไม่ต้องมัดจำ แล้วกดเข้าพักและออกต่อได้', async () => {
+    const staying = await book({
+      checkIn: '2027-01-09',
+      checkOut: '2027-01-12',
+      waiveDeposit: true,
+    });
+    expect(staying).toMatchObject({ status: 'confirmed', holdExpiresAt: null, total: 3000 });
+    expect(await mustAct(staying, 'check_in')).toMatchObject({ status: 'checked_in' });
+    const old = await book({ checkIn: '2027-01-02', checkOut: '2027-01-03', waiveDeposit: true });
+    const left = await mustAct(await mustAct(old, 'check_in'), 'check_out');
+    expect(left).toMatchObject({ status: 'checked_out', balance: 1000 });
+    const clash = booking({ checkIn: '2027-01-02', checkOut: '2027-01-03', waiveDeposit: true });
+    expect((await admin('POST', '/bookings', clash)).status).toBe(409);
   });
 
   test('ลูกค้าเบอร์เดิมไม่ถูกสร้างซ้ำ และชื่อเดิมไม่ถูกทับ', async () => {
@@ -175,7 +190,7 @@ describe('แก้และเลื่อน', () => {
       checkIn: '2027-01-21',
       checkOut: '2027-01-23',
     });
-    expect(res.body).toMatchObject({ total: 2000, deposit: 1000, lateMoves: 0 });
+    expect(res.body).toMatchObject({ total: 2000, deposit: 500, lateMoves: 0 });
     expect(await unavailable()).toEqual(['2027-01-21', '2027-01-22']);
   });
 
@@ -222,6 +237,19 @@ describe('แก้และเลื่อน', () => {
     expect(c.total).toBe(1200);
   });
 
+  test('เปลี่ยนยอดมัดจำแล้วใช้กับการจองใหม่ รายการเดิมเท่าเดิม และตั้งเป็น 0 ไม่ได้', async () => {
+    const b = await book();
+    expect((await admin('PATCH', '/settings', { depositAmount: 700 })).status).toBe(200);
+    const res = await admin('PATCH', `/bookings/${b.id}`, {
+      version: b.version,
+      checkOut: '2027-01-22',
+    });
+    expect(res.body).toMatchObject({ total: 2000, deposit: 500 });
+    const c = await book({ checkIn: '2027-01-25', checkOut: '2027-01-28' });
+    expect(c).toMatchObject({ total: 3000, deposit: 700 });
+    expect((await admin('PATCH', '/settings', { depositAmount: 0 })).status).toBe(400);
+  });
+
   test('ตั้งราคาเตียงเสริมทีหลัง การจองที่รอราคาได้ยอดใหม่ มัดจำเท่าเดิม', async () => {
     const waiting = await book({ checkOut: '2027-01-22', extraBeds: 1 });
     const plain = await book({ checkIn: '2027-01-25', checkOut: '2027-01-26' });
@@ -233,13 +261,39 @@ describe('แก้และเลื่อน', () => {
     const get = async (b: { id: string }) => (await admin('GET', `/bookings/${b.id}`)).body;
     expect((await admin('PATCH', '/settings', { extraBedPrice: 200 })).status).toBe(200);
     const priced = await get(waiting);
-    expect(priced).toMatchObject({ total: 2400, deposit: 1000, extraBedPricePending: false });
+    expect(priced).toMatchObject({ total: 2400, deposit: 500, extraBedPricePending: false });
     expect(priced.activity[0].detail).toMatchObject({ total: { from: 2000, to: 2400 } });
     expect(await get(plain)).toMatchObject({ total: 1000, version: plain.version });
     expect(await mustAct(await get(cancelled), 'restore')).toMatchObject({ total: 1200 });
     // มีราคาแล้ว ขึ้นราคาอีกไม่กระทบ
     await admin('PATCH', '/settings', { extraBedPrice: 300 });
     expect(await get(waiting)).toMatchObject({ total: 2400, version: priced.version });
+  });
+
+  test('ส่วนลดเข้ายอดรวม แก้ทีหลังได้ เพิ่มคืนแล้วส่วนลดยังอยู่ และลดเกินยอดไม่ได้', async () => {
+    const b = await book({ checkOut: '2027-01-22', adjustment: -200 });
+    expect(b).toMatchObject({ total: 1800, deposit: 500, adjustment: -200 });
+    const edit = (from: typeof b, o: object) =>
+      admin('PATCH', `/bookings/${b.id}`, { version: from.version, ...o });
+    const more = (await edit(b, { adjustment: 100 })).body;
+    expect(more).toMatchObject({ total: 2100, deposit: 500 });
+    const longer = (await edit(more, { checkOut: '2027-01-23' })).body;
+    expect(longer).toMatchObject({ total: 3100, adjustment: 100 });
+    expect((await edit(longer, { adjustment: -3001 })).body.error.field).toBe('adjustment');
+    const over = await admin(
+      'POST',
+      '/bookings',
+      booking({ checkIn: '2027-01-25', checkOut: '2027-01-26', adjustment: -1001 }),
+    );
+    expect(over).toMatchObject({ status: 400, body: { error: { field: 'adjustment' } } });
+  });
+
+  test('แก้แค่ส่วนลด วันหยุดที่ตั้งทีหลังไม่เปลี่ยนราคาที่ตกลงไว้', async () => {
+    await admin('PATCH', '/settings', { campPeakMinimum: 1000 });
+    const b = await book({ cabin: false, campGuests: 2 });
+    await admin('PUT', '/holidays', { date: '2027-01-20', name: 'วันหยุด' });
+    const res = await admin('PATCH', `/bookings/${b.id}`, { version: b.version, adjustment: -50 });
+    expect(res.body).toMatchObject({ total: 250, deposit: 250 });
   });
 
   test('แก้แค่โน้ตไม่คิดเงินใหม่', async () => {

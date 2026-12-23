@@ -18,6 +18,7 @@ import {
   canDo,
   canEdit,
   daysBetween,
+  depositFor,
   type EditBooking,
   hasLateMoney,
   holdUntil,
@@ -145,7 +146,12 @@ function checkCapacity(stay: Stay, settings: Settings) {
     });
 }
 
-const pastCheckIn = () => new AppError('invalid', 'วันเข้าพักผ่านไปแล้ว', { field: 'checkIn' });
+const pastCheckIn = (message = 'วันเข้าพักผ่านไปแล้ว') =>
+  new AppError('invalid', message, { field: 'checkIn' });
+
+function checkTotal(total: number) {
+  if (total < 0) throw new AppError('invalid', 'ลดเกินยอดรวม', { field: 'adjustment' });
+}
 
 /** ลูกค้าเบอร์เดิมเป็นคนเดิม ชื่อที่แจ้งรอบนี้เก็บไว้กับการจอง ไม่ทับชื่อเดิมของลูกค้า */
 const ensureCustomer = (db: Db, name: string, phone: string, now: number) =>
@@ -163,14 +169,17 @@ const newId = () => {
 export async function createBooking(ctx: Context, input: NewBooking) {
   const { db, user, now } = ctx;
   const today = todayInThailand(now);
-  if (input.checkIn < today) throw pastCheckIn();
+  // ลงแขกที่พักอยู่แล้วหรือรายการเก่าจากสมุดได้ แต่กันวันรอโอนย้อนหลังไม่มีความหมาย
+  if (input.checkIn < today && !input.waiveDeposit)
+    throw pastCheckIn('วันเข้าพักผ่านไปแล้ว ลงย้อนหลังได้เฉพาะแบบไม่ต้องมัดจำ');
   const [settings, holidays] = await Promise.all([
     loadSettings(db),
     loadHolidays(db, input.checkIn, input.checkOut),
   ]);
   checkCapacity(input, settings);
   const rates = ratesOf(settings);
-  const price = quote(input, rates, holidays);
+  const price = quote(input, rates, holidays, input.adjustment);
+  checkTotal(price.total);
   const id = newId();
   const list = nightsOf(input.checkIn, input.checkOut);
   await runBatch(
@@ -193,6 +202,7 @@ export async function createBooking(ctx: Context, input: NewBooking) {
         source: input.source,
         note: input.note,
         rates,
+        adjustment: input.adjustment,
         total: price.total,
         deposit: input.waiveDeposit ? 0 : price.deposit,
         depositWaived: input.waiveDeposit,
@@ -270,6 +280,7 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
     'guestName',
     'phone',
     'note',
+    'adjustment',
   ] as const;
   const datesChanged = stay.checkIn !== b.checkIn || stay.checkOut !== b.checkOut;
   if (late && !datesChanged)
@@ -293,7 +304,8 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
       ...b.rates,
       extraBedPrice: b.rates.extraBedPrice ?? settings.extraBedPrice,
     };
-    const price = quote(stay, rates, holidays);
+    const price = quote(stay, rates, holidays, next.adjustment);
+    checkTotal(price.total);
     values.rates = rates;
     values.total = price.total;
     if (b.status === 'pending_deposit' || b.status === 'pending_review')
@@ -315,6 +327,12 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
     }
     if (stay.checkOut <= today && datesChanged)
       throw new AppError('invalid', 'วันออกต้องอยู่หลังวันนี้', { field: 'checkOut' });
+  } else if (next.adjustment !== b.adjustment) {
+    // ปรับแค่ส่วนต่าง ไม่คิดใหม่ทั้งรายการ วันหยุดที่เพิ่มทีหลังจะได้ไม่เปลี่ยนราคาที่ตกลงไว้
+    values.total = b.total - b.adjustment + next.adjustment;
+    checkTotal(values.total);
+    if (b.status === 'pending_deposit' || b.status === 'pending_review')
+      values.deposit = depositFor(values.total, b.rates);
   }
 
   const list = nightsOf(stay.checkIn, stay.checkOut);

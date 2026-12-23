@@ -7,6 +7,7 @@ onlyBuiltDependencies:
   - "@embedded-postgres/darwin-x64"
   - "@embedded-postgres/linux-arm64"
   - "@embedded-postgres/linux-x64"
+  - "@embedded-postgres/windows-x64"
   - esbuild
 # แพ็กเกจ design system ใช้ไฟล์ใน vendor/ จึงลงได้โดยไม่ต้องล็อกอิน GitHub Packages
 overrides:

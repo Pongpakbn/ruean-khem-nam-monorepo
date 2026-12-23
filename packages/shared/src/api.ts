@@ -2,6 +2,7 @@ import type { StayCheck } from './assets.ts';
 import type { BookingAction, BookingStatus, CancellationPolicy } from './booking.ts';
 import type { Payment } from './money.ts';
 import type { Rates, Stay } from './pricing.ts';
+import type { Settings } from './settings.ts';
 
 // รูปแบบข้อมูลที่ api ส่งให้หน้าจอ ทั้งสองฝั่งใช้ type เดียวกัน
 
@@ -21,6 +22,8 @@ export interface BookingView extends Stay, People {
   phone: string;
   note: string;
   rates: Rates;
+  /** ยอดที่ตกลงกันนอกราคาปกติ รวมอยู่ใน total แล้ว ติดลบคือลดให้ */
+  adjustment: number;
   total: number;
   deposit: number;
   depositWaived: boolean;
@@ -73,6 +76,28 @@ export interface Person {
 export interface Holiday {
   date: string;
   name: string;
+}
+
+/** ข้อมูลบนเว็บลูกค้า ไม่มีข้อมูลการจองหรือเลขบัญชี */
+export interface PublicSite {
+  headline: string;
+  intro: string;
+  phone: string;
+  line: string;
+  facebook: string;
+  tiktok: string;
+  map: string;
+  photos: SitePhoto[];
+  prices: Pick<
+    Settings,
+    'cabinPrice' | 'campPrice' | 'campPeakMinimum' | 'extraBedPrice' | 'depositAmount'
+  >;
+  policy: Pick<Settings, 'fullRefundDays' | 'moveWithinMonths'>;
+}
+
+/** คืนที่ไม่ว่าง ไม่บอกว่ามีคนจองหรือเราปิด */
+export interface PublicCalendar {
+  unavailable: string[];
 }
 
 export interface CalendarNight {

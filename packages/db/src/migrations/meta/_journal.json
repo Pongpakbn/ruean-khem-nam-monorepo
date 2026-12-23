@@ -22,6 +22,20 @@
       "when": 1798021828995,
       "tag": "0002_silent_dracula",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798031453531,
+      "tag": "0003_eminent_roulette",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798051588350,
+      "tag": "0004_fixed_deposit",
+      "breakpoints": true
     }
   ]
 }

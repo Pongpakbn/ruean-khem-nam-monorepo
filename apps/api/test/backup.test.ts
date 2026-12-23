@@ -46,7 +46,8 @@ test('สำรองแล้วกู้ ได้ข้อมูลเดิ�
   expect(before.payments).toHaveLength(1);
   expect(before.files).toHaveLength(1);
   const file = await backup(url, 'rkn', folder);
-  expect((await stat(file)).mode & 0o777).toBe(0o600);
+  // Windows ไม่มีสิทธิ์ไฟล์แบบนี้ ใช้สิทธิ์ของโฟลเดอร์แทน
+  if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
 
   await book({ checkIn: '2027-02-01', checkOut: '2027-02-02', phone: '0899999999' });
   expect(await everything()).not.toEqual(before);
@@ -57,7 +58,7 @@ test('สำรองแล้วกู้ ได้ข้อมูลเดิ�
   expect((await admin('POST', '/bookings', booking({ phone: '0822222222' }))).status).toBe(409);
 });
 
-test('ไฟล์เสีย ไฟล์ไม่ครบ หรือไม่ใช่ไฟล์สำรอง ข้อมูลเดิมต้องอยู่ครบ', async () => {
+test('ไฟล์เสีย ไฟล์ไม่ครบ หรือไม่ใช่ไฟล์สำรอง ข้อมูลเดิมต้องอยู่ครบ', { timeout: 20_000 }, async () => {
   await fill();
   const file = await backup(url, 'rkn', folder);
   const packed = await readFile(file);

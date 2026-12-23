@@ -1,0 +1,1 @@
+ALTER TABLE "bookings" ADD COLUMN "adjustment" integer DEFAULT 0 NOT NULL;

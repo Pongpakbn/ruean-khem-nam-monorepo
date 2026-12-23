@@ -69,11 +69,14 @@ export interface StayIncome {
 }
 
 /** แบ่งเงินที่รับเป็นค่าบ้าน ลาน เตียงเสริม ตามสัดส่วนของยอดจอง ผลรวมเท่ากับเงินที่รับเสมอ */
-export function splitIncome(amount: number, b: Stay & { rates: Rates; total: number }): StayIncome {
+export function splitIncome(
+  amount: number,
+  b: Stay & { rates: Rates; total: number; adjustment: number },
+): StayIncome {
   const nights = daysBetween(b.checkIn, b.checkOut);
   const cabin = b.cabin ? nights * b.rates.cabinPrice : 0;
   const extraBeds = nights * b.extraBeds * (b.rates.extraBedPrice ?? 0);
-  const weights = [cabin, Math.max(0, b.total - cabin - extraBeds), extraBeds];
+  const weights = [cabin, Math.max(0, b.total - b.adjustment - cabin - extraBeds), extraBeds];
   let rest = weights.reduce((a, w) => a + w, 0);
   if (rest === 0) return { cabin: amount, camp: 0, extraBeds: 0 };
   let left = amount;

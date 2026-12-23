@@ -24,9 +24,23 @@ test('กติกายกเลิกตามจำนวนวันก่�
 });
 
 test('เวลาโอนสั้นลงเมื่อเข้าพักวันนี้หรือพรุ่งนี้', () => {
+  const now = Date.parse('2027-01-10T12:00:00+07:00');
   const hours = (checkIn: string) =>
-    holdUntil(checkIn, '2027-01-10', 0, DEFAULT_SETTINGS) / 3_600_000;
+    (holdUntil(checkIn, '2027-01-10', now, DEFAULT_SETTINGS) - now) / 3_600_000;
   expect([hours('2027-01-10'), hours('2027-01-11'), hours('2027-01-12')]).toEqual([1, 1, 3]);
+});
+
+test('เวลาโอนไม่หมดกลางดึก เลื่อนเป็น 9 โมงเช้า ยกเว้นเข้าพักวันนี้', () => {
+  const until = (time: string, checkIn = '2027-01-20') =>
+    holdUntil(checkIn, '2027-01-10', Date.parse(`2027-01-10T${time}+07:00`), DEFAULT_SETTINGS);
+  const at = (iso: string) => Date.parse(`${iso}+07:00`);
+  expect(until('18:59:00')).toBe(at('2027-01-10T21:59:00'));
+  expect(until('19:00:00')).toBe(at('2027-01-11T09:00:00'));
+  expect(until('22:15:00')).toBe(at('2027-01-11T09:00:00'));
+  expect(until('01:30:00')).toBe(at('2027-01-10T09:00:00'));
+  expect(until('06:00:00')).toBe(at('2027-01-10T09:00:00'));
+  expect(until('21:30:00', '2027-01-11')).toBe(at('2027-01-11T09:00:00'));
+  expect(until('21:30:00', '2027-01-10')).toBe(at('2027-01-10T22:30:00'));
 });
 
 test('ปุ่มที่กดได้ขึ้นกับสถานะ', () => {

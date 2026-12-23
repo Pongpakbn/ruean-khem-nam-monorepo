@@ -85,7 +85,7 @@ function WaterForm({ water, onDone }: { water: Water; onDone: () => void }) {
   );
 }
 
-/** อยู่ในข้อความเตือนก่อนมา และจะขึ้นบนเว็บลูกค้า */
+/** อยู่ในข้อความเตือนก่อนมา */
 export function WaterCard() {
   const today = useToday();
   const [open, setOpen] = useState(false);
@@ -93,7 +93,7 @@ export function WaterCard() {
   return (
     <SectionCard
       title="สภาพน้ำ"
-      description="ใช้ในข้อความเตือนก่อนเข้าพัก ถ้าอัปเดตไว้ไม่เกิน 1 วัน"
+      description="อยู่ในข้อความเตือนก่อนมา เฉพาะที่อัปเดตใน 1 วัน"
       action={
         today.data && (
           <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>

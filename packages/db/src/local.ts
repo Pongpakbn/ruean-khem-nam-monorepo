@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,7 +17,9 @@ const LOG = `${DATA}.log`;
 const env = { ...process.env, LC_ALL: 'C' };
 
 async function binaries(): Promise<{ initdb: string; pg_ctl: string }> {
-  const name = `@embedded-postgres/${process.platform}-${process.arch}`;
+  // แพ็กเกจใช้ชื่อ windows แต่ Node.js เรียกว่า win32
+  const os = process.platform === 'win32' ? 'windows' : process.platform;
+  const name = `@embedded-postgres/${os}-${process.arch}`;
   try {
     return await import(name);
   } catch (cause) {
@@ -58,6 +61,12 @@ async function create(initdb: string) {
   }
 }
 
+/** ไม่ต่อท่อ output เพราะบน Windows postgres ถือท่อนั้นต่อจาก pg_ctl แล้วจะรอค้างไม่จบ รายละเอียดอยู่ใน LOG */
+async function start(pg_ctl: string, args: string[]) {
+  const [code] = await once(spawn(pg_ctl, args, { env, stdio: 'ignore' }), 'exit');
+  if (code !== 0) throw new Error(`pg_ctl start จบด้วยรหัส ${code}`);
+}
+
 const IN_USE = 'rkn-in-use';
 
 /** ต่อค้างไว้ตลอดที่ใช้งาน คำสั่งอื่นจะได้รู้ว่ายังปิดฐานข้อมูลไม่ได้ */
@@ -89,7 +98,7 @@ export async function startLocal(): Promise<() => Promise<void>> {
   );
   if (!running) {
     const options = `-p ${LOCAL_PORT} -c listen_addresses=127.0.0.1 -c unix_socket_directories=`;
-    await run(pg_ctl, ['start', '-w', '-s', '-D', DATA, '-l', LOG, '-o', options], { env }).catch(
+    await start(pg_ctl, ['start', '-w', '-s', '-D', DATA, '-l', LOG, '-o', options]).catch(
       async (cause) => {
         const log = await readFile(LOG, 'utf8').catch(() => '');
         const tail = log.trim().split('\n').slice(-6).join('\n');

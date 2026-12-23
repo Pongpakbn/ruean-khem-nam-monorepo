@@ -19,6 +19,7 @@ import {
   addDays,
   addMonths,
   type BookingDetail,
+  CABIN_GUESTS,
   editBookingSchema,
   hasLateMoney,
   newBookingSchema,
@@ -30,6 +31,7 @@ import {
   ratesOf,
   type Settings,
   type Stay,
+  sleeps,
   todayInThailand,
 } from '@rkn/shared';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
@@ -45,7 +47,7 @@ import { baht, monthName, nightsText, shortDate, useNow } from '../_lib/format';
 import { monthRange, monthStart, type NightRange, pickNight } from '../_lib/nights';
 import { useWide } from '../_lib/useWide';
 import { MonthCard, MonthGrid, MonthNav } from './Month';
-import { ActionBar, Choices, Column, CountField, done } from './ui';
+import { ActionBar, AmountField, Choices, Column, CountField, done } from './ui';
 
 export type StayDates = Pick<Stay, 'checkIn' | 'checkOut'>;
 
@@ -55,7 +57,19 @@ interface Draft extends Omit<Stay, 'checkIn' | 'checkOut'>, People {
   guestName: string;
   phone: string;
   note: string;
+  /** ยอดที่ตกลงกันนอกราคาปกติ ติดลบคือลดให้ */
+  adjustment: number;
 }
+
+/** ช่องที่บอกข้อผิดพลาดไว้ตรงช่องเอง */
+const SHOWN_AT_FIELD = ['guestName', 'phone', 'note', 'adults', 'adjustment'];
+
+type Adjust = 'none' | 'less' | 'more';
+const ADJUSTS: [Adjust, string][] = [
+  ['none', 'ราคาปกติ'],
+  ['less', 'ลดให้'],
+  ['more', 'คิดเพิ่ม'],
+];
 
 const SOURCES = [
   ['phone', 'โทรหรือแชต'],
@@ -76,10 +90,11 @@ function useNightPicker(
   const nights = calendar.data?.nights.filter((n) => !booking || n.bookingId !== booking.id) ?? [];
   const taken = new Set(nights.map((n) => n.night));
   const staying = booking?.status === 'checked_in';
+  // รายการใหม่เลือกวันที่ผ่านไปแล้วได้ ไว้ลงแขกที่พักอยู่หรือรายการเก่าจากสมุด
   const free = (night: string) =>
     !!calendar.data &&
     !taken.has(night) &&
-    (night >= today || (staying && night >= (booking?.checkIn ?? night)));
+    (!booking || night >= today || (staying && night >= booking.checkIn));
   const pick = (night: string) => {
     if (!staying || !booking) return onRange(pickNight(range, night, free));
     if (nightsOf(booking.checkIn, addDays(night, 1)).every(free))
@@ -189,10 +204,15 @@ export function BookingForm({
           guestName: '',
           phone: '',
           note: '',
+          adjustment: 0,
         },
   );
   const [source, setSource] = useState<'phone' | 'walk_in' | 'other'>('phone');
-  const [waiveDeposit, setWaive] = useState(false);
+  // null คือยังไม่ได้เลือกเอง ใช้ค่าตามช่องทางที่จอง
+  const [waive, setWaive] = useState<boolean | null>(null);
+  const [adjust, setAdjust] = useState<Adjust>(
+    !booking?.adjustment ? 'none' : booking.adjustment < 0 ? 'less' : 'more',
+  );
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const create = useCreateBooking();
@@ -212,6 +232,9 @@ export function BookingForm({
 
   const { checkIn, checkOut } = draft;
   const wide = useWide();
+  const past = !booking && !!checkIn && checkIn < todayInThailand();
+  // มาถึงหน้างานหรือลงย้อนหลัง ไม่มีอะไรให้กันวันรอโอน
+  const waiveDeposit = past || (waive ?? source === 'walk_in');
   const range = checkIn && checkOut ? { from: checkIn, to: addDays(checkOut, -1) } : null;
   const setRange = (r: NightRange | null) =>
     up({ checkIn: r?.from ?? null, checkOut: r && addDays(r.to, 1) });
@@ -221,12 +244,18 @@ export function BookingForm({
     : ratesOf(settings);
   const price =
     checkIn && checkOut && (draft.cabin || draft.campGuests > 0)
-      ? quote({ ...draft, checkIn, checkOut }, rates, new Set(holidays?.map((h) => h.date)))
+      ? quote(
+          { ...draft, checkIn, checkOut },
+          rates,
+          new Set(holidays?.map((h) => h.date)),
+          draft.adjustment,
+        )
       : null;
   const stayKeys = ['checkIn', 'checkOut', 'cabin', 'campGuests', 'extraBeds'] as const;
   const stayChanged = !booking || stayKeys.some((k) => booking[k] !== draft[k]);
-  const total = stayChanged ? price?.total : booking.total;
+  const total = stayChanged ? price?.total : booking.total - booking.adjustment + draft.adjustment;
   const people = (draft.adults ?? 0) + (draft.children ?? 0);
+  const beds = sleeps(draft);
   const saving = create.isPending || edit.isPending;
 
   // พาไปช่องที่ผิด
@@ -254,7 +283,10 @@ export function BookingForm({
       guestName: draft.guestName,
       phone: draft.phone,
       note: draft.note,
+      adjustment: draft.adjustment,
     };
+    if (total !== undefined && total < 0)
+      return setError({ message: 'ลดเกินยอดรวม', field: 'adjustment' });
     // ตรวจด้วยกติกาชุดเดียวกับ api จะได้รู้ก่อนส่ง
     const input = booking
       ? { version: booking.version, ...fields }
@@ -294,9 +326,7 @@ export function BookingForm({
   const wrong = (field: string) => (error?.field === field ? error.message : undefined);
   const dateWrong = wrong('checkIn') ?? wrong('checkOut');
   const general =
-    error && !dateWrong && !wrong('guestName') && !wrong('phone') && !wrong('note')
-      ? error.message
-      : null;
+    error && !dateWrong && !SHOWN_AT_FIELD.includes(error.field ?? '') ? error.message : null;
   const dates =
     checkIn && checkOut ? (
       <span className="flex flex-wrap items-baseline gap-x-inline-lg gap-y-stack-xs">
@@ -334,12 +364,17 @@ export function BookingForm({
         <div aria-live="polite" className="text-body-md">
           {dates}
         </div>
+        {past && (
+          <Alert tone="info" variant="outline" title="วันเข้าพักผ่านไปแล้ว">
+            ใช้ลงแขกที่พักอยู่หรือรายการเก่าจากสมุด เงินที่ลงจะนับเป็นของวันนี้
+          </Alert>
+        )}
         {dateWrong && <Alert tone="danger" role="alert" title={dateWrong} />}
       </SectionCard>
       <SectionCard title="พักแบบไหน">
         <Switch
           label="บ้านพัก"
-          description={`2 คน คืนละ ${baht(rates.cabinPrice)}`}
+          description={`${CABIN_GUESTS} คน คืนละ ${baht(rates.cabinPrice)}`}
           checked={draft.cabin}
           onCheckedChange={(cabin) => up({ cabin })}
         />
@@ -378,6 +413,12 @@ export function BookingForm({
           max={200}
           onChange={(children) => up({ children })}
         />
+        {people > beds && beds > 0 && (
+          <Alert tone="warning" title={`มา ${people} คน แต่ที่จองไว้พอสำหรับ ${beds} คน`}>
+            เพิ่มเตียงเสริมหรือคนกางเต็นท์ ถ้านอนด้วยกันได้ก็บันทึกต่อได้เลย
+          </Alert>
+        )}
+        {wrong('adults') && <Alert tone="danger" role="alert" title={wrong('adults')} />}
       </SectionCard>
       <SectionCard title="ผู้จอง">
         <Field label="ชื่อ" error={wrong('guestName')}>
@@ -409,12 +450,40 @@ export function BookingForm({
           <Choices label="จองมาทางไหน" options={SOURCES} value={source} onChange={setSource} />
         )}
       </SectionCard>
+      <SectionCard title="ส่วนลดหรือค่าเพิ่ม">
+        <Choices
+          label="คิดราคายังไง"
+          options={ADJUSTS}
+          value={adjust}
+          onChange={(v) => {
+            const amount = Math.abs(draft.adjustment);
+            setAdjust(v);
+            up({ adjustment: v === 'none' ? 0 : v === 'less' ? -amount : amount });
+          }}
+        />
+        {adjust !== 'none' && (
+          <AmountField
+            label={adjust === 'less' ? 'ลดทั้งหมด' : 'คิดเพิ่มทั้งหมด'}
+            hint="รวมทุกคืน เหตุผลใส่ในโน้ตได้"
+            value={draft.adjustment ? String(Math.abs(draft.adjustment)) : ''}
+            onChange={(v) => up({ adjustment: Number(v) * (adjust === 'less' ? -1 : 1) || 0 })}
+          />
+        )}
+        {wrong('adjustment') && <Alert tone="danger" role="alert" title={wrong('adjustment')} />}
+      </SectionCard>
       {!booking && (
         <SectionCard title="มัดจำ">
           <Switch
             label="ไม่ต้องมัดจำ"
-            description="ลูกค้าประจำหรือคนรู้จัก ยืนยันเลย"
+            description={
+              past
+                ? 'ลงย้อนหลังไม่ต้องกันวันรอโอน'
+                : source === 'walk_in'
+                  ? 'ลูกค้ามาถึงแล้ว จองเลยแล้วเก็บเงินตอนเข้าพัก'
+                  : 'ลูกค้าประจำหรือคนรู้จัก ยืนยันเลย'
+            }
             checked={waiveDeposit}
+            disabled={past}
             onCheckedChange={setWaive}
           />
         </SectionCard>

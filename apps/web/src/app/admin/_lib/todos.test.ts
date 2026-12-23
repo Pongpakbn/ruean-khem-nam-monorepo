@@ -65,7 +65,12 @@ test('ข้อความเตือนใส่แผนที่เมื�
   expect(fresh).toContain('ชำระวันเข้าพัก 500 บาท');
   expect(fresh).toContain('สภาพน้ำ น้ำใส เล่นได้');
   expect(fresh).toContain('แผนที่ https://maps.example.com/x');
-  const old = reminderMessage(b({ balance: 0 }), DEFAULT_SETTINGS, water(25), NOW);
+  const old = reminderMessage(
+    b({ balance: 0 }),
+    { ...DEFAULT_SETTINGS, siteMap: '' },
+    water(25),
+    NOW,
+  );
   expect(old).toContain('ชำระครบแล้ว');
   expect(old).not.toMatch(/สภาพน้ำ|แผนที่/);
 });

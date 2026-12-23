@@ -1,8 +1,7 @@
 import { sitePhotos } from '@rkn/db/schema';
-import type { SitePhoto } from '@rkn/shared';
+import type { PublicSite, SitePhoto } from '@rkn/shared';
 import { asc } from 'drizzle-orm';
 import { type Db, loadSettings } from './db.ts';
-import { latestWater } from './today.ts';
 
 export const listPhotos = (db: Db): Promise<SitePhoto[]> =>
   db
@@ -11,8 +10,8 @@ export const listPhotos = (db: Db): Promise<SitePhoto[]> =>
     .orderBy(asc(sitePhotos.position));
 
 /** ข้อมูลบนเว็บลูกค้า เลือกส่งทีละค่า ไม่ส่งทั้งก้อน เพราะในตั้งค่ามีเลขบัญชี */
-export async function publicSite(db: Db) {
-  const [s, photos, water] = await Promise.all([loadSettings(db), listPhotos(db), latestWater(db)]);
+export async function publicSite(db: Db): Promise<PublicSite> {
+  const [s, photos] = await Promise.all([loadSettings(db), listPhotos(db)]);
   return {
     headline: s.siteHeadline,
     intro: s.siteIntro,
@@ -22,6 +21,13 @@ export async function publicSite(db: Db) {
     tiktok: s.siteTiktok,
     map: s.siteMap,
     photos,
-    water: water && { level: water.level, note: water.note, at: water.at },
+    prices: {
+      cabinPrice: s.cabinPrice,
+      campPrice: s.campPrice,
+      campPeakMinimum: s.campPeakMinimum,
+      extraBedPrice: s.extraBedPrice,
+      depositAmount: s.depositAmount,
+    },
+    policy: { fullRefundDays: s.fullRefundDays, moveWithinMonths: s.moveWithinMonths },
   };
 }

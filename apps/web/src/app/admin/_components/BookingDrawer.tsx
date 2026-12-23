@@ -54,7 +54,8 @@ function FormDrawer({
           <DrawerTitle>{title}</DrawerTitle>
           {description && <DrawerDescription>{description}</DrawerDescription>}
         </DrawerHeader>
-        <DrawerBody>{children(() => setDirty(true))}</DrawerBody>
+        {/* ช่องติ๊กที่ซ่อนอยู่วางแบบ absolute ถ้าไม่ยึดกับตรงนี้จะดันแผ่นนอกจนเลื่อนไปเจอหน้าขาว */}
+        <DrawerBody className="relative">{children(() => setDirty(true))}</DrawerBody>
       </DrawerContent>
     </Drawer>
   );

@@ -1,5 +1,5 @@
 import { bookings, holidays, nights } from '@rkn/db/schema';
-import type { AdminCalendar } from '@rkn/shared';
+import type { AdminCalendar, PublicCalendar } from '@rkn/shared';
 import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { datesIn } from './bookings.ts';
 import type { Context } from './context.ts';
@@ -40,17 +40,18 @@ export async function adminCalendar(
 }
 
 /** สำหรับเว็บลูกค้า บอกแค่คืนไหนไม่ว่าง ไม่บอกว่าใครจองหรือปิดเพราะอะไร */
-export async function publicCalendar(db: Db, now: number, { from, to }: Range) {
+export async function publicCalendar(
+  db: Db,
+  now: number,
+  { from, to }: Range,
+): Promise<PublicCalendar> {
   await expireHolds(db, now);
-  const [taken, holidayRows] = await Promise.all([
-    db
-      .select({ night: nights.night })
-      .from(nights)
-      .where(and(gte(nights.night, from), lte(nights.night, to)))
-      .orderBy(asc(nights.night)),
-    listHolidays(db, { from, to }),
-  ]);
-  return { unavailable: taken.map((n) => n.night), holidays: holidayRows };
+  const taken = await db
+    .select({ night: nights.night })
+    .from(nights)
+    .where(and(gte(nights.night, from), lte(nights.night, to)))
+    .orderBy(asc(nights.night));
+  return { unavailable: taken.map((n) => n.night) };
 }
 
 export const listHolidays = (db: Db, { from, to }: Range) =>

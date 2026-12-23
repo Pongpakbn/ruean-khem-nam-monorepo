@@ -140,6 +140,14 @@ export default function CalendarPage() {
   const isClosed = (night: string) => !!taken.get(night)?.closedReason;
   const isFree = (night: string) => night >= today && !taken.has(night);
 
+  /** วันที่เลือกไว้ ปุ่มเพิ่มการจองทุกปุ่มส่งไปเหมือนกัน */
+  const add = () =>
+    setAdding(
+      picked && !picked.closed
+        ? { dates: { checkIn: picked.from, checkOut: addDays(picked.to, 1) } }
+        : {},
+    );
+
   const pickedText = picked && (
     <ActionBar
       title={
@@ -178,13 +186,7 @@ export default function CalendarPage() {
           <Button variant="secondary" onClick={() => setClosing(true)}>
             ปิดวัน
           </Button>
-          <Button
-            onClick={() =>
-              setAdding({ dates: { checkIn: picked.from, checkOut: addDays(picked.to, 1) } })
-            }
-          >
-            เพิ่มการจอง
-          </Button>
+          <Button onClick={add}>เพิ่มการจอง</Button>
         </>
       )}
     </ActionBar>
@@ -197,7 +199,7 @@ export default function CalendarPage() {
         title="ปฏิทิน"
         description="กดคืนว่างเพื่อเพิ่มการจองหรือปิดวัน กดชื่อเพื่อเปิดการจอง"
         action={
-          <Button iconStart={<PlusIcon size="sm" />} onClick={() => setAdding({})}>
+          <Button iconStart={<PlusIcon size="sm" />} onClick={add}>
             เพิ่มการจอง
           </Button>
         }

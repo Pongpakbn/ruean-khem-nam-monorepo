@@ -11,6 +11,7 @@ const stay = {
   campGuests: 4,
   extraBeds: 1,
   rates,
+  adjustment: 0,
   total: 3600,
 };
 
@@ -23,6 +24,9 @@ test('แบ่งเงินเป็นบ้าน ลาน เตียง
   // ขั้นต่ำวันหยุดของลานนับเป็นเงินค่าลาน
   const camp = { ...stay, cabin: false, extraBeds: 0, campGuests: 1, total: 2000 };
   expect(splitIncome(1000, camp)).toEqual({ cabin: 0, camp: 1000, extraBeds: 0 });
+  // ส่วนลดเฉลี่ยทุกส่วน ไม่ได้หักจากค่าลานอย่างเดียว
+  const less = splitIncome(1800, { ...stay, adjustment: -1800, total: 1800 });
+  expect(less).toEqual({ cabin: 1000, camp: 600, extraBeds: 200 });
   expect(splitIncome(500, { ...stay, total: 0, cabin: false, extraBeds: 0 }).cabin).toBe(500);
 });
 

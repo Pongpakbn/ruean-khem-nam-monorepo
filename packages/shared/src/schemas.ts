@@ -23,6 +23,8 @@ const stayShape = {
 /** จำนวนคนที่มา ไม่มีผลกับราคา null คือยังไม่ได้ถาม */
 const people = z.int().min(0).max(200).nullable();
 const peopleShape = { adults: people, children: people };
+/** ยอดที่ตกลงกันนอกราคาปกติ ติดลบคือลดให้ */
+const adjustment = z.int().min(-1_000_000).max(1_000_000);
 const contactShape = {
   guestName: z.string().trim().min(1, 'ใส่ชื่อผู้จอง').max(100),
   phone: phoneSchema,
@@ -53,6 +55,7 @@ export const newBookingSchema = z
     adults: people.default(null),
     children: people.default(null),
     note: contactShape.note.default(''),
+    adjustment: adjustment.default(0),
     source: z.enum(['phone', 'walk_in', 'other']).default('phone'),
     /** ลูกค้าประจำหรือคนรู้จัก ยืนยันเลยโดยไม่ต้องมัดจำ */
     waiveDeposit: z.boolean().default(false),
@@ -67,7 +70,7 @@ const payment = z.strictObject({ amount: amountSchema, method: methodSchema }).o
 
 export const editBookingSchema = z.strictObject({
   version,
-  ...z.object({ ...stayShape, ...peopleShape, ...contactShape }).partial().shape,
+  ...z.object({ ...stayShape, ...peopleShape, ...contactShape, adjustment }).partial().shape,
 });
 export type EditBooking = z.infer<typeof editBookingSchema>;
 

@@ -10,6 +10,9 @@ const bangkokDate = new Intl.DateTimeFormat('en-CA', {
 /** วันที่ตามเวลาไทยแบบ YYYY-MM-DD ไม่ขึ้นกับเขตเวลาของเครื่องที่รัน */
 export const todayInThailand = (now: Date | number = Date.now()): string => bangkokDate.format(now);
 
+/** ชั่วโมงตามเวลาไทย ไทยไม่มีการปรับเวลาตามฤดู */
+export const hourInThailand = (now: number): number => new Date(now + 7 * 3_600_000).getUTCHours();
+
 // วันที่ล้วนไม่มีเวลา คำนวณใน UTC เสมอ ผลจึงไม่ขึ้นกับเขตเวลาของเครื่อง
 const DAY = 86_400_000;
 const toUtc = (date: string): number => Date.parse(`${date}T00:00:00Z`);

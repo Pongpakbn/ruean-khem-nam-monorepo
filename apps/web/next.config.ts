@@ -8,6 +8,8 @@ export default {
   experimental: { agentUpgrade: false },
   // ปุ่มของ Next.js ตอนพัฒนาบังเมนูล่างบนจอมือถือ
   devIndicators: false,
+  // ค่าเดิม 75 ทำให้ใบไม้และผิวน้ำแตก
+  images: { qualities: [85] },
   headers: async () => [
     {
       source: '/:path*',

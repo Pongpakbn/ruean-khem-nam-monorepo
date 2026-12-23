@@ -79,6 +79,8 @@ export function guestMessage(b: BookingView, s: Settings): string {
     `เข้าพัก ${longDate(b.checkIn)}`,
     `ออก ${longDate(b.checkOut)} (${nightsText(b.checkIn, b.checkOut)})`,
     describeStay(b),
+    ...(b.adjustment < 0 ? [`ส่วนลด ${baht(-b.adjustment)}`] : []),
+    ...(b.adjustment > 0 ? [`ค่าบริการเพิ่ม ${baht(b.adjustment)}`] : []),
     `ยอดรวม ${baht(b.total)}`,
   ];
   if (b.status !== 'pending_deposit')
@@ -179,8 +181,7 @@ export const SETTING_LABEL: Record<keyof Settings, string> = {
   extraBedCount: 'จำนวนเตียงเสริมที่มี',
   campMaxGuests: 'ลานรับได้สูงสุด',
   campPeakMinimum: 'ลานอย่างเดียว ขั้นต่ำต่อคืนวันหยุด',
-  depositPercent: 'มัดจำ คิดจากยอดรวม',
-  depositMinimum: 'มัดจำขั้นต่ำ',
+  depositAmount: 'มัดจำต่อการจอง',
   holdHours: 'เวลาให้โอน',
   holdHoursSoon: 'เวลาให้โอน ถ้าเข้าพักวันนี้หรือพรุ่งนี้',
   fullRefundDays: 'คืนมัดจำเต็มเมื่อยกเลิกก่อน',
@@ -210,6 +211,7 @@ const FIELD_LABEL: Record<string, string> = {
   guestName: 'ชื่อ',
   phone: 'เบอร์',
   note: 'โน้ต',
+  adjustment: 'ส่วนลด (ติดลบ) หรือค่าเพิ่ม',
   total: 'ยอดรวม',
   amount: 'ยอด',
   quantity: 'จำนวน',

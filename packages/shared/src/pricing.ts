@@ -10,15 +10,17 @@ export interface Stay {
   extraBeds: number;
 }
 
+/** บ้านพักนอนได้กี่คนโดยไม่เสริมเตียง */
+export const CABIN_GUESTS = 2;
+
+/** ที่นอนที่จองไว้พอสำหรับกี่คน */
+export const sleeps = (s: Pick<Stay, 'cabin' | 'extraBeds' | 'campGuests'>): number =>
+  (s.cabin ? CABIN_GUESTS + s.extraBeds : 0) + s.campGuests;
+
 /** ราคาที่เก็บติดไว้กับการจอง ขึ้นราคาทีหลังจึงไม่กระทบรายการเดิม */
 export type Rates = Pick<
   Settings,
-  | 'cabinPrice'
-  | 'campPrice'
-  | 'extraBedPrice'
-  | 'campPeakMinimum'
-  | 'depositPercent'
-  | 'depositMinimum'
+  'cabinPrice' | 'campPrice' | 'extraBedPrice' | 'campPeakMinimum' | 'depositAmount'
 >;
 
 export const ratesOf = (s: Rates): Rates => ({
@@ -26,8 +28,7 @@ export const ratesOf = (s: Rates): Rates => ({
   campPrice: s.campPrice,
   extraBedPrice: s.extraBedPrice,
   campPeakMinimum: s.campPeakMinimum,
-  depositPercent: s.depositPercent,
-  depositMinimum: s.depositMinimum,
+  depositAmount: s.depositAmount,
 });
 
 export interface Quote {
@@ -38,11 +39,17 @@ export interface Quote {
   extraBedPricePending: boolean;
 }
 
-/** มัดจำตามเปอร์เซ็นต์ (ปัดขึ้น) ไม่ต่ำกว่าขั้นต่ำ และไม่เกินยอดรวม */
+/** มัดจำเป็นยอดเดียวต่อการจอง แต่ไม่เกินยอดรวม */
 export const depositFor = (total: number, rates: Rates): number =>
-  Math.min(total, Math.max(rates.depositMinimum, Math.ceil((total * rates.depositPercent) / 100)));
+  Math.min(total, rates.depositAmount);
 
-export function quote(stay: Stay, rates: Rates, holidays: ReadonlySet<string>): Quote {
+/** adjustment คือยอดที่ตกลงกันนอกราคาปกติ ติดลบคือลดให้ มากกว่า 0 คือคิดเพิ่ม */
+export function quote(
+  stay: Stay,
+  rates: Rates,
+  holidays: ReadonlySet<string>,
+  adjustment = 0,
+): Quote {
   const base =
     (stay.cabin ? rates.cabinPrice : 0) +
     stay.campGuests * rates.campPrice +
@@ -52,7 +59,7 @@ export function quote(stay: Stay, rates: Rates, holidays: ReadonlySet<string>): 
     const peak = isWeekendNight(night) || holidays.has(night);
     return { night, amount: campOnly && peak ? Math.max(base, rates.campPeakMinimum) : base };
   });
-  const total = nights.reduce((sum, n) => sum + n.amount, 0);
+  const total = nights.reduce((sum, n) => sum + n.amount, adjustment);
   return {
     nights,
     total,

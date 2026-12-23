@@ -1,5 +1,7 @@
-import { addMonths, daysBetween } from './dates.ts';
+import { addMonths, daysBetween, hourInThailand } from './dates.ts';
 import type { Settings } from './settings.ts';
+
+const HOUR = 3_600_000;
 
 export const BOOKING_STATUSES = [
   'pending_deposit',
@@ -116,13 +118,24 @@ export const refundOnCancel = (
   policy: Pick<CancellationPolicy, 'refund'>,
 ): number => (by === 'us' ? b.paid : Math.max(0, policy.refund + (b.paid - b.depositPaid)));
 
-/** เวลาที่ต้องโอนมัดจำให้ทัน (มิลลิวินาที) */
+/** ช่วงที่ลูกค้าและแอดมินน่าจะหลับ (ชั่วโมงตามเวลาไทย) */
+const NIGHT_FROM = 22;
+const NIGHT_UNTIL = 9;
+
+/**
+ * เวลาที่ต้องโอนมัดจำให้ทัน (มิลลิวินาที)
+ * ถ้าไปหมดเวลากลางดึก เลื่อนเป็น 9 โมงเช้า ยกเว้นเข้าพักวันนี้ที่รอถึงเช้าไม่ได้
+ */
 export function holdUntil(
   checkIn: string,
   today: string,
   now: number,
   settings: Pick<Settings, 'holdHours' | 'holdHoursSoon'>,
 ): number {
-  const soon = daysBetween(today, checkIn) <= 1;
-  return now + (soon ? settings.holdHoursSoon : settings.holdHours) * 3_600_000;
+  const days = daysBetween(today, checkIn);
+  const until = now + (days <= 1 ? settings.holdHoursSoon : settings.holdHours) * HOUR;
+  const hour = hourInThailand(until);
+  if (days < 1 || (hour >= NIGHT_UNTIL && hour < NIGHT_FROM)) return until;
+  const startOfHour = until - (until % HOUR);
+  return startOfHour + ((NIGHT_UNTIL - hour + 24) % 24) * HOUR;
 }
