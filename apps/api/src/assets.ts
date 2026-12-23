@@ -2,6 +2,7 @@ import { bookings, expenses, itemChecks, items, repairs } from '@rkn/db/schema';
 import {
   type CheckInput,
   type Item,
+  type ItemEdit,
   type ItemInput,
   type Repair,
   type RepairInput,
@@ -12,20 +13,22 @@ import type { Context } from './context.ts';
 import { type Db, logActivity, runBatch } from './db.ts';
 import { AppError } from './http.ts';
 
-const { archivedAt, createdAt, ...itemColumns } = getTableColumns(items);
+const { archivedAt, createdAt, kind, lowAt, ...itemColumns } = getTableColumns(items);
+/** ของใช้หมดไปที่เคยลงไว้ยังอยู่ในฐานข้อมูล แต่ไม่นับเป็นทรัพย์สิน */
+const current = and(isNull(items.archivedAt), eq(items.kind, 'asset'));
 
 export const listItems = (db: Db): Promise<Item[]> =>
   db
     .select(itemColumns)
     .from(items)
-    .where(isNull(items.archivedAt))
+    .where(current)
     .orderBy(asc(items.location), asc(items.name), asc(items.id));
 
 async function findItem(db: Db, id: number): Promise<Item> {
   const [row] = await db
     .select(itemColumns)
     .from(items)
-    .where(and(eq(items.id, id), isNull(items.archivedAt)));
+    .where(and(eq(items.id, id), current));
   if (!row) throw new AppError('not_found', 'ไม่พบของชิ้นนี้');
   return row;
 }
@@ -36,14 +39,28 @@ export const addItem = ({ db, user, now }: Context, input: ItemInput) =>
     logActivity(db, { at: now, actor: user, action: 'add_item', detail: { name: input.name } }),
   ]);
 
-export async function editItem({ db, user, now }: Context, id: number, input: ItemInput) {
-  const before = await findItem(db, id);
-  const quantity =
-    before.quantity === input.quantity
-      ? {}
-      : { quantity: { from: before.quantity, to: input.quantity } };
+/**
+ * ไม่ได้แก้จำนวนก็ไม่แตะยอด ยอดล่าสุดจึงอยู่ครบ
+ * แก้จำนวนแต่ยอดเปลี่ยนไปจากที่เห็นแล้ว จำนวนจะกลายเป็น -1 ซึ่งผิดกฎของตาราง ทั้ง batch จึงถูกยกเลิก
+ */
+export async function editItem(
+  { db, user, now }: Context,
+  id: number,
+  { seenQuantity, quantity: wanted, ...input }: ItemEdit,
+) {
+  await findItem(db, id);
+  const counted = wanted !== seenQuantity;
+  const quantity = counted ? { quantity: { from: seenQuantity, to: wanted } } : {};
   await runBatch(db, [
-    db.update(items).set(input).where(eq(items.id, id)),
+    db
+      .update(items)
+      .set({
+        ...input,
+        ...(counted && {
+          quantity: sql`case when ${items.quantity} = ${seenQuantity}::int then ${wanted}::int else -1 end`,
+        }),
+      })
+      .where(eq(items.id, id)),
     logActivity(db, {
       at: now,
       actor: user,
@@ -58,20 +75,6 @@ const addQuantity = (db: Db, id: number, by: number) =>
     .update(items)
     .set({ quantity: sql`greatest(0, ${items.quantity} + ${by}::int)` })
     .where(eq(items.id, id));
-
-/** ใช้ไปหรือเติม บวกลบจากยอดล่าสุดในฐานข้อมูล สองคนกดพร้อมกันจึงไม่ทับกัน */
-export async function adjustItem({ db, user, now }: Context, id: number, by: number) {
-  const item = await findItem(db, id);
-  await runBatch(db, [
-    addQuantity(db, id, by),
-    logActivity(db, {
-      at: now,
-      actor: user,
-      action: by < 0 ? 'use_item' : 'refill_item',
-      detail: { name: item.name, count: Math.abs(by) },
-    }),
-  ]);
-}
 
 export async function archiveItem({ db, user, now }: Context, id: number) {
   const item = await findItem(db, id);

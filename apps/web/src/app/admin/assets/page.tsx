@@ -19,24 +19,15 @@ import {
   Switch,
   Tag,
 } from '@pongpakbn/ui';
-import {
-  CONDITION_LABEL,
-  type Condition,
-  type Item,
-  isLow,
-  itemSchema,
-  type Repair,
-} from '@rkn/shared';
+import { CONDITION_LABEL, type Condition, type Item, itemSchema, type Repair } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
 import {
   AmountField,
   Choices,
   ConfirmButton,
-  Count,
   done,
   FormDialog,
-  failed,
   Muted,
   Page,
   PhotoField,
@@ -48,7 +39,6 @@ import {
   fileUrl,
   messageOf,
   useAddRepair,
-  useAdjustItem,
   useFinishRepair,
   useItems,
   useRemoveItem,
@@ -65,10 +55,9 @@ const PLACES = ['บ้าน', 'ห้องน้ำ', 'ครัว', 'ลา
 function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void }) {
   const [start] = useState({
     name: item?.name ?? '',
-    kind: item?.kind ?? ('asset' as Item['kind']),
     location: item?.location ?? '',
     quantity: String(item?.quantity ?? 1),
-    lowAt: String(item?.lowAt ?? ''),
+    unitValue: String(item?.unitValue ?? ''),
     condition: item?.condition ?? ('good' as Condition),
     inCheck: item?.inCheck ?? true,
     note: item?.note ?? '',
@@ -84,18 +73,16 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
     setD((p) => ({ ...p, ...o }));
   };
   const problem = (e: unknown) => setError(messageOf(e));
-  const supply = d.kind === 'supply';
 
   function submit() {
     const checked = itemSchema.safeParse({
       ...d,
       quantity: Number(d.quantity),
-      lowAt: supply && d.lowAt !== '' ? Number(d.lowAt) : null,
-      inCheck: !supply && d.inCheck,
+      unitValue: d.unitValue === '' ? null : Number(d.unitValue),
     });
     if (!checked.success) return setError(checked.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง');
     save.mutate(
-      { ...checked.data, id: item?.id },
+      item ? { ...checked.data, id: item.id, seenQuantity: item.quantity } : checked.data,
       {
         onSuccess: () => {
           done('บันทึกแล้ว');
@@ -138,19 +125,10 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
         <Input
           value={d.name}
           maxLength={100}
-          placeholder="เช่น พัดลม ผ้าเช็ดตัว สบู่"
+          placeholder="เช่น พัดลม ผ้าห่ม แก้วน้ำ"
           onChange={(e) => up({ name: e.target.value })}
         />
       </Field>
-      <Choices
-        label="ชนิด"
-        value={d.kind}
-        onChange={(kind) => up({ kind })}
-        options={[
-          ['asset', 'ของใช้ประจำ'],
-          ['supply', 'ใช้แล้วหมดไป'],
-        ]}
-      />
       <div className="grid gap-inline-md sm:grid-cols-2">
         <Field label="จำนวนที่มี">
           <Input
@@ -160,16 +138,13 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
             onChange={(e) => up({ quantity: e.target.value.replace(/\D/g, '') })}
           />
         </Field>
-        {supply && (
-          <Field label="เตือนเมื่อเหลือ" markOptional>
-            <Input
-              inputMode="numeric"
-              autoComplete="off"
-              value={d.lowAt}
-              onChange={(e) => up({ lowAt: e.target.value.replace(/\D/g, '') })}
-            />
-          </Field>
-        )}
+        <AmountField
+          label="มูลค่าต่อชิ้น"
+          optional
+          hint="ราคาที่ซื้อ หรือราคาถ้าต้องซื้อใหม่"
+          value={d.unitValue}
+          onChange={(unitValue) => up({ unitValue })}
+        />
       </div>
       <div className="flex flex-col gap-stack-sm">
         <Field label="อยู่ตรงไหน" markOptional>
@@ -191,21 +166,17 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
           ))}
         </div>
       </div>
-      {!supply && (
-        <>
-          <Choices
-            label="สภาพ"
-            options={CONDITIONS}
-            value={d.condition}
-            onChange={(condition) => up({ condition })}
-          />
-          <Switch
-            label="เช็กทุกครั้งที่ลูกค้าออก"
-            checked={d.inCheck}
-            onCheckedChange={(inCheck) => up({ inCheck })}
-          />
-        </>
-      )}
+      <Choices
+        label="สภาพ"
+        options={CONDITIONS}
+        value={d.condition}
+        onChange={(condition) => up({ condition })}
+      />
+      <Switch
+        label="เช็กทุกครั้งที่ลูกค้าออก"
+        checked={d.inCheck}
+        onCheckedChange={(inCheck) => up({ inCheck })}
+      />
       <Field label="โน้ต" markOptional>
         <Input value={d.note} maxLength={500} onChange={(e) => up({ note: e.target.value })} />
       </Field>
@@ -225,27 +196,15 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
   );
 }
 
-const itemNote = (i: Item) =>
-  i.kind === 'supply'
-    ? i.lowAt === null
-      ? 'ใช้แล้วหมดไป'
-      : `เตือนเมื่อเหลือ ${i.lowAt}`
-    : `${CONDITION_LABEL[i.condition]}${i.inCheck ? '' : ' ไม่อยู่ในรายการเช็ก'}`;
-
-const ITEM_FILTERS = [
-  { value: 'all', label: 'ของทุกชนิด' },
-  { value: 'asset', label: 'ของใช้ประจำ' },
-  { value: 'supply', label: 'ใช้แล้วหมดไป' },
-  { value: 'low', label: 'ใกล้หมด' },
-];
+/** มูลค่ารวมของรายการนี้ ยังไม่ได้ใส่ราคาเป็น null */
+const worthOf = (i: Item) => (i.unitValue === null ? null : i.unitValue * i.quantity);
 
 function Items({ onEdit }: { onEdit: (i: Item) => void }) {
   const items = useItems();
   const repairs = useRepairs().data;
-  const { mutate: adjust, isPending: adjusting } = useAdjustItem();
   const [search, setSearch] = useState('');
   const [place, setPlace] = useState('all');
-  const [kind, setKind] = useState('all');
+  const [condition, setCondition] = useState('all');
   const columns = useMemo<ColumnDef<Item>[]>(
     () => [
       {
@@ -283,11 +242,11 @@ function Items({ onEdit }: { onEdit: (i: Item) => void }) {
       {
         id: 'state',
         header: 'สภาพ',
-        accessorFn: itemNote,
+        accessorFn: (i) => CONDITION_LABEL[i.condition],
         cell: ({ row: { original: i } }) => (
           <span className="inline-flex flex-wrap items-center gap-inline-xs">
-            {itemNote(i)}
-            {isLow(i) && <Badge tone="warning">ใกล้หมด</Badge>}
+            {CONDITION_LABEL[i.condition]}
+            {!i.inCheck && <span className="text-text-secondary">ไม่อยู่ในรายการเช็ก</span>}
             {repairs?.some((r) => r.itemId === i.id && !r.doneOn) && (
               <Badge tone="warning">มีงานซ่อมค้าง</Badge>
             )}
@@ -298,22 +257,22 @@ function Items({ onEdit }: { onEdit: (i: Item) => void }) {
         id: 'quantity',
         header: 'จำนวน',
         accessorFn: (i) => i.quantity,
-        cell: ({ row: { original: i } }) =>
-          i.kind === 'supply' ? (
-            <Count
-              value={i.quantity}
-              less={`ใช้${i.name}ไป 1`}
-              more={`เติม${i.name} 1`}
-              busy={adjusting}
-              onChange={(n) => adjust({ id: i.id, by: n - i.quantity }, { onError: failed })}
-            />
-          ) : (
-            i.quantity
-          ),
+        meta: { numeric: true },
+      },
+      {
+        id: 'worth',
+        header: 'มูลค่า',
+        accessorFn: (i) => worthOf(i) ?? 0,
+        cell: ({ row: { original: i } }) => {
+          const worth = worthOf(i);
+          return (
+            <span className="whitespace-nowrap">{worth === null ? 'ยังไม่ได้ใส่' : baht(worth)}</span>
+          );
+        },
         meta: { numeric: true },
       },
     ],
-    [onEdit, repairs, adjust, adjusting],
+    [onEdit, repairs],
   );
   const list = items.data;
   if (!list) return <Waiting error={items.error} retry={() => void items.refetch()} />;
@@ -322,53 +281,56 @@ function Items({ onEdit }: { onEdit: (i: Item) => void }) {
     (i) =>
       `${i.name} ${i.note}`.toLowerCase().includes(q) &&
       (place === 'all' || i.location === place) &&
-      (kind === 'all' || (kind === 'low' ? isLow(i) : i.kind === kind)),
+      (condition === 'all' || i.condition === condition),
   );
   const places = [...new Set(list.map((i) => i.location).filter(Boolean))];
   return (
-    <DataTable
-      caption="ของทั้งหมด"
-      data={shown}
-      columns={columns}
-      getRowId={(i) => String(i.id)}
-      pageSize={30}
-      toolbar={
-        <DataTableToolbar
-          foldFilters
-          search={{ label: 'ค้นหาของ', value: search, onChange: setSearch }}
-          filters={[
-            {
-              id: 'place',
-              label: 'อยู่ที่',
-              value: place,
-              onChange: setPlace,
-              options: [
-                { value: 'all', label: 'ทุกที่' },
-                ...places.map((p) => ({ value: p, label: p })),
-              ],
-            },
-            {
-              id: 'kind',
-              label: 'ชนิด',
-              value: kind,
-              onChange: setKind,
-              options: ITEM_FILTERS,
-            },
-          ]}
-        />
-      }
-      empty={
-        list.length > 0 ? (
-          <EmptyState size="sm" variant="no-results" title="ไม่พบของที่ค้นหา" />
-        ) : (
-          <EmptyState
-            size="sm"
-            title="ยังไม่มีรายการของ"
-            description="เริ่มจากของที่ต้องเช็กทุกครั้งหลังลูกค้าออก เช่น ผ้าเช็ดตัว พัดลม เครื่องครัว"
-          />
-        )
-      }
-    />
+    <div className="flex flex-col gap-stack-md">
+      <DataTableToolbar
+        foldFilters
+        search={{ label: 'ค้นหาของ', value: search, onChange: setSearch }}
+        filters={[
+          {
+            id: 'place',
+            label: 'อยู่ที่',
+            value: place,
+            onChange: setPlace,
+            options: [
+              { value: 'all', label: 'ทุกที่' },
+              ...places.map((p) => ({ value: p, label: p })),
+            ],
+          },
+          {
+            id: 'condition',
+            label: 'สภาพ',
+            value: condition,
+            onChange: setCondition,
+            options: [
+              { value: 'all', label: 'ทุกสภาพ' },
+              ...CONDITIONS.map(([value, label]) => ({ value, label })),
+            ],
+          },
+        ]}
+      />
+      <DataTable
+        caption="ของทั้งหมด"
+        data={shown}
+        columns={columns}
+        getRowId={(i) => String(i.id)}
+        pageSize={30}
+        empty={
+          list.length > 0 ? (
+            <EmptyState size="sm" variant="no-results" title="ไม่พบของที่ค้นหา" />
+          ) : (
+            <EmptyState
+              size="sm"
+              title="ยังไม่มีรายการของ"
+              description="เริ่มจากของที่ต้องเช็กทุกครั้งหลังลูกค้าออก เช่น ผ้าห่ม พัดลม แก้วน้ำ"
+            />
+          )
+        }
+      />
+    </div>
   );
 }
 
@@ -561,11 +523,13 @@ export default function AssetsPage() {
   const [dialog, setDialog] = useState<Item | 'item' | 'repair' | null>(null);
   const items = useItems().data;
   const open = useRepairs().data?.filter((r) => !r.doneOn).length;
+  const worth = items?.reduce((sum, i) => sum + (worthOf(i) ?? 0), 0);
   return (
     <Page>
       <PageHeader
         className="mb-0"
         title="ทรัพย์สิน"
+        description={worth ? `ของที่ใส่ราคาแล้วรวม ${baht(worth)}` : 'ของที่ใช้ซ้ำและมีมูลค่า'}
         action={
           <Button
             iconStart={<PlusIcon size="sm" />}

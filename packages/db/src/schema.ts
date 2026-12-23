@@ -51,6 +51,9 @@ export const bookings = pgTable(
     cabin: boolean('cabin').notNull(),
     campGuests: integer('camp_guests').notNull(),
     extraBeds: integer('extra_beds').notNull(),
+    /** จำนวนคนที่มา ไม่มีผลกับราคา null คือยังไม่ได้ถาม */
+    adults: integer('adults'),
+    children: integer('children'),
     status: text('status', { enum: BOOKING_STATUSES }).notNull(),
     source: text('source', { enum: ['phone', 'walk_in', 'other', 'web'] }).notNull(),
     note: text('note').notNull().default(''),
@@ -167,10 +170,16 @@ export const items = pgTable(
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     name: text('name').notNull(),
-    kind: text('kind', { enum: ['asset', 'supply'] }).notNull(),
+    /** supply คือของใช้หมดไปที่เคยลงไว้ ตอนนี้ไม่แสดงแล้ว แต่เก็บข้อมูลเดิมไว้ */
+    kind: text('kind', { enum: ['asset', 'supply'] })
+      .notNull()
+      .default('asset'),
     location: text('location').notNull(),
     quantity: integer('quantity').notNull(),
+    /** ของใช้หมดไปเท่านั้น เลิกใช้แล้ว */
     lowAt: integer('low_at'),
+    /** มูลค่าต่อชิ้น เป็นบาท null คือยังไม่ได้ใส่ */
+    unitValue: integer('unit_value'),
     condition: text('condition', { enum: ['good', 'worn', 'broken'] }).notNull(),
     inCheck: boolean('in_check').notNull(),
     note: text('note').notNull(),

@@ -21,6 +21,14 @@ export async function adminCalendar(
         bookingId: nights.bookingId,
         guestName: bookings.guestName,
         status: bookings.status,
+        // ไม่มีคนจอง drizzle คืนทั้งก้อนเป็น null
+        stay: {
+          cabin: bookings.cabin,
+          extraBeds: bookings.extraBeds,
+          campGuests: bookings.campGuests,
+          adults: bookings.adults,
+          children: bookings.children,
+        },
       })
       .from(nights)
       .leftJoin(bookings, eq(bookings.id, nights.bookingId))

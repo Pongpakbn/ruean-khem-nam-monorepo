@@ -2,6 +2,7 @@
 
 import { Button, EmptyState, Field, Input, PageHeader, SegmentedControl } from '@pongpakbn/ui';
 import type { CheckInput } from '@rkn/shared';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
@@ -121,9 +122,12 @@ export default function CheckPage() {
           </ul>
           <Problem>{save.error?.message}</Problem>
           <ActionBar
-            title={found.length === 0 ? 'ของครบทุกอย่าง' : `มีปัญหา ${found.length} อย่าง`}
+            title={found.length === 0 ? 'ยังไม่มีของหายหรือเสีย' : `มีปัญหา ${found.length} อย่าง`}
             hint="ของหายหักจำนวนให้ ของเสียเปิดงานซ่อมให้"
           >
+            <Button asChild variant="secondary">
+              <Link href={`/admin/bookings/${id}`}>ไว้ทีหลัง</Link>
+            </Button>
             <Button
               loading={save.isPending}
               onClick={() =>
@@ -138,7 +142,7 @@ export default function CheckPage() {
                 )
               }
             >
-              บันทึก
+              {found.length === 0 ? 'ของครบ' : 'บันทึก'}
             </Button>
           </ActionBar>
         </>

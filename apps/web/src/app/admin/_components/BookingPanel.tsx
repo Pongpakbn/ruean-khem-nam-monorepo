@@ -5,59 +5,58 @@ import {
   type ActionMenuItem,
   Alert,
   Button,
-  type ButtonProps,
-  Field,
-  Input,
+  DrawerBody,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
   PageHeader,
   SectionCard,
 } from '@pongpakbn/ui';
 import {
+  addDays,
   type BookingActionRequest,
   type BookingDetail,
+  type BookingStatus,
+  hasLateMoney,
   METHOD_LABEL,
   needsRefund,
   PAYMENT_LABEL,
-  type PaymentMethod,
-  refundOnCancel,
+  refundOwed,
   type Settings,
   todayInThailand,
 } from '@rkn/shared';
 import Link from 'next/link';
-import { type ReactNode, useState } from 'react';
-import {
-  useAttachSlip,
-  useBooking,
-  useBookingAction,
-  useItems,
-  useRemoveSlip,
-  useSettings,
-} from '../_lib/api';
+import { useState } from 'react';
+import { useBooking, useBookingAction, useItems, useSettings, useToday } from '../_lib/api';
 import {
   actorName,
   baht,
   dateTime,
+  describePeople,
   describeStay,
   guestMessage,
   longDate,
   nightsText,
-  phoneText,
+  reminderMessage,
   shortDate,
   timeLeft,
   useNow,
 } from '../_lib/format';
+import { type Asking, nextStep } from '../_lib/nextStep';
+import { ActionDialog } from './ActionDialog';
+import { EditBookingDrawer } from './BookingDrawer';
 import { History } from './History';
+import { Slips } from './Slips';
+import { StepTimeline } from './Timeline';
 import {
-  AmountField,
-  Choices,
   Column,
   ConfirmButton,
+  copyForGuest,
   done,
   Facts,
-  FormDialog,
   failed,
   Muted,
-  Photo,
-  PhotoField,
+  PhoneLink,
   RouterLink,
   ruled,
   Split,
@@ -65,227 +64,6 @@ import {
   TextLink,
   Waiting,
 } from './ui';
-
-type Asking =
-  | 'receive_deposit'
-  | 'waive_deposit'
-  | 'check_in'
-  | 'check_out'
-  | 'receive_payment'
-  | 'pay_refund'
-  | 'cancel'
-  | 'no_show';
-type Send = (input: BookingActionRequest, done: string) => void;
-
-const METHODS = Object.entries(METHOD_LABEL) as [PaymentMethod, string][];
-
-function ActionDialog({
-  asking,
-  b,
-  send,
-  busy,
-  error,
-  onClose,
-}: {
-  asking: Asking;
-  b: BookingDetail;
-  send: Send;
-  busy: boolean;
-  error: Error | null;
-  onClose: () => void;
-}) {
-  const [kind, setKind] = useState<'balance' | 'damage'>(b.balance > 0 ? 'balance' : 'damage');
-  const [amount, setAmount] = useState(() =>
-    String(asking === 'receive_deposit' ? b.deposit : b.balance > 0 ? b.balance : ''),
-  );
-  const [method, setMethod] = useState<PaymentMethod>('transfer');
-  // ไม่เลือกให้ก่อน กันกดผ่านแล้วบันทึกว่าเก็บเงินทั้งที่ยังไม่ได้เก็บ
-  const [collected, setCollected] = useState<PaymentMethod | 'none' | ''>('');
-  const [by, setBy] = useState<'guest' | 'us'>('guest');
-  const [reason, setReason] = useState('');
-  const { version } = b;
-  const refund = refundOnCancel(by, b, b.policy);
-  const owed = b.balance > 0;
-  const payment =
-    collected === 'cash' || collected === 'transfer'
-      ? { amount: b.balance, method: collected }
-      : undefined;
-  const methodField = (
-    <Choices label="วิธีจ่าย" options={METHODS} value={method} onChange={setMethod} />
-  );
-  const collectField = owed ? (
-    <>
-      <p>
-        ยอดที่ต้องเก็บ <b>{baht(b.balance)}</b>
-      </p>
-      <Choices
-        label="เก็บเงินแล้วหรือยัง"
-        value={collected}
-        onChange={setCollected}
-        options={[
-          ['cash', 'เงินสดแล้ว'],
-          ['transfer', 'โอนแล้ว'],
-          ['none', 'ยังไม่เก็บ'],
-        ]}
-      />
-    </>
-  ) : (
-    <p>เก็บเงินครบแล้ว</p>
-  );
-
-  const forms: Record<
-    Asking,
-    { title: string; button: string; body: ReactNode; submit: () => void; blocked?: boolean }
-  > = {
-    receive_deposit: {
-      title: 'รับมัดจำแล้ว',
-      button: 'ยืนยันการจอง',
-      body: (
-        <>
-          <p>เช็กยอดเข้าบัญชีก่อนกด</p>
-          <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
-          {methodField}
-        </>
-      ),
-      submit: () =>
-        send(
-          { action: 'receive_deposit', version, amount: Number(amount), method },
-          'ยืนยันการจองแล้ว',
-        ),
-      blocked: Number(amount) < 1,
-    },
-    waive_deposit: {
-      title: 'ไม่ต้องมัดจำ',
-      button: 'ยืนยันโดยไม่มัดจำ',
-      body: (
-        <p>
-          ยืนยันการจองของ {b.guestName} โดยไม่เก็บมัดจำ แล้วเก็บเต็ม {baht(b.total)} ในวันเข้าพัก
-        </p>
-      ),
-      submit: () => send({ action: 'waive_deposit', version }, 'ยืนยันการจองแล้ว'),
-    },
-    check_in: {
-      title: 'ลูกค้ามาแล้ว',
-      button: 'บันทึกว่าเข้าพักแล้ว',
-      body: collectField,
-      submit: () => send({ action: 'check_in', version, payment }, 'บันทึกว่าเข้าพักแล้ว'),
-      blocked: owed && !collected,
-    },
-    check_out: {
-      title: 'ลูกค้าออกแล้ว',
-      button: 'บันทึกว่าออกแล้ว',
-      body: collectField,
-      submit: () => send({ action: 'check_out', version, payment }, 'บันทึกว่าออกแล้ว'),
-      blocked: owed && !collected,
-    },
-    receive_payment: {
-      title: 'รับเงิน',
-      button: 'บันทึกเงินที่รับ',
-      body: (
-        <>
-          {owed && (
-            <Choices
-              label="ค่าอะไร"
-              value={kind}
-              onChange={(k) => {
-                setKind(k);
-                setAmount(k === 'balance' ? String(b.balance) : '');
-              }}
-              options={[
-                ['balance', PAYMENT_LABEL.balance],
-                ['damage', PAYMENT_LABEL.damage],
-              ]}
-            />
-          )}
-          <AmountField
-            label={kind === 'balance' ? 'ยอดที่ได้รับ' : 'ค่าเสียหายที่เก็บได้'}
-            value={amount}
-            onChange={setAmount}
-          />
-          {methodField}
-        </>
-      ),
-      submit: () =>
-        send(
-          { action: 'receive_payment', version, kind, amount: Number(amount), method },
-          'บันทึกเงินแล้ว',
-        ),
-      blocked: Number(amount) < 1,
-    },
-    pay_refund: {
-      title: 'คืนเงินแล้ว',
-      button: 'บันทึกว่าคืนแล้ว',
-      body: (
-        <>
-          <p>
-            คืนเงินให้ {b.guestName} <b>{baht(b.refundDue ?? 0)}</b>
-          </p>
-          {methodField}
-        </>
-      ),
-      submit: () => send({ action: 'pay_refund', version, method }, 'บันทึกการคืนเงินแล้ว'),
-    },
-    no_show: {
-      title: 'ลูกค้าไม่มา',
-      button: 'บันทึกว่าไม่มา',
-      body: (
-        <p>
-          ไม่คืนมัดจำ{b.depositPaid > 0 && ` ${baht(b.depositPaid)}`} และตั้งแต่คืนนี้ไปจะว่างให้คนอื่นจอง
-          {b.paid > b.depositPaid && ` ส่วนที่จ่ายเกินมัดจำ ${baht(b.paid - b.depositPaid)} ต้องคืน`}
-        </p>
-      ),
-      submit: () => send({ action: 'no_show', version }, 'บันทึกว่าไม่มาแล้ว'),
-    },
-    cancel: {
-      title: 'ยกเลิกการจอง',
-      button: 'ยกเลิกการจอง',
-      body: (
-        <>
-          <Choices
-            label="ใครยกเลิก"
-            value={by}
-            onChange={setBy}
-            options={[
-              ['guest', 'ลูกค้ายกเลิก'],
-              ['us', 'น้ำหลากหรือเราปิด'],
-            ]}
-          />
-          <p>
-            {b.paid === 0 ? (
-              'ยังไม่ได้รับเงิน ไม่มียอดต้องคืน'
-            ) : refund > 0 ? (
-              <>
-                ต้องคืนเงิน <b>{baht(refund)}</b>
-                {refund < b.paid && ` ส่วนมัดจำ ${baht(b.depositPaid)} ไม่คืนตามกติกา`}
-              </>
-            ) : (
-              `ไม่คืนมัดจำ ${baht(b.depositPaid)} ตามกติกา${b.policy.canMove ? ' แต่เลื่อนวันแทนได้' : ''}`
-            )}
-          </p>
-          <Field label="เหตุผล" markOptional>
-            <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
-          </Field>
-        </>
-      ),
-      submit: () => send({ action: 'cancel', version, by, reason }, 'ยกเลิกแล้ว วันกลับมาว่าง'),
-    },
-  };
-  const form = forms[asking];
-  return (
-    <FormDialog
-      title={form.title}
-      submit={form.button}
-      onSubmit={form.submit}
-      onClose={onClose}
-      danger={asking === 'cancel' || asking === 'no_show'}
-      busy={busy}
-      blocked={form.blocked}
-      error={error?.message}
-    >
-      {form.body}
-    </FormDialog>
-  );
-}
 
 /** เงินทุกก้อนของการจองนี้ กดผิดถอยได้ทีละรายการจากล่าสุด */
 function Payments({
@@ -334,43 +112,7 @@ function Payments({
   );
 }
 
-function Slips({ b }: { b: BookingDetail }) {
-  const attach = useAttachSlip(b.id);
-  const remove = useRemoveSlip(b.id);
-  if (b.slips.length === 0 && !b.editable) return null;
-  return (
-    <SectionCard title="สลิป" description="ระบบลบรูปเองหลังลูกค้าออก 90 วัน">
-      {b.slips.length > 0 && (
-        <ul className="grid grid-cols-2 gap-inline-md sm:grid-cols-3">
-          {b.slips.map((s, i) => (
-            <li key={s.id} className="flex flex-col items-start gap-stack-xs">
-              <Photo id={s.id} alt={`สลิป ${dateTime(s.createdAt)}`} />
-              <ConfirmButton
-                aria-label={`เอาสลิปรูปที่ ${i + 1} ออก`}
-                title="เอารูปสลิปออก"
-                description="รูปนี้จะถูกลบ เอากลับมาไม่ได้"
-                confirm="ลบรูป"
-                onConfirm={() => remove.mutateAsync(s.id)}
-              >
-                เอาออก
-              </ConfirmButton>
-            </li>
-          ))}
-        </ul>
-      )}
-      {b.editable && b.slips.length < 5 && (
-        <PhotoField
-          label="แนบรูปสลิป"
-          busy={attach.isPending}
-          onPick={(file) =>
-            attach.mutate(file, { onSuccess: () => done('แนบสลิปแล้ว'), onError: failed })
-          }
-        />
-      )}
-    </SectionCard>
-  );
-}
-
+const REFUNDED = 'คืนเงินแล้ว';
 const PROBLEM = { missing: 'หาย', broken: 'เสีย' };
 function StayCheckResult({ b }: { b: BookingDetail }) {
   if (!b.check) return null;
@@ -416,7 +158,8 @@ const refundText = (b: BookingDetail) =>
       ? `คืนเงินแล้ว ${baht(b.refundDue)} เมื่อ ${shortDate(b.refundedOn)}`
       : `ต้องคืนเงิน ${baht(b.refundDue)}`;
 
-function Notice({ b, now }: { b: BookingDetail; now: number }) {
+/** เรื่องที่ต้องเตือนของการจองนี้ ไม่มีก็เป็น null */
+function noticeOf(b: BookingDetail, now: number) {
   if (b.status === 'pending_deposit' && b.holdExpiresAt)
     return (
       <Alert tone="warning" title={`รอมัดจำ ${baht(b.deposit)}`}>
@@ -429,6 +172,14 @@ function Notice({ b, now }: { b: BookingDetail; now: number }) {
         เช็กยอดเข้าบัญชีแล้วกดรับมัดจำ วันยังกันไว้ให้จนกว่าจะตรวจ
       </Alert>
     );
+  if (hasLateMoney(b))
+    return (
+      <Alert tone="warning" title={`ลูกค้าโอนมาหลังหมดเวลา ${baht(b.paid)}`}>
+        ถ้าวันเดิมยังว่างให้กดนำกลับมา ถ้ามีคนจองไปแล้วให้ย้ายไปวันอื่นหรือคืนเงิน
+      </Alert>
+    );
+  if (b.status !== 'cancelled' && b.status !== 'no_show' && needsRefund(b))
+    return <Alert tone="warning" title={`รับเงินเกิน ต้องคืนลูกค้า ${baht(refundOwed(b))}`} />;
   if (b.status === 'checked_out' && b.balance > 0)
     return <Alert tone="warning" title={`ยังเก็บเงินไม่ครบ ขาด ${baht(b.balance)}`} />;
   if (b.status === 'cancelled' || (b.status === 'no_show' && b.refundDue))
@@ -446,21 +197,70 @@ function Notice({ b, now }: { b: BookingDetail; now: number }) {
   return null;
 }
 
-/** รายละเอียดและทุกปุ่มของการจองหนึ่งรายการ ใช้ทั้งหน้าเต็มและข้างปฏิทินบนจอคอม */
-export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void }) {
+/** เตือนลูกค้าก่อนเข้าพักได้ตั้งแต่กี่วัน */
+const REMIND_DAYS = 3;
+
+/** บรรทัดเดียวว่าตอนนี้อยู่ตรงไหน ใช้เมื่อไม่มีเรื่องต้องเตือน */
+function progress(b: BookingDetail, now: number): string {
+  if (b.status === 'expired') return 'หมดเวลาโอน วันกลับมาว่างแล้ว';
+  if (b.status === 'no_show') return 'ลูกค้าไม่มา วันกลับมาว่างแล้ว';
+  if (b.status === 'checked_out') return 'เก็บเงินครบแล้ว';
+  return nextStep(b, now);
+}
+
+const STEPS_PASSED: Partial<Record<BookingStatus, number>> = {
+  pending_deposit: 1,
+  pending_review: 1,
+  confirmed: 2,
+  checked_in: 3,
+  checked_out: 4,
+};
+
+/** ผ่านอะไรมาแล้วบ้างและเหลืออะไร รายการที่ไม่ได้มาไม่มีขั้นต่อไป จึงไม่แสดง */
+function Steps({ b }: { b: BookingDetail }) {
+  const passed = STEPS_PASSED[b.status];
+  if (passed === undefined) return null;
+  // ประวัติเรียงใหม่สุดก่อน กดผิดแล้วทำใหม่จึงได้เวลาครั้งล่าสุด
+  const at = (...actions: string[]) => {
+    const found = b.activity.find((a) => actions.includes(a.action));
+    // เวลาอยู่ในประวัติแล้ว ตรงนี้บอกแค่วัน มือถือจะได้ไม่ตัดบรรทัด
+    return found && shortDate(todayInThailand(found.at));
+  };
+  const steps = [
+    { label: 'จอง', when: at('create') },
+    {
+      label: b.depositWaived ? 'ไม่ต้องมัดจำ' : 'มัดจำ',
+      when:
+        at('receive_deposit', 'receive_late', 'waive_deposit') ??
+        (b.status === 'pending_review' ? 'รอตรวจสลิป' : passed > 1 ? undefined : 'รอโอน'),
+    },
+    { label: 'เข้าพัก', when: passed > 2 ? at('check_in') : shortDate(b.checkIn) },
+    { label: 'ออก', when: passed > 3 ? at('check_out') : shortDate(b.checkOut) },
+  ];
+  return (
+    <StepTimeline
+      label="ขั้นของการจอง"
+      steps={steps.map(({ label, when = '' }, i) => ({
+        label,
+        when,
+        state: i < passed ? 'done' : i === passed ? 'current' : 'next',
+      }))}
+    />
+  );
+}
+
+/** รายละเอียดและทุกปุ่มของการจองหนึ่งรายการ ใช้ทั้งหน้าเต็มและ drawer */
+export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: boolean }) {
   const now = useNow();
   const booking = useBooking(id);
   const settings = useSettings();
   const items = useItems();
   const act = useBookingAction(id);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [editing, setEditing] = useState(false);
   const b = booking.data;
   const s = settings.data;
-  const close = onClose && (
-    <Button variant="ghost" size="sm" onClick={onClose}>
-      ปิด
-    </Button>
-  );
+  const water = useToday().data?.water ?? null;
   const back = { href: '/admin/bookings', label: 'การจอง', as: RouterLink };
   if (!b || !s) {
     const waiting = (
@@ -472,10 +272,13 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
         }}
       />
     );
-    return onClose ? (
-      <SectionCard title="การจอง" action={close}>
-        {waiting}
-      </SectionCard>
+    return inDrawer ? (
+      <>
+        <DrawerHeader>
+          <DrawerTitle>การจอง</DrawerTitle>
+        </DrawerHeader>
+        <DrawerBody>{waiting}</DrawerBody>
+      </>
     ) : (
       <>
         <PageHeader className="mb-0" back={back} title="การจอง" />
@@ -484,53 +287,54 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
     );
   }
 
-  const send: Send = (input, text) =>
-    act.mutate(input, {
-      onSuccess: () => {
-        setAsking(null);
-        done(text);
-      },
-      onError: (e) => {
-        if (!asking) failed(e);
-      },
-    });
-  const ask = (a: Asking) => {
-    act.reset();
-    setAsking(a);
-  };
+  const send = (input: BookingActionRequest, text: string) =>
+    act.mutate(input, { onSuccess: () => done(text), onError: failed });
   const can = (a: string) => (b.actions as string[]).includes(a);
   const today = todayInThailand(now);
   const arrived = today >= b.checkIn;
   const { version } = b;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(guestMessage(b, s));
-      done('คัดลอกแล้ว วางในแชตของลูกค้าได้เลย');
-    } catch {
-      failed(new Error('คัดลอกไม่ได้ ลองเปิดในเบราว์เซอร์อื่น'));
-    }
-  };
-
-  // ขั้นต่อไปของรายการนี้เป็นปุ่มหลักปุ่มเดียว
+  const late = hasLateMoney(b);
+  const refundable = can('pay_refund') && needsRefund(b);
+  const toCheck = b.status === 'checked_out' && !b.check && items.data?.some((i) => i.inCheck);
+  const checkStay = { label: 'เช็กของ', href: `/admin/bookings/${b.id}/check` };
+  const unpaid = b.status === 'checked_out' && b.balance > 0;
+  // ขั้นต่อไปของรายการนี้เป็นปุ่มหลักปุ่มเดียว โอนช้ามี 3 ทางให้เลือกเท่ากัน จึงไม่มีปุ่มหลัก
   const next: { label: string; onClick?: () => void; href?: string } | undefined = can(
     'receive_deposit',
   )
-    ? { label: 'รับมัดจำแล้ว', onClick: () => ask('receive_deposit') }
-    : can('pay_refund') && needsRefund(b)
-      ? { label: 'คืนเงินแล้ว', onClick: () => ask('pay_refund') }
-      : can('check_in') && arrived
-        ? { label: 'เข้าพักแล้ว', onClick: () => ask('check_in') }
-        : can('check_out')
-          ? { label: 'ออกแล้ว', onClick: () => ask('check_out') }
-          : b.status === 'checked_out' && !b.check && items.data?.some((i) => i.inCheck)
-            ? { label: 'เช็กของ', href: `/admin/bookings/${b.id}/check` }
-            : undefined;
+    ? { label: 'รับมัดจำแล้ว', onClick: () => setAsking('receive_deposit') }
+    : can('check_in') && arrived
+      ? { label: 'เข้าพักแล้ว', onClick: () => setAsking('check_in') }
+      : can('check_out')
+        ? { label: 'ออกแล้ว', onClick: () => setAsking('check_out') }
+        : refundable && !late
+          ? { label: REFUNDED, onClick: () => setAsking('pay_refund') }
+          : unpaid
+            ? { label: 'รับเงิน', onClick: () => setAsking('receive_payment') }
+            : toCheck
+              ? checkStay
+              : undefined;
+  // ใกล้วันเข้าพักแล้ว ข้อความเตือนมีประโยชน์กว่าใบยืนยัน ใบยืนยันย้ายไปอยู่ในเมนู
+  const soon = b.status === 'confirmed' && b.checkIn <= addDays(today, REMIND_DAYS);
+  const copyGuest = () => void copyForGuest(guestMessage(b, s));
+  const copyReminder = () => void copyForGuest(reminderMessage(b, s, water, now));
   const restorable = can('restore') && b.checkOut > today;
   const undo = restorable && ['checked_in', 'checked_out'].includes(b.status);
   const restore = () =>
     send({ action: 'restore', version }, undo ? 'ย้อนกลับแล้ว' : 'นำการจองกลับมาแล้ว');
   const more: ActionMenuItem[] = [
-    ...(can('waive_deposit') ? [{ label: 'ไม่ต้องมัดจำ', onSelect: () => ask('waive_deposit') }] : []),
+    ...(soon ? [{ label: 'คัดลอกใบยืนยัน', onSelect: copyGuest }] : []),
+    ...(can('receive_payment') && !unpaid
+      ? [
+          {
+            label: b.balance > 0 ? 'รับเงิน' : 'เก็บค่าเสียหาย',
+            onSelect: () => setAsking('receive_payment'),
+          },
+        ]
+      : []),
+    ...(can('waive_deposit')
+      ? [{ label: 'ไม่ต้องมัดจำ', onSelect: () => setAsking('waive_deposit') }]
+      : []),
     ...(can('extend_hold')
       ? [
           {
@@ -540,26 +344,35 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
         ]
       : []),
     ...(undo ? [{ label: `กดผิด ย้อนไปก่อนเข้าพัก`, onSelect: restore }] : []),
-    ...(can('no_show') && arrived ? [{ label: 'ลูกค้าไม่มา', onSelect: () => ask('no_show') }] : []),
+    ...(can('no_show') && arrived
+      ? [{ label: 'ลูกค้าไม่มา', onSelect: () => setAsking('no_show') }]
+      : []),
     ...(can('cancel')
-      ? [{ label: 'ยกเลิกการจอง', destructive: true, onSelect: () => ask('cancel') }]
+      ? [{ label: 'ยกเลิกการจอง', destructive: true, onSelect: () => setAsking('cancel') }]
       : []),
   ];
-  const size: ButtonProps['size'] = onClose ? 'sm' : 'md';
-  const other = { variant: 'secondary', size } as const;
+  const other = { variant: 'secondary' } as const;
 
+  const edit = b.editable && !late && (
+    <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+      แก้หรือเลื่อนวัน
+    </Button>
+  );
   const actions = (
     <div className="flex flex-wrap items-center gap-inline-sm">
       {next &&
         (next.href ? (
-          <Button asChild size={size}>
+          <Button asChild>
             <Link href={next.href}>{next.label}</Link>
           </Button>
         ) : (
-          <Button size={size} onClick={next.onClick}>
-            {next.label}
-          </Button>
+          <Button onClick={next.onClick}>{next.label}</Button>
         ))}
+      {refundable && next?.label !== REFUNDED && (
+        <Button {...other} onClick={() => setAsking('pay_refund')}>
+          {REFUNDED}
+        </Button>
+      )}
       {can('reject_slip') && (
         <Button
           {...other}
@@ -569,19 +382,28 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
           สลิปไม่ถูก
         </Button>
       )}
-      {can('receive_payment') && (
-        <Button {...other} onClick={() => ask('receive_payment')}>
-          รับเงิน
+      {can('receive_late') && !late && (
+        <Button {...other} onClick={() => setAsking('receive_late')}>
+          ลูกค้าโอนมาแล้ว
+        </Button>
+      )}
+      {toCheck && next !== checkStay && (
+        <Button asChild {...other}>
+          <Link href={checkStay.href}>{checkStay.label}</Link>
         </Button>
       )}
       {(b.status === 'pending_deposit' || b.status === 'confirmed') && (
-        <Button {...other} onClick={() => void copy()}>
-          คัดลอกข้อความส่งลูกค้า
+        <Button {...other} onClick={soon ? copyReminder : copyGuest}>
+          {soon
+            ? 'คัดลอกข้อความเตือนก่อนมา'
+            : b.status === 'confirmed'
+              ? 'คัดลอกใบยืนยัน'
+              : 'คัดลอกข้อความแจ้งโอน'}
         </Button>
       )}
-      {b.editable && (
-        <Button asChild {...other}>
-          <Link href={`/admin/bookings/${b.id}/edit`}>แก้หรือเลื่อนวัน</Link>
+      {b.editable && late && (
+        <Button {...other} onClick={() => setEditing(true)}>
+          ย้ายไปวันอื่น
         </Button>
       )}
       {restorable && !undo && (
@@ -598,8 +420,10 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
       <Facts
         rows={[
           ['เข้าพัก', longDate(b.checkIn)],
-          ['ออก', `${longDate(b.checkOut)} (${nightsText(b.checkIn, b.checkOut)})`],
+          ['ออก', longDate(b.checkOut)],
+          ['จำนวนคืน', nightsText(b.checkIn, b.checkOut)],
           ['ที่พัก', describeStay(b)],
+          ['จำนวนคน', describePeople(b) || 'ยังไม่ได้ใส่'],
           !!b.note && ['โน้ต', b.note],
           ['ยอดรวม', `${baht(b.total)}${b.extraBedPricePending ? ' ยังไม่รวมเตียงเสริม รอราคา' : ''}`],
           [
@@ -629,13 +453,7 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
   );
   const about = (
     <>
-      <a
-        href={`tel:${b.phone}`}
-        className="wds-focus-ring rounded-control-sm text-text-link underline underline-offset-2"
-      >
-        โทร {phoneText(b.phone)}
-      </a>{' '}
-      เลขที่จอง {b.id}
+      <PhoneLink phone={b.phone} /> เลขที่จอง {b.id}
     </>
   );
   const name = (
@@ -643,11 +461,21 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
       {b.guestName} <StatusBadge status={b.status} />
     </span>
   );
-  const noBank = b.status === 'pending_deposit' && !s.bankAccountNumber && (
-    <Muted>
-      ข้อความส่งลูกค้ายังไม่มีเลขบัญชี <TextLink href="/admin/settings?tab=bank">ใส่ในตั้งค่า</TextLink>
-    </Muted>
+  const missing = (
+    <>
+      {b.status === 'pending_deposit' && !s.bankAccountNumber && (
+        <Muted>
+          ข้อความแจ้งโอนยังไม่มีเลขบัญชี <TextLink href="/admin/settings?tab=bank">ใส่ในตั้งค่า</TextLink>
+        </Muted>
+      )}
+      {soon && !s.siteMap && (
+        <Muted>
+          ข้อความเตือนยังไม่มีลิงก์แผนที่ <TextLink href="/admin/settings?tab=site">ใส่ในตั้งค่า</TextLink>
+        </Muted>
+      )}
+    </>
   );
+  const notice = noticeOf(b, now) ?? <p>{progress(b, now)}</p>;
   const payments = (
     <Payments
       b={b}
@@ -663,31 +491,45 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
       <History activity={b.activity} />
     </SectionCard>
   );
+  const nextCard = (
+    <SectionCard title={next ? 'ขั้นต่อไป' : 'ตอนนี้'}>
+      {notice}
+      {actions}
+      {missing}
+    </SectionCard>
+  );
+  const details = (
+    <SectionCard title="รายละเอียด" action={edit}>
+      {facts}
+    </SectionCard>
+  );
 
   return (
     <>
-      {onClose ? (
-        <Column>
-          <SectionCard title={name} description={about} action={close}>
-            <Notice b={b} now={now} />
-            {actions}
-            {noBank}
-            {facts}
-          </SectionCard>
-          <Slips b={b} />
-          {payments}
-          <StayCheckResult b={b} />
-          {history}
-        </Column>
+      {inDrawer ? (
+        <>
+          <DrawerHeader>
+            <DrawerTitle>{name}</DrawerTitle>
+            <DrawerDescription>{about}</DrawerDescription>
+          </DrawerHeader>
+          <DrawerBody className="flex flex-col gap-inline-lg">
+            <Steps b={b} />
+            {nextCard}
+            {details}
+            {payments}
+            <Slips b={b} />
+            <StayCheckResult b={b} />
+            {history}
+          </DrawerBody>
+        </>
       ) : (
         <>
           <PageHeader className="mb-0" back={back} title={name} description={about} />
-          <Notice b={b} now={now} />
-          {actions}
-          {noBank}
+          <Steps b={b} />
+          {nextCard}
           <Split>
             <Column>
-              <SectionCard title="รายละเอียด">{facts}</SectionCard>
+              {details}
               {payments}
               <StayCheckResult b={b} />
             </Column>
@@ -698,16 +540,8 @@ export function BookingPanel({ id, onClose }: { id: string; onClose?: () => void
           </Split>
         </>
       )}
-      {asking && (
-        <ActionDialog
-          asking={asking}
-          b={b}
-          send={send}
-          busy={act.isPending}
-          error={act.error}
-          onClose={() => setAsking(null)}
-        />
-      )}
+      {asking && <ActionDialog asking={asking} b={b} onClose={() => setAsking(null)} />}
+      {editing && <EditBookingDrawer id={b.id} onClose={() => setEditing(false)} />}
     </>
   );
 }

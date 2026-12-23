@@ -9,12 +9,10 @@ const quantity = z.int().min(0).max(10_000);
 
 export const itemSchema = z.strictObject({
   name: z.string().trim().min(1, 'ใส่ชื่อของ').max(100),
-  /** asset = ของใช้ซ้ำ, supply = ของใช้หมดเปลือง */
-  kind: z.enum(['asset', 'supply']),
   location: z.string().trim().max(100).default(''),
   quantity,
-  /** ของใช้หมดเปลือง เหลือเท่านี้หรือน้อยกว่าให้เตือน */
-  lowAt: quantity.nullable().default(null),
+  /** มูลค่าต่อชิ้น เป็นบาท */
+  unitValue: z.int().min(0).max(1_000_000).nullable().default(null),
   condition: z.enum(CONDITIONS).default('good'),
   /** อยู่ในรายการเช็กหลังลูกค้าออก */
   inCheck: z.boolean().default(false),
@@ -24,10 +22,9 @@ export const itemSchema = z.strictObject({
 export type ItemInput = z.infer<typeof itemSchema>;
 export type Item = ItemInput & { id: number };
 
-export const isLow = (i: Pick<Item, 'kind' | 'quantity' | 'lowAt'>): boolean =>
-  i.kind === 'supply' && i.lowAt !== null && i.quantity <= i.lowAt;
-
-export const adjustSchema = z.strictObject({ by: z.int().min(-10_000).max(10_000) });
+/** seenQuantity = จำนวนที่ผู้ใช้เห็นตอนเปิดฟอร์ม ใช้กันทับยอดที่เพิ่งหักจากการเช็กของ */
+export const itemEditSchema = itemSchema.extend({ seenQuantity: quantity });
+export type ItemEdit = z.infer<typeof itemEditSchema>;
 
 export const checkSchema = z.strictObject({
   issues: z

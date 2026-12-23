@@ -13,14 +13,17 @@ const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
 export const line = {
   sent: [] as { to: string; text: string; auth: string | null }[],
   status: 200,
+  /** ผู้รับที่ LINE ไม่ยอมส่งให้ */
+  broken: '',
 };
 
 vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = input instanceof Request ? input.url : String(input);
   if (url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
   if (url === 'https://api.line.me/v2/bot/message/push') {
+    const { to, messages } = JSON.parse(String(init?.body));
+    if (to === line.broken) return Response.json({}, { status: 400 });
     if (line.status === 200) {
-      const { to, messages } = JSON.parse(String(init?.body));
       const auth = new Headers(init?.headers).get('authorization');
       line.sent.push({ to, text: messages[0].text, auth });
     }

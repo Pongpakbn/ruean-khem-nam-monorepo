@@ -4,8 +4,10 @@
 @import "@pongpakbn/ui/styles.css";
 @import "@pongpakbn/fonts/styles.css";
 
-/* DataTableToolbar กับ StatCard ในแพ็กเกจใช้ความกว้างที่ preset นี้ไม่มี ถ้าไม่เติม ตัวกรองจะกว้างเต็มแถว */
+/* DataTableToolbar กับ StatCard ในแพ็กเกจใช้ความกว้างที่ preset นี้ไม่มี ถ้าไม่เติม ตัวกรองจะกว้างเต็มแถว
+   24 คือความสูงช่องของปฏิทินจอกว้าง */
 @theme {
+  --spacing-24: 6rem;
   --spacing-32: 8rem;
   --spacing-40: 10rem;
   --spacing-48: 12rem;
@@ -26,4 +28,11 @@
 
 @utility bottom-above-nav {
   bottom: var(--rkn-bottom-nav);
+}
+
+/* มือถือยกข้อความแจ้งขึ้นเหนือเมนูล่าง ไม่งั้นบังเมนู */
+@media (width < 48rem) {
+  [data-position="bottom-end"] {
+    bottom: var(--rkn-bottom-nav);
+  }
 }

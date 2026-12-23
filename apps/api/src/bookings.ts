@@ -10,6 +10,7 @@ import {
 import {
   actionsFor,
   addDays,
+  BOOKING_STATUSES,
   type BookingActionInput,
   type BookingDetail,
   type BookingView,
@@ -18,6 +19,7 @@ import {
   canEdit,
   daysBetween,
   type EditBooking,
+  hasLateMoney,
   holdUntil,
   type NewBooking,
   nightsOf,
@@ -27,13 +29,27 @@ import {
   type Rates,
   ratesOf,
   refundOnCancel,
+  refundOwed,
   type Settings,
   STATUS_LABEL,
   type Stay,
+  signed,
   staySchema,
   todayInThailand,
 } from '@rkn/shared';
-import { and, desc, eq, getTableColumns, gte, type SQLWrapper, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  gte,
+  inArray,
+  ne,
+  or,
+  type SQLWrapper,
+  sql,
+} from 'drizzle-orm';
 import type { Context } from './context.ts';
 import {
   type Db,
@@ -71,7 +87,7 @@ export function present(b: BookingWithPhone, settings: Settings, now: number): B
     balance: b.total - b.paid,
     extraBedPricePending: b.extraBeds > 0 && b.rates.extraBedPrice === null,
     actions: actionsFor(b.status),
-    editable: canEdit(b.status),
+    editable: canEdit(b.status) || hasLateMoney(b),
     policy: cancellationPolicy(b, todayInThailand(now), settings),
   };
 }
@@ -172,6 +188,8 @@ export async function createBooking(ctx: Context, input: NewBooking) {
         cabin: input.cabin,
         campGuests: input.campGuests,
         extraBeds: input.extraBeds,
+        adults: input.adults,
+        children: input.children,
         source: input.source,
         note: input.note,
         rates,
@@ -223,12 +241,17 @@ const releaseNights = (db: Db, id: string, from?: string) =>
     .delete(nights)
     .where(and(eq(nights.bookingId, id), from ? gte(nights.night, from) : undefined));
 
+/** เปลี่ยนแล้วต้องคิดราคาใหม่ จำนวนผู้ใหญ่กับเด็กไม่มีผลกับราคา */
+const PRICED: (keyof Stay)[] = ['checkIn', 'checkOut', 'cabin', 'campGuests', 'extraBeds'];
+
+/** รายการที่โอนช้าแก้ได้ทางเดียวคือย้ายไปวันอื่น แล้วกลับมาเป็น "จองแล้ว" ด้วยเงินที่โอนมา */
 export async function editBooking(ctx: Context, id: string, input: EditBooking) {
   const { db, user, now } = ctx;
   const { version, phone, ...changes } = input;
   const today = todayInThailand(now);
   const b = await load(ctx, id);
-  if (!canEdit(b.status))
+  const late = hasLateMoney(b);
+  if (!canEdit(b.status) && !late)
     throw new AppError('not_allowed', `รายการนี้${STATUS_LABEL[b.status]}แล้ว แก้ไม่ได้`);
 
   const next = { ...b, ...changes, phone: phone ?? b.phone };
@@ -242,15 +265,22 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
     'cabin',
     'campGuests',
     'extraBeds',
+    'adults',
+    'children',
     'guestName',
     'phone',
     'note',
   ] as const;
+  const datesChanged = stay.checkIn !== b.checkIn || stay.checkOut !== b.checkOut;
+  if (late && !datesChanged)
+    throw new AppError('invalid', 'เลือกวันใหม่ ถ้าใช้วันเดิมให้กดนำกลับมา', { field: 'checkIn' });
   const changed = fields.filter((f) => next[f] !== b[f]);
   if (changed.length === 0) return getBooking(ctx, id);
-  const stayChanged = (Object.keys(stay) as (keyof Stay)[]).some((k) => stay[k] !== b[k]);
-  const datesChanged = stay.checkIn !== b.checkIn || stay.checkOut !== b.checkOut;
-  const values: Parameters<typeof updateBooking>[3] = { ...changes };
+  const stayChanged = PRICED.some((k) => stay[k] !== b[k]);
+  const values: Parameters<typeof updateBooking>[3] = {
+    ...changes,
+    ...(late ? { status: 'confirmed' } : {}),
+  };
 
   if (stayChanged) {
     const [settings, holidays] = await Promise.all([
@@ -316,6 +346,45 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
   return getBooking(ctx, id);
 }
 
+/**
+ * ตั้งราคาเตียงเสริมแล้ว เติมลงในการจองที่รับไว้ตอนยังไม่มีราคา ทั้งที่ยังไม่จบและที่ยังนำกลับมาได้
+ * มัดจำคงเดิม เพราะแจ้งยอดลูกค้าไปแล้ว ส่วนที่เพิ่มเก็บวันเข้าพัก
+ */
+export async function fillExtraBedPrice(ctx: Context, extraBedPrice: number) {
+  const { db, user, now } = ctx;
+  const waiting = await db
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        gt(bookings.extraBeds, 0),
+        sql`${bookings.rates} ->> 'extraBedPrice' is null`,
+        ne(bookings.status, 'checked_out'),
+        or(
+          inArray(bookings.status, BOOKING_STATUSES.filter(canEdit)),
+          gt(bookings.checkOut, todayInThailand(now)),
+        ),
+      ),
+    );
+  return waiting.flatMap((b) => {
+    // บวกเฉพาะค่าเตียง ไม่คิดใหม่ทั้งรายการ วันหยุดที่เพิ่มทีหลังจะได้ไม่เปลี่ยนราคาที่ตกลงไว้
+    const total = b.total + b.extraBeds * daysBetween(b.checkIn, b.checkOut) * extraBedPrice;
+    return [
+      updateBooking(ctx, b.id, b.version, { rates: { ...b.rates, extraBedPrice }, total }),
+      logActivity(db, {
+        at: now,
+        actor: user,
+        action: 'edit',
+        bookingId: b.id,
+        detail: {
+          extraBedPrice: { from: null, to: extraBedPrice },
+          total: { from: b.total, to: total },
+        },
+      }),
+    ];
+  });
+}
+
 export async function actOnBooking(ctx: Context, id: string, input: BookingActionInput) {
   const { db, user, now } = ctx;
   const today = todayInThailand(now);
@@ -366,6 +435,14 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       pay('deposit', amount, input.method);
       break;
     }
+    case 'receive_late': {
+      const depositPaid = b.paid + input.amount;
+      if (depositPaid > b.total)
+        throw new AppError('invalid', 'ยอดที่โอนเกินยอดรวม', { field: 'amount' });
+      values = { depositPaid };
+      pay('deposit', input.amount, input.method);
+      break;
+    }
     case 'reject_slip':
       values = { status: 'pending_deposit', holdExpiresAt: newHold() };
       break;
@@ -388,7 +465,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     case 'no_show':
       if (today < b.checkIn) throw new AppError('not_allowed', 'ยังไม่ถึงวันเข้าพัก');
       // มัดจำไม่คืน แต่ค่าที่พักที่จ่ายล่วงหน้าเกินมัดจำต้องคืน
-      values = { status: 'no_show', refundDue: b.paid - b.depositPaid };
+      values = { status: 'no_show', refundDue: refundOnCancel('guest', b, { refund: 0 }) };
       release = 'from_today';
       break;
     case 'cancel': {
@@ -428,11 +505,15 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       else pay('damage', input.amount, input.method);
       detail.kind = input.kind;
       break;
-    case 'pay_refund':
-      if (!b.refundDue || b.refundedOn !== null) throw new AppError('not_allowed', 'ไม่มียอดต้องคืน');
-      values = { refundedOn: today };
-      pay('refund', b.refundDue, input.method);
+    case 'pay_refund': {
+      const owed = refundOwed({ ...b, balance: b.total - b.paid });
+      if (owed === 0) throw new AppError('not_allowed', 'ไม่มียอดต้องคืน');
+      // refundedOn ใช้กับยอดคืนตอนยกเลิกเท่านั้น คืนเงินที่รับเกินดูจากรายการเงิน
+      if (b.refundDue) values = { refundedOn: today };
+      if (b.status === 'expired') values = { depositPaid: 0 };
+      pay('refund', owed, input.method);
       break;
+    }
     case 'void_payment': {
       // ถอยทีละรายการจากล่าสุด ยอดในแต่ละขั้นจึงกลับไปเหมือนก่อนกดเสมอ
       const [last] = await db
@@ -443,9 +524,17 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         .limit(1);
       if (last?.id !== input.paymentId)
         throw new AppError('not_allowed', 'เอาออกได้เฉพาะรายการเงินล่าสุด');
+      money.push(db.delete(payments).where(eq(payments.id, last.id)));
+      Object.assign(detail, { kind: last.kind, amount: last.amount });
+      if (b.status === 'expired') {
+        // หมดเวลาแล้ว เงินทุกบาทที่ยังอยู่กับเรานับเป็นมัดจำ
+        if (last.kind !== 'damage') values = { depositPaid: b.paid - signed(last) };
+        break;
+      }
       if (last.kind === 'refund') {
-        if (b.refundedOn === null)
-          throw new AppError('not_allowed', 'นำการจองกลับมาแล้ว แก้รายการนี้ไม่ได้');
+        // ยอดที่ต้องคืนตอนยกเลิกคิดหลังคืนเงินก้อนนี้ไปแล้ว เอาออกตอนนี้ยอดจะผิด
+        if (b.refundedOn === null && (b.status === 'cancelled' || b.status === 'no_show'))
+          throw new AppError('not_allowed', 'คืนเงินก้อนนี้ก่อนยกเลิก ต้องนำการจองกลับมาก่อน');
         values = { refundedOn: null };
       }
       if (last.kind === 'deposit') {
@@ -460,8 +549,6 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       // เงินที่รับก่อนยกเลิกเป็นส่วนหนึ่งของยอดคืน ต้องหักออกด้วย
       if (last.kind === 'balance' && b.refundDue)
         values = { refundDue: Math.max(0, b.refundDue - last.amount) };
-      money.push(db.delete(payments).where(eq(payments.id, last.id)));
-      Object.assign(detail, { kind: last.kind, amount: last.amount });
       break;
     }
   }
@@ -490,10 +577,10 @@ const MAX_SLIPS = 5;
 export async function attachSlip(ctx: Context, id: string, image: Image) {
   const { db, user, now } = ctx;
   const b = await load(ctx, id);
-  if (!canEdit(b.status))
+  if (!canEdit(b.status) && !hasLateMoney(b))
     throw new AppError(
       'not_allowed',
-      `รายการนี้${STATUS_LABEL[b.status]}แล้ว ${b.status === 'expired' ? 'กดนำกลับมาก่อนแนบสลิป' : 'แนบสลิปไม่ได้'}`,
+      `รายการนี้${STATUS_LABEL[b.status]}แล้ว ${b.status === 'expired' ? 'กดนำกลับมาหรือบันทึกว่าโอนช้าก่อนแนบสลิป' : 'แนบสลิปไม่ได้'}`,
     );
   const slips = await db.select({ id: files.id }).from(files).where(eq(files.bookingId, id));
   if (slips.length >= MAX_SLIPS) throw new AppError('not_allowed', `แนบสลิปได้ไม่เกิน ${MAX_SLIPS} รูป`);
@@ -513,8 +600,27 @@ export async function attachSlip(ctx: Context, id: string, image: Image) {
 
 export async function removeSlip(ctx: Context, id: string, fileId: string) {
   const { db, user, now } = ctx;
-  await load(ctx, id);
+  const [b, settings, slips] = await Promise.all([
+    load(ctx, id),
+    loadSettings(db),
+    db.select({ id: files.id }).from(files).where(eq(files.bookingId, id)),
+  ]);
+  if (!slips.some((s) => s.id === fileId)) throw new AppError('not_found', 'ไม่พบสลิปนี้');
+  // ไม่เหลือสลิปให้ตรวจแล้วต้องกลับไปนับเวลาโอน ไม่อย่างนั้นวันจะถูกกันไว้ไม่มีกำหนด
+  const back = b.status === 'pending_review' && slips.length === 1;
   await runBatch(db, [
+    ...sweep(now),
+    updateBooking(
+      ctx,
+      id,
+      b.version,
+      back
+        ? {
+            status: 'pending_deposit',
+            holdExpiresAt: holdUntil(b.checkIn, todayInThailand(now), now, settings),
+          }
+        : {},
+    ),
     db.delete(files).where(and(eq(files.id, fileId), eq(files.bookingId, id))),
     logActivity(db, { at: now, actor: user, action: 'remove_slip', bookingId: id }),
   ]);

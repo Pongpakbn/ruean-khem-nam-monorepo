@@ -1,24 +1,14 @@
 'use client';
 
-import { Button, EmptyState, Field, Input, PageHeader, SectionCard, Tag } from '@pongpakbn/ui';
-import { addDays, addMonths, todayInThailand } from '@rkn/shared';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { PlusIcon } from '@pongpakbn/icons';
+import { Button, Field, Input, PageHeader, StatCard, StatGrid, Tag } from '@pongpakbn/ui';
+import { addDays, addMonths, daysBetween, todayInThailand } from '@rkn/shared';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { BookingList } from '../_components/BookingList';
-import { BookingPanel } from '../_components/BookingPanel';
+import { BookingDrawer, NewBookingDrawer } from '../_components/BookingDrawer';
+import type { StayDates } from '../_components/BookingForm';
 import { MonthCard } from '../_components/Month';
-import {
-  ActionBar,
-  Column,
-  done,
-  FormDialog,
-  failed,
-  Page,
-  Split,
-  TextLink,
-  Waiting,
-} from '../_components/ui';
+import { ActionBar, done, FormDialog, failed, Page, TextLink } from '../_components/ui';
 import {
   ApiError,
   messageOf,
@@ -27,9 +17,8 @@ import {
   useCloseDays,
   useOpenDays,
 } from '../_lib/api';
-import { nightsText, shortDate, useNow } from '../_lib/format';
+import { describePeople, describeStay, nightsText, shortDate, useNow } from '../_lib/format';
 import { isMonth, monthRange, monthStart, type NightRange, pickNight } from '../_lib/nights';
-import { useWide } from '../_lib/useWide';
 
 const REASONS = ['น้ำหลาก', 'ซ่อมแซม', 'ใช้เอง'];
 
@@ -76,23 +65,63 @@ function CloseDialog({ range, onDone }: { range: NightRange; onDone: (closed: bo
   );
 }
 
+const SHOWN_GROUPS = 4;
+
+const whenText = (today: string, checkIn: string) => {
+  const days = daysBetween(today, checkIn);
+  return days <= 0 ? 'วันนี้' : days === 1 ? 'พรุ่งนี้' : `อีก ${days} วัน`;
+};
+
+/** กลุ่มที่พักอยู่และกลุ่มที่ยืนยันแล้ว ใกล้ถึงก่อน กดเปิดดูได้ */
+function NextGroups({ today, onOpen }: { today: string; onOpen: (id: string) => void }) {
+  const groups = useBookings('upcoming')
+    .data?.filter((b) => ['confirmed', 'checked_in'].includes(b.status))
+    .slice(0, SHOWN_GROUPS);
+  if (!groups?.length) return null;
+  return (
+    <StatGrid columns={4} aria-label="กลุ่มต่อไป">
+      {groups.map((b) => (
+        <button
+          key={b.id}
+          type="button"
+          onClick={() => onOpen(b.id)}
+          className="wds-focus-ring min-w-0 rounded-container-md text-start transition-shadow duration-fast hover:shadow-raised"
+        >
+          <StatCard
+            className="h-full"
+            label={b.status === 'checked_in' ? 'พักอยู่' : whenText(today, b.checkIn)}
+            value={<span className="block truncate text-heading-md">{b.guestName}</span>}
+            hint={
+              <>
+                <span className="block">
+                  {shortDate(b.checkIn)}, {nightsText(b.checkIn, b.checkOut)}
+                </span>
+                <span className="block">{describePeople(b) || 'ยังไม่ได้ใส่จำนวนคน'}</span>
+                <span className="block truncate">{describeStay(b)}</span>
+              </>
+            }
+          />
+        </button>
+      ))}
+    </StatGrid>
+  );
+}
+
 export default function CalendarPage() {
   const now = useNow();
   const today = todayInThailand(now);
-  const router = useRouter();
   const searchParams = useSearchParams();
   const asked = searchParams.get('month');
   const month = isMonth(asked) ? `${asked}-01` : monthStart(today);
   // โหลดเผื่อเดือนข้าง ๆ เพื่อเลือกช่วงข้ามเดือนได้
   const calendar = useCalendar(addMonths(month, -1), monthRange(addMonths(month, 1)).to);
-  const upcoming = useBookings('upcoming');
   const open = useOpenDays();
   const [picked, setPicked] = useState<(NightRange & { closed: boolean }) | null>(null);
   const [closing, setClosing] = useState(false);
+  const [adding, setAdding] = useState<{ dates?: StayDates } | null>(null);
 
-  // จอคอมเปิดการจองไว้ข้างปฏิทิน เก็บไว้ในที่อยู่ของหน้า กดย้อนกลับหรือรีเฟรชจึงยังอยู่ที่เดิม
-  const wide = useWide();
-  const openId = wide ? searchParams.get('booking') : null;
+  // การจองที่เปิดอยู่เก็บไว้ในที่อยู่ของหน้า กดย้อนกลับหรือรีเฟรชจึงยังอยู่ที่เดิม
+  const openId = searchParams.get('booking');
   const setUrl = (values: { month?: string; booking?: string | null }, push = false) => {
     const q = new URLSearchParams(searchParams);
     for (const [k, v] of Object.entries(values)) v ? q.set(k, v) : q.delete(k);
@@ -103,7 +132,6 @@ export default function CalendarPage() {
     );
   };
   const openBooking = (id: string) => {
-    if (!wide) return router.push(`/admin/bookings/${id}`);
     setPicked(null);
     setUrl({ booking: id }, true);
   };
@@ -112,15 +140,8 @@ export default function CalendarPage() {
   const isClosed = (night: string) => !!taken.get(night)?.closedReason;
   const isFree = (night: string) => night >= today && !taken.has(night);
 
-  const active = upcoming.data?.filter((b) =>
-    ['pending_deposit', 'pending_review', 'confirmed', 'checked_in'].includes(b.status),
-  );
-  const waiting = active?.filter((b) => b.status.startsWith('pending'));
-  const next = active?.filter((b) => !b.status.startsWith('pending')).slice(0, 5);
-
   const pickedText = picked && (
     <ActionBar
-      floating
       title={
         picked.closed
           ? `ปิดอยู่: ${taken.get(picked.from)?.closedReason ?? ''}`
@@ -157,10 +178,12 @@ export default function CalendarPage() {
           <Button variant="secondary" onClick={() => setClosing(true)}>
             ปิดวัน
           </Button>
-          <Button asChild>
-            <Link href={`/admin/bookings/new?in=${picked.from}&out=${addDays(picked.to, 1)}`}>
-              เพิ่มการจอง
-            </Link>
+          <Button
+            onClick={() =>
+              setAdding({ dates: { checkIn: picked.from, checkOut: addDays(picked.to, 1) } })
+            }
+          >
+            เพิ่มการจอง
           </Button>
         </>
       )}
@@ -168,61 +191,50 @@ export default function CalendarPage() {
   );
 
   return (
-    <Page>
+    <Page full>
       <PageHeader
         className="mb-0"
         title="ปฏิทิน"
         description="กดคืนว่างเพื่อเพิ่มการจองหรือปิดวัน กดชื่อเพื่อเปิดการจอง"
+        action={
+          <Button iconStart={<PlusIcon size="sm" />} onClick={() => setAdding({})}>
+            เพิ่มการจอง
+          </Button>
+        }
       />
-      <Split>
-        <MonthCard
-          month={month}
-          onMonth={(m) => setUrl({ month: m.slice(0, 7) })}
-          calendar={calendar}
-          today={today}
-          range={picked}
-          openId={openId}
-          press={(night, t) => {
-            const id = t?.bookingId;
-            if (id) return () => openBooking(id);
-            if (night < today || !calendar.data) return null;
-            return () => {
-              const closed = !!t?.closedReason;
-              const previous = picked?.closed === closed ? picked : null;
-              const range = pickNight(previous, night, closed ? isClosed : isFree);
-              setPicked(range && { ...range, closed });
-              if (openId) setUrl({ booking: null });
-            };
+      <NextGroups today={today} onOpen={openBooking} />
+      <MonthCard
+        detailed
+        month={month}
+        onMonth={(m) => setUrl({ month: m.slice(0, 7) })}
+        calendar={calendar}
+        today={today}
+        range={picked}
+        openId={openId}
+        press={(night, t) => {
+          const id = t?.bookingId;
+          if (id) return () => openBooking(id);
+          if (night < today || !calendar.data) return null;
+          return () => {
+            const closed = !!t?.closedReason;
+            const previous = picked?.closed === closed ? picked : null;
+            const range = pickNight(previous, night, closed ? isClosed : isFree);
+            setPicked(range && { ...range, closed });
+          };
+        }}
+      />
+      {pickedText}
+      {openId && <BookingDrawer id={openId} onClose={() => setUrl({ booking: null })} />}
+      {adding && (
+        <NewBookingDrawer
+          dates={adding.dates}
+          onClose={() => setAdding(null)}
+          onSaved={(b) => {
+            setAdding(null);
+            openBooking(b.id);
           }}
         />
-        <Column>
-          {pickedText}
-          {openId ? (
-            <BookingPanel key={openId} id={openId} onClose={() => setUrl({ booking: null })} />
-          ) : (
-            <>
-              {!!waiting?.length && (
-                <SectionCard title="รอมัดจำ">
-                  <BookingList
-                    bookings={waiting}
-                    now={now}
-                    onOpen={wide ? openBooking : undefined}
-                  />
-                </SectionCard>
-              )}
-              <SectionCard title="กลุ่มต่อไป">
-                {!next ? (
-                  <Waiting error={upcoming.error} retry={() => void upcoming.refetch()} />
-                ) : next.length ? (
-                  <BookingList bookings={next} now={now} onOpen={wide ? openBooking : undefined} />
-                ) : (
-                  <EmptyState size="sm" title="ยังไม่มีกลุ่มที่ยืนยันแล้ว" />
-                )}
-              </SectionCard>
-            </>
-          )}
-        </Column>
-      </Split>
+      )}
       {closing && picked && (
         <CloseDialog
           range={{ from: picked.from, to: picked.to }}

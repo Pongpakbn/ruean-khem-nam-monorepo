@@ -3,19 +3,22 @@ import {
   type BookingView,
   baht,
   daysBetween,
+  describePeople,
   describeStay,
   EXPENSE_LABEL,
   METHOD_LABEL,
   PAYMENT_LABEL,
+  type People,
   type Settings,
   STATUS_LABEL,
   shortDate,
   TIME_ZONE,
+  type TodayView,
   WATER_LABEL,
 } from '@rkn/shared';
 import { useEffect, useState } from 'react';
 
-export { baht, describeStay, shortDate };
+export { baht, describePeople, describeStay, shortDate };
 
 const dateFormat = (o: Intl.DateTimeFormatOptions) => {
   const f = new Intl.DateTimeFormat('th-TH', { ...o, timeZone: 'UTC' });
@@ -41,6 +44,14 @@ export const dateTime = (ms: number) => `${clock.format(ms)} น.`;
 
 export const nightsText = (checkIn: string, checkOut: string) =>
   `${daysBetween(checkIn, checkOut)} คืน`;
+
+/** รวมทุกกลุ่ม unknown คือจำนวนกลุ่มที่ยังไม่ได้ใส่จำนวนคน */
+export function countPeople(list: People[]) {
+  const known = list.filter((p) => p.adults !== null);
+  const adults = known.reduce((sum, p) => sum + (p.adults ?? 0), 0);
+  const children = known.reduce((sum, p) => sum + (p.children ?? 0), 0);
+  return { adults, children, total: adults + children, unknown: list.length - known.length };
+}
 
 export const phoneText = (p: string) =>
   /^0\d{9}$/.test(p) ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p;
@@ -74,8 +85,8 @@ export function guestMessage(b: BookingView, s: Settings): string {
     return [
       'ยืนยันการจองแล้ว',
       ...stay,
-      ...(b.depositPaid > 0 ? [`รับมัดจำแล้ว ${baht(b.depositPaid)}`] : []),
-      `ชำระวันเข้าพัก ${baht(b.balance)}`,
+      ...(b.depositPaid > 0 ? [`รับมัดจำแล้ว ${baht(Math.min(b.depositPaid, b.paid))}`] : []),
+      b.balance < 0 ? `รับเงินไว้เกิน จะคืนให้ ${baht(-b.balance)}` : `ชำระวันเข้าพัก ${baht(b.balance)}`,
     ].join('\n');
   const bank = [s.bankName, s.bankAccountNumber, s.bankAccountName].filter(Boolean).join(' ');
   return [
@@ -93,12 +104,40 @@ export function guestMessage(b: BookingView, s: Settings): string {
   ].join('\n');
 }
 
+const DAY = 86_400_000;
+
+/** ข้อความเตือนก่อนวันเข้าพัก สภาพน้ำเปลี่ยนเร็ว จึงใส่เฉพาะที่อัปเดตใน 1 วัน */
+export function reminderMessage(
+  b: BookingView,
+  s: Settings,
+  water: TodayView['water'],
+  now: number,
+): string {
+  const fresh = water && now - water.at < DAY ? water : null;
+  return [
+    'เรือนเข็มน้ำ แจ้งเตือนก่อนเข้าพัก',
+    `ชื่อ ${b.guestName}`,
+    `เข้าพัก ${longDate(b.checkIn)}`,
+    `ออก ${longDate(b.checkOut)} (${nightsText(b.checkIn, b.checkOut)})`,
+    describeStay(b),
+    b.balance > 0 ? `ชำระวันเข้าพัก ${baht(b.balance)}` : 'ชำระครบแล้ว',
+    ...(fresh
+      ? [
+          `สภาพน้ำ ${WATER_LABEL[fresh.level]}${fresh.note ? ` ${fresh.note}` : ''} (${dateTime(fresh.at)})`,
+        ]
+      : []),
+    ...(s.siteMap ? [`แผนที่ ${s.siteMap}`] : []),
+    ...(s.sitePhone ? [`ติดต่อ ${s.sitePhone}`] : []),
+  ].join('\n');
+}
+
 const ACTION_TEXT: Record<string, string> = {
   create: 'เพิ่มการจอง',
   edit: 'แก้ข้อมูล',
   move: 'เปลี่ยนวัน',
   expire: 'หมดเวลาโอน ปล่อยวันว่าง',
   receive_deposit: 'รับมัดจำแล้ว',
+  receive_late: 'รับเงินที่โอนช้า',
   waive_deposit: 'ยกเว้นมัดจำ',
   extend_hold: 'ต่อเวลาโอน',
   check_in: 'เข้าพักแล้ว',
@@ -166,6 +205,8 @@ const FIELD_LABEL: Record<string, string> = {
   cabin: 'บ้านพัก',
   campGuests: 'คนกางเต็นท์',
   extraBeds: 'เตียงเสริม',
+  adults: 'ผู้ใหญ่',
+  children: 'เด็ก',
   guestName: 'ชื่อ',
   phone: 'เบอร์',
   note: 'โน้ต',

@@ -28,8 +28,9 @@ import {
 } from '@pongpakbn/ui';
 import { type BookingStatus, STATUS_LABEL } from '@rkn/shared';
 import Link from 'next/link';
-import { type ReactNode, useState } from 'react';
+import { type MouseEvent, type ReactNode, useState } from 'react';
 import { fileUrl, messageOf } from '../_lib/api';
+import { phoneText } from '../_lib/format';
 
 /** ลิงก์ของ Next.js รับ href ได้กว้างกว่าที่ design system กำหนดไว้ */
 export const RouterLink = Link as unknown as LinkComponent;
@@ -43,9 +44,24 @@ export const done = (title: string) => {
 export const failed = (error: unknown) =>
   toast({ tone: 'danger', title: 'ทำไม่สำเร็จ', description: messageOf(error) });
 
-/** กรอบเดียวกันทุกหน้า */
-export const Page = ({ children }: { children: ReactNode }) => (
-  <main className="mx-auto flex w-full max-w-content flex-col gap-inline-lg p-inset-md md:p-inset-lg">
+/** คัดลอกข้อความไปวางในแชตของลูกค้า */
+export async function copyForGuest(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    done('คัดลอกแล้ว วางในแชตของลูกค้าได้เลย');
+  } catch {
+    failed(new Error('คัดลอกไม่ได้ ลองเปิดในเบราว์เซอร์อื่น'));
+  }
+}
+
+/** กรอบเดียวกันทุกหน้า full คือกว้างเต็มจอ ใช้กับปฏิทิน */
+export const Page = ({ children, full = false }: { children: ReactNode; full?: boolean }) => (
+  <main
+    className={cn(
+      'mx-auto flex w-full flex-col gap-inline-lg p-inset-md md:p-inset-lg',
+      !full && 'max-w-content',
+    )}
+  >
     {children}
   </main>
 );
@@ -70,6 +86,15 @@ export const TextLink = ({ href, children }: { href: string; children: ReactNode
   </Link>
 );
 
+export const PhoneLink = ({ phone }: { phone: string }) => (
+  <a
+    href={`tel:${phone}`}
+    className="wds-focus-ring whitespace-nowrap rounded-control-sm text-text-link underline underline-offset-2"
+  >
+    โทร {phoneText(phone)}
+  </a>
+);
+
 export const Muted = ({ children }: { children: ReactNode }) => (
   <p className="text-body-sm text-text-secondary">{children}</p>
 );
@@ -85,6 +110,47 @@ export const StatusBadge = ({ status }: { status: BookingStatus }) => (
 
 /** รายการมีเส้นคั่นระหว่างแถว */
 export const ruled = 'flex flex-col divide-y divide-border-subtle';
+
+/** กดแล้วเปิดในหน้าเดิม แต่ยังเป็นลิงก์ กด Cmd หรือ Ctrl ค้างไว้จึงเปิดแท็บใหม่ได้ */
+const openHere = (onOpen?: () => void) => (e: MouseEvent) => {
+  if (!onOpen || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  onOpen();
+};
+
+/** หนึ่งเรื่องหนึ่งแถว ชื่อกดเปิดดู ปุ่มอยู่ขวาให้ทำต่อได้เลย */
+export const TaskRow = ({
+  href,
+  onOpen,
+  title,
+  badge,
+  children,
+  actions,
+}: {
+  href: string;
+  onOpen?: () => void;
+  title: string;
+  badge?: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+}) => (
+  <li className="flex items-center justify-between gap-inline-md py-inset-sm first:pt-0 last:pb-0">
+    <div className="min-w-0">
+      <p className="flex flex-wrap items-center gap-x-inline-sm gap-y-stack-xs">
+        <Link
+          href={href}
+          onClick={openHere(onOpen)}
+          className="wds-focus-ring rounded-control-sm text-label-lg hover:underline"
+        >
+          {title}
+        </Link>
+        {badge}
+      </p>
+      <div className="text-body-sm text-text-secondary">{children}</div>
+    </div>
+    {actions && <div className="flex shrink-0 items-center gap-inline-xs">{actions}</div>}
+  </li>
+);
 
 /** หัวข้อซ้าย ค่าขวา */
 export const Facts = ({ rows }: { rows: (readonly [string, ReactNode] | false)[] }) => (
@@ -408,21 +474,18 @@ export const ActionBar = ({
   title,
   hint,
   children,
-  floating = false,
+  inDrawer = false,
 }: {
   title: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
-  /** บนมือถือลอยทับหน้า ใช้เมื่อแถบไม่ได้อยู่ท้ายหน้า */
-  floating?: boolean;
+  /** ใน drawer ไม่มีเมนูล่างให้หลบ */
+  inDrawer?: boolean;
 }) => (
   <div
     className={cn(
-      'z-sticky flex flex-wrap items-center justify-between gap-inline-md rounded-container-lg border border-border-default bg-surface-raised p-inset-md shadow-overlay',
-      'max-md:bottom-above-nav md:bottom-inset-md',
-      floating
-        ? 'max-lg:fixed max-lg:inset-x-inset-md md:max-lg:start-auto lg:shadow-none'
-        : 'sticky',
+      'sticky z-sticky flex flex-wrap items-center justify-between gap-inline-md rounded-container-lg border border-border-default bg-surface-raised p-inset-md shadow-overlay',
+      inDrawer ? 'bottom-0' : 'max-md:bottom-above-nav md:bottom-inset-md',
     )}
   >
     <p aria-live="polite" className="flex min-w-0 flex-col">

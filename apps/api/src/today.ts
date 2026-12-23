@@ -1,14 +1,13 @@
 import { bookings, expenses, itemChecks, waterReports } from '@rkn/db/schema';
 import {
   addDays,
-  isLow,
   sortToday,
   type TodayView,
   todayInThailand,
   type WaterInput,
   type WaterReport,
 } from '@rkn/shared';
-import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { listItems, listRepairs } from './assets.ts';
 import { present, selectBookings } from './bookings.ts';
 import type { Context } from './context.ts';
@@ -63,6 +62,8 @@ export async function getToday(ctx: Context): Promise<TodayView> {
           ]),
           and(sql`${bookings.refundDue} > 0`, isNull(bookings.refundedOn)),
           eq(bookings.status, 'checked_out'),
+          // โอนมาหลังหมดเวลา ยังไม่ได้ย้ายวันหรือคืนเงิน
+          and(eq(bookings.status, 'expired'), gt(bookings.depositPaid, 0)),
         ),
       )
       .orderBy(bookings.checkIn),
@@ -85,7 +86,6 @@ export async function getToday(ctx: Context): Promise<TodayView> {
       today,
       { checked: new Set(checks.map((c) => c.id)), hasChecklist: items.some((i) => i.inCheck) },
     ),
-    low: items.filter(isLow),
     repairs,
     missingBill,
     month: money.report,

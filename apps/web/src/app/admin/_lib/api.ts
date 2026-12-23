@@ -12,6 +12,7 @@ import type {
   ExpenseInput,
   Holiday,
   Item,
+  ItemEdit,
   ItemInput,
   MoneyView,
   NewBooking,
@@ -84,9 +85,10 @@ export const useBookings = (when: 'upcoming' | 'past', q = '') =>
     placeholderData: (previous) => previous,
   });
 
-export const useBooking = (id: string) =>
+export const useBooking = (id: string, { fresh = false } = {}) =>
   useQuery({
     queryKey: ['booking', id],
+    refetchOnMount: fresh ? 'always' : true,
     queryFn: () => request<BookingDetail>('GET', `/bookings/${encodeURIComponent(id)}`),
   });
 
@@ -180,12 +182,8 @@ export const useRemoveExpense = () => useSave((id: number) => request('DELETE', 
 export const useItems = () =>
   useQuery({ queryKey: ['items'], queryFn: () => request<Item[]>('GET', '/items') });
 export const useSaveItem = () =>
-  useSave(({ id, ...input }: ItemInput & { id?: number }) =>
+  useSave(({ id, ...input }: (ItemInput & { id?: undefined }) | (ItemEdit & { id: number })) =>
     id ? request('PUT', `/items/${id}`, input) : request('POST', '/items', input),
-  );
-export const useAdjustItem = () =>
-  useSave(({ id, by }: { id: number; by: number }) =>
-    request('POST', `/items/${id}/adjust`, { by }),
   );
 export const useRemoveItem = () => useSave((id: number) => request('DELETE', `/items/${id}`));
 export const useRepairs = () =>

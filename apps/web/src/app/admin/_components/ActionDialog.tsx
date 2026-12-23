@@ -1,0 +1,284 @@
+'use client';
+
+import { Field, Input } from '@pongpakbn/ui';
+import {
+  type BookingActionRequest,
+  type BookingDetail,
+  METHOD_LABEL,
+  PAYMENT_LABEL,
+  type PaymentMethod,
+  refundOnCancel,
+  refundOwed,
+} from '@rkn/shared';
+import { useRouter } from 'next/navigation';
+import { type ReactNode, useState } from 'react';
+import { useBooking, useBookingAction, useItems } from '../_lib/api';
+import { baht } from '../_lib/format';
+import type { Asking } from '../_lib/nextStep';
+import { SlipButton } from './Slips';
+import { AmountField, Choices, done, FormDialog, Muted } from './ui';
+
+const METHODS = Object.entries(METHOD_LABEL) as [PaymentMethod, string][];
+
+interface AskProps {
+  asking: Asking;
+  onClose: () => void;
+}
+
+/** ถามให้ครบก่อนบันทึก ใช้ทั้งหน้าการจองและแดชบอร์ด */
+export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDetail }) {
+  const router = useRouter();
+  const act = useBookingAction(b.id);
+  const items = useItems();
+  // ลูกค้าเพิ่งออก พาไปเช็กของต่อเลย ไม่ต้องไปหาหน้าเอง
+  const checkNext = asking === 'check_out' && !b.check && items.data?.some((i) => i.inCheck);
+  const send = (input: BookingActionRequest, text: string) =>
+    act.mutate(input, {
+      onSuccess: () => {
+        onClose();
+        done(text);
+        if (checkNext) router.push(`/admin/bookings/${b.id}/check`);
+      },
+    });
+  const [kind, setKind] = useState<'balance' | 'damage'>(b.balance > 0 ? 'balance' : 'damage');
+  const [amount, setAmount] = useState(() =>
+    String(
+      asking === 'receive_deposit' || asking === 'receive_late'
+        ? b.deposit
+        : b.balance > 0
+          ? b.balance
+          : '',
+    ),
+  );
+  const [method, setMethod] = useState<PaymentMethod>('transfer');
+  // ไม่เลือกให้ก่อน กันกดผ่านแล้วบันทึกว่าเก็บเงินทั้งที่ยังไม่ได้เก็บ
+  const [collected, setCollected] = useState<PaymentMethod | 'none' | ''>('');
+  const [by, setBy] = useState<'guest' | 'us'>('guest');
+  const [reason, setReason] = useState('');
+  const { version } = b;
+  const refund = refundOnCancel(by, b, b.policy);
+  const noShowRefund = refundOnCancel('guest', b, { refund: 0 });
+  const owed = b.balance > 0;
+  const payment =
+    collected === 'cash' || collected === 'transfer'
+      ? { amount: b.balance, method: collected }
+      : undefined;
+  const methodField = (
+    <Choices label="วิธีจ่าย" options={METHODS} value={method} onChange={setMethod} />
+  );
+  const collectField = owed ? (
+    <>
+      <p>
+        ยอดที่ต้องเก็บ <b>{baht(b.balance)}</b>
+      </p>
+      <Choices
+        label="เก็บเงินแล้วหรือยัง"
+        value={collected}
+        onChange={setCollected}
+        options={[
+          ['cash', 'เงินสดแล้ว'],
+          ['transfer', 'โอนแล้ว'],
+          ['none', 'ยังไม่เก็บ'],
+        ]}
+      />
+    </>
+  ) : (
+    <p>เก็บเงินครบแล้ว</p>
+  );
+
+  const forms: Record<
+    Asking,
+    { title: string; button: string; body: ReactNode; submit: () => void; blocked?: boolean }
+  > = {
+    receive_deposit: {
+      title: 'รับมัดจำแล้ว',
+      button: 'ยืนยันการจอง',
+      body: (
+        <>
+          <p>เช็กยอดเข้าบัญชีก่อนกด</p>
+          <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
+          {methodField}
+          <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+            <Muted>
+              {b.slips.length > 0 ? `แนบสลิปแล้ว ${b.slips.length} รูป` : 'เก็บรูปสลิปไว้ด้วยก็ได้ ไม่บังคับ'}
+            </Muted>
+            <SlipButton b={b} />
+          </div>
+        </>
+      ),
+      submit: () =>
+        send(
+          { action: 'receive_deposit', version, amount: Number(amount), method },
+          'ยืนยันการจองแล้ว',
+        ),
+      blocked: Number(amount) < 1,
+    },
+    receive_late: {
+      title: 'ลูกค้าโอนมาหลังหมดเวลา',
+      button: 'บันทึกเงินที่โอนมา',
+      body: (
+        <>
+          <p>เช็กยอดเข้าบัญชีก่อนกด บันทึกแล้วค่อยเลือกว่าจะใช้วันเดิม ย้ายวัน หรือคืนเงิน</p>
+          <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
+          {methodField}
+        </>
+      ),
+      submit: () =>
+        send(
+          { action: 'receive_late', version, amount: Number(amount), method },
+          'บันทึกเงินแล้ว เลือกต่อว่าจะใช้วันเดิม ย้ายวัน หรือคืนเงิน',
+        ),
+      blocked: Number(amount) < 1,
+    },
+    waive_deposit: {
+      title: 'ไม่ต้องมัดจำ',
+      button: 'ยืนยันโดยไม่มัดจำ',
+      body: (
+        <p>
+          ยืนยันการจองของ {b.guestName} โดยไม่เก็บมัดจำ แล้วเก็บเต็ม {baht(b.total)} ในวันเข้าพัก
+        </p>
+      ),
+      submit: () => send({ action: 'waive_deposit', version }, 'ยืนยันการจองแล้ว'),
+    },
+    check_in: {
+      title: 'ลูกค้ามาแล้ว',
+      button: 'บันทึกว่าเข้าพักแล้ว',
+      body: collectField,
+      submit: () => send({ action: 'check_in', version, payment }, 'บันทึกว่าเข้าพักแล้ว'),
+      blocked: owed && !collected,
+    },
+    check_out: {
+      title: 'ลูกค้าออกแล้ว',
+      button: 'บันทึกว่าออกแล้ว',
+      body: collectField,
+      submit: () => send({ action: 'check_out', version, payment }, 'บันทึกว่าออกแล้ว'),
+      blocked: owed && !collected,
+    },
+    receive_payment: {
+      title: 'รับเงิน',
+      button: 'บันทึกเงินที่รับ',
+      body: (
+        <>
+          {owed && (
+            <Choices
+              label="ค่าอะไร"
+              value={kind}
+              onChange={(k) => {
+                setKind(k);
+                setAmount(k === 'balance' ? String(b.balance) : '');
+              }}
+              options={[
+                ['balance', PAYMENT_LABEL.balance],
+                ['damage', PAYMENT_LABEL.damage],
+              ]}
+            />
+          )}
+          <AmountField
+            label={kind === 'balance' ? 'ยอดที่ได้รับ' : 'ค่าเสียหายที่เก็บได้'}
+            value={amount}
+            onChange={setAmount}
+          />
+          {methodField}
+        </>
+      ),
+      submit: () =>
+        send(
+          { action: 'receive_payment', version, kind, amount: Number(amount), method },
+          'บันทึกเงินแล้ว',
+        ),
+      blocked: Number(amount) < 1,
+    },
+    pay_refund: {
+      title: 'คืนเงินแล้ว',
+      button: 'บันทึกว่าคืนแล้ว',
+      body: (
+        <>
+          <p>
+            คืนเงินให้ {b.guestName} <b>{baht(refundOwed(b))}</b>
+          </p>
+          {methodField}
+        </>
+      ),
+      submit: () => send({ action: 'pay_refund', version, method }, 'บันทึกการคืนเงินแล้ว'),
+    },
+    no_show: {
+      title: 'ลูกค้าไม่มา',
+      button: 'บันทึกว่าไม่มา',
+      body: (
+        <p>
+          ไม่คืนมัดจำ{b.paid > noShowRefund && ` ${baht(b.paid - noShowRefund)}`}{' '}
+          และตั้งแต่คืนนี้ไปจะว่างให้คนอื่นจอง
+          {noShowRefund > 0 && ` ส่วนที่จ่ายเกินมัดจำ ${baht(noShowRefund)} ต้องคืน`}
+        </p>
+      ),
+      submit: () => send({ action: 'no_show', version }, 'บันทึกว่าไม่มาแล้ว'),
+    },
+    cancel: {
+      title: 'ยกเลิกการจอง',
+      button: 'ยกเลิกการจอง',
+      body: (
+        <>
+          <Choices
+            label="ใครยกเลิก"
+            value={by}
+            onChange={setBy}
+            options={[
+              ['guest', 'ลูกค้ายกเลิก'],
+              ['us', 'น้ำหลากหรือเราปิด'],
+            ]}
+          />
+          <p>
+            {b.paid === 0 ? (
+              'ยังไม่ได้รับเงิน ไม่มียอดต้องคืน'
+            ) : refund > 0 ? (
+              <>
+                ต้องคืนเงิน <b>{baht(refund)}</b>
+                {refund < b.paid && ` ส่วนมัดจำ ${baht(b.paid - refund)} ไม่คืนตามกติกา`}
+              </>
+            ) : (
+              `ไม่คืนมัดจำ ${baht(b.paid)} ตามกติกา${b.policy.canMove ? ' แต่เลื่อนวันแทนได้' : ''}`
+            )}
+          </p>
+          <Field label="เหตุผล" markOptional>
+            <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        </>
+      ),
+      submit: () => send({ action: 'cancel', version, by, reason }, 'ยกเลิกแล้ว วันกลับมาว่าง'),
+    },
+  };
+  const form = forms[asking];
+  return (
+    <FormDialog
+      title={form.title}
+      submit={form.button}
+      onSubmit={form.submit}
+      onClose={onClose}
+      danger={asking === 'cancel' || asking === 'no_show'}
+      busy={act.isPending}
+      blocked={form.blocked}
+      error={act.error?.message}
+    >
+      {form.body}
+    </FormDialog>
+  );
+}
+
+/** เปิดจากหน้าที่มีแค่เลขที่จอง โหลดข้อมูลล่าสุดก่อนถาม ยอดเงินจะได้ไม่เก่า */
+export function BookingDialog({ id, ...ask }: AskProps & { id: string }) {
+  const booking = useBooking(id, { fresh: true });
+  if (booking.data && booking.isFetchedAfterMount)
+    return <ActionDialog b={booking.data} {...ask} />;
+  if (!booking.error) return null;
+  return (
+    <FormDialog
+      title="เปิดการจองไม่ได้"
+      submit="ลองใหม่"
+      onSubmit={() => void booking.refetch()}
+      onClose={ask.onClose}
+      busy={booking.isFetching}
+    >
+      <p>{booking.error.message}</p>
+    </FormDialog>
+  );
+}

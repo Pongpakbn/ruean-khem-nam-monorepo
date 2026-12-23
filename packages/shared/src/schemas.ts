@@ -20,13 +20,16 @@ const stayShape = {
   campGuests: z.int().min(0).max(200),
   extraBeds: z.int().min(0).max(20),
 };
+/** จำนวนคนที่มา ไม่มีผลกับราคา null คือยังไม่ได้ถาม */
+const people = z.int().min(0).max(200).nullable();
+const peopleShape = { adults: people, children: people };
 const contactShape = {
   guestName: z.string().trim().min(1, 'ใส่ชื่อผู้จอง').max(100),
   phone: phoneSchema,
   note: z.string().trim().max(1000),
 };
 
-type StayInput = z.infer<z.ZodObject<typeof stayShape>>;
+type StayInput = z.infer<z.ZodObject<typeof stayShape & typeof peopleShape>>;
 
 function checkStay(v: StayInput, ctx: z.RefinementCtx) {
   const add = (path: string, message: string) =>
@@ -35,16 +38,20 @@ function checkStay(v: StayInput, ctx: z.RefinementCtx) {
   if (nights < 1) add('checkOut', 'วันออกต้องอยู่หลังวันเข้าพัก');
   if (nights > MAX_NIGHTS) add('checkOut', `จองได้ครั้งละไม่เกิน ${MAX_NIGHTS} คืน`);
   if (!v.cabin && v.campGuests === 0) add('cabin', 'เลือกบ้านพักหรือลานกางเต็นท์ก่อน');
+  if (v.adults !== null && v.adults + (v.children ?? 0) < Math.max(1, v.campGuests))
+    add('adults', 'จำนวนคนที่มาน้อยกว่าคนกางเต็นท์');
   if (!v.cabin && v.extraBeds > 0) add('extraBeds', 'เตียงเสริมใช้ได้กับบ้านพักเท่านั้น');
 }
 
-export const staySchema = z.object(stayShape).superRefine(checkStay);
+export const staySchema = z.object({ ...stayShape, ...peopleShape }).superRefine(checkStay);
 
 export const newBookingSchema = z
   .strictObject({
     ...stayShape,
     ...contactShape,
     extraBeds: stayShape.extraBeds.default(0),
+    adults: people.default(null),
+    children: people.default(null),
     note: contactShape.note.default(''),
     source: z.enum(['phone', 'walk_in', 'other']).default('phone'),
     /** ลูกค้าประจำหรือคนรู้จัก ยืนยันเลยโดยไม่ต้องมัดจำ */
@@ -60,7 +67,7 @@ const payment = z.strictObject({ amount: amountSchema, method: methodSchema }).o
 
 export const editBookingSchema = z.strictObject({
   version,
-  ...z.object({ ...stayShape, ...contactShape }).partial().shape,
+  ...z.object({ ...stayShape, ...peopleShape, ...contactShape }).partial().shape,
 });
 export type EditBooking = z.infer<typeof editBookingSchema>;
 
@@ -72,6 +79,7 @@ export const bookingActionSchema = z.discriminatedUnion('action', [
     amount: amountSchema.optional(),
     method,
   }),
+  z.strictObject({ action: z.literal('receive_late'), version, amount: amountSchema, method }),
   z.strictObject({ action: z.literal('reject_slip'), version }),
   z.strictObject({ action: z.literal('waive_deposit'), version }),
   z.strictObject({ action: z.literal('extend_hold'), version }),

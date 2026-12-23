@@ -4,6 +4,7 @@ import { Button } from '@pongpakbn/ui';
 import type { Activity } from '@rkn/shared';
 import { useState } from 'react';
 import { actorName, dateTime, describeActivity } from '../_lib/format';
+import { EventTimeline, TimelineEvent } from './Timeline';
 import { Muted, TextLink } from './ui';
 
 /** ใครทำอะไรเมื่อไร ใหม่สุดก่อน */
@@ -17,13 +18,14 @@ export function History({
   withBooking?: boolean;
 }) {
   const [all, setAll] = useState(false);
+  const shown = all ? activity : activity.slice(0, limit);
   return (
     <>
-      <ol className="flex flex-col gap-stack-md">
-        {(all ? activity : activity.slice(0, limit)).map((a) => {
+      <EventTimeline>
+        {shown.map((a, i) => {
           const { title, detail } = describeActivity(a);
           return (
-            <li key={a.id}>
+            <TimelineEvent key={a.id} last={i === shown.length - 1}>
               <p className="text-label-md">
                 {title}
                 {withBooking && a.bookingId && (
@@ -37,10 +39,10 @@ export function History({
               <Muted>
                 {dateTime(a.at)} {actorName(a.actor)}
               </Muted>
-            </li>
+            </TimelineEvent>
           );
         })}
-      </ol>
+      </EventTimeline>
       {activity.length > limit && (
         <Button
           variant="ghost"

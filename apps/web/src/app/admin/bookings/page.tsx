@@ -11,11 +11,21 @@ import {
   SegmentedControl,
 } from '@pongpakbn/ui';
 import { type BookingStatus, type BookingView, STATUS_LABEL } from '@rkn/shared';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useDeferredValue, useMemo, useState } from 'react';
+import { NewBookingDrawer } from '../_components/BookingDrawer';
 import { Page, RowLink, rowsPressable, StatusBadge, Waiting } from '../_components/ui';
 import { useBookings } from '../_lib/api';
-import { baht, describeStay, nightsText, phoneText, shortDate, useNow } from '../_lib/format';
+import {
+  baht,
+  countPeople,
+  describePeople,
+  describeStay,
+  nightsText,
+  phoneText,
+  shortDate,
+  useNow,
+} from '../_lib/format';
 import { nextStep } from '../_lib/nextStep';
 
 type Group = 'active' | 'past' | 'ended';
@@ -62,6 +72,13 @@ const columnsAt = (now: number): ColumnDef<BookingView>[] => [
     meta: { hideOnMobile: true },
   },
   {
+    id: 'people',
+    header: 'จำนวนคน',
+    accessorFn: (b) => countPeople([b]).total,
+    cell: ({ row: { original: b } }) => describePeople(b) || 'ยังไม่ได้ใส่',
+    meta: { hideOnMobile: true },
+  },
+  {
     id: 'phone',
     header: 'เบอร์',
     accessorFn: (b) => b.phone,
@@ -94,6 +111,8 @@ const columnsAt = (now: number): ColumnDef<BookingView>[] => [
 
 export default function BookingsPage() {
   const now = useNow();
+  const router = useRouter();
+  const [adding, setAdding] = useState(false);
   const [group, setGroup] = useState<Group>('active');
   const [status, setStatus] = useState<BookingStatus | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -122,11 +141,8 @@ export default function BookingsPage() {
         className="mb-0"
         title="การจอง"
         action={
-          <Button asChild>
-            <Link href="/admin/bookings/new">
-              <PlusIcon size="sm" />
-              เพิ่มการจอง
-            </Link>
+          <Button iconStart={<PlusIcon size="sm" />} onClick={() => setAdding(true)}>
+            เพิ่มการจอง
           </Button>
         }
         tabs={
@@ -154,43 +170,49 @@ export default function BookingsPage() {
           }}
         />
       ) : (
-        <DataTable
-          key={group}
-          caption={`การจอง ${GROUPS.find((g) => g.value === group)?.label}`}
-          className={rowsPressable}
-          data={shown}
-          columns={columns}
-          getRowId={(b) => b.id}
-          pageSize={20}
-          toolbar={
-            <DataTableToolbar
-              search={{
-                label: 'ค้นหาการจอง',
-                placeholder: 'ชื่อ เบอร์ หรือเลขที่จอง',
-                value: search,
-                onChange: setSearch,
-              }}
-              filters={[
-                {
-                  id: 'status',
-                  label: 'สถานะ',
-                  value: status,
-                  onChange: (v) => setStatus(v as BookingStatus | 'all'),
-                  options: [
-                    { value: 'all', label: 'ทุกสถานะ' },
-                    ...statuses.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
-                  ],
-                },
-              ]}
-            />
-          }
-          empty={
-            q || status !== 'all' ? (
-              <EmptyState size="sm" variant="no-results" title="ไม่พบการจองที่ค้นหา" />
-            ) : (
-              <EmptyState size="sm" title="ไม่มีรายการในกลุ่มนี้" />
-            )
-          }
+        <div className="flex flex-col gap-stack-md">
+          <DataTableToolbar
+            search={{
+              label: 'ค้นหาการจอง',
+              placeholder: 'ชื่อ เบอร์ หรือเลขที่จอง',
+              value: search,
+              onChange: setSearch,
+            }}
+            filters={[
+              {
+                id: 'status',
+                label: 'สถานะ',
+                value: status,
+                onChange: (v) => setStatus(v as BookingStatus | 'all'),
+                options: [
+                  { value: 'all', label: 'ทุกสถานะ' },
+                  ...statuses.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+                ],
+              },
+            ]}
+          />
+          <DataTable
+            key={group}
+            caption={`การจอง ${GROUPS.find((g) => g.value === group)?.label}`}
+            className={rowsPressable}
+            data={shown}
+            columns={columns}
+            getRowId={(b) => b.id}
+            pageSize={20}
+            empty={
+              q || status !== 'all' ? (
+                <EmptyState size="sm" variant="no-results" title="ไม่พบการจองที่ค้นหา" />
+              ) : (
+                <EmptyState size="sm" title="ไม่มีรายการในกลุ่มนี้" />
+              )
+            }
+          />
+        </div>
+      )}
+      {adding && (
+        <NewBookingDrawer
+          onClose={() => setAdding(false)}
+          onSaved={(b) => router.push(`/admin/bookings/${b.id}`)}
         />
       )}
     </Page>

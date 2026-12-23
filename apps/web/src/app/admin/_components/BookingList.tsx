@@ -4,24 +4,14 @@ import { describeStay, nightsText, shortDate } from '../_lib/format';
 import { nextStep } from '../_lib/nextStep';
 import { RouterLink, StatusBadge } from './ui';
 
-export function BookingList({
-  bookings,
-  now,
-  onOpen,
-}: {
-  bookings: BookingView[];
-  now: number;
-  /** เปิดในหน้าเดิมแทนการเปลี่ยนหน้า */
-  onOpen?: (id: string) => void;
-}) {
+export function BookingList({ bookings, now }: { bookings: BookingView[]; now: number }) {
   return (
     <List className="-mx-inline-md">
       {bookings.map((b) => (
         <ListItem
           key={b.id}
-          {...(onOpen
-            ? { onClick: () => onOpen(b.id) }
-            : { href: `/admin/bookings/${b.id}`, linkAs: RouterLink })}
+          href={`/admin/bookings/${b.id}`}
+          linkAs={RouterLink}
           title={b.guestName}
           description={
             <>

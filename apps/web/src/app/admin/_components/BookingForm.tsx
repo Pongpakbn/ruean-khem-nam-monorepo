@@ -20,9 +20,10 @@ import {
   addMonths,
   type BookingDetail,
   editBookingSchema,
-  isDate,
+  hasLateMoney,
   newBookingSchema,
   nightsOf,
+  type People,
   phoneSchema,
   quote,
   type Rates,
@@ -31,7 +32,6 @@ import {
   type Stay,
   todayInThailand,
 } from '@rkn/shared';
-import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
@@ -45,9 +45,11 @@ import { baht, monthName, nightsText, shortDate, useNow } from '../_lib/format';
 import { monthRange, monthStart, type NightRange, pickNight } from '../_lib/nights';
 import { useWide } from '../_lib/useWide';
 import { MonthCard, MonthGrid, MonthNav } from './Month';
-import { ActionBar, Choices, Column, CountField, done, Split } from './ui';
+import { ActionBar, Choices, Column, CountField, done } from './ui';
 
-interface Draft extends Omit<Stay, 'checkIn' | 'checkOut'> {
+export type StayDates = Pick<Stay, 'checkIn' | 'checkOut'>;
+
+interface Draft extends Omit<Stay, 'checkIn' | 'checkOut'>, People {
   checkIn: string | null;
   checkOut: string | null;
   guestName: string;
@@ -160,28 +162,34 @@ function DateDrawer({
 export function BookingForm({
   settings,
   booking,
+  dates: asked = null,
+  onSaved,
+  onDirty,
 }: {
   settings: Settings;
   booking?: BookingDetail;
+  /** วันที่เลือกมาจากปฏิทินแล้ว */
+  dates?: StayDates | null;
+  onSaved: (b: BookingDetail) => void;
+  onDirty: () => void;
 }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const [asked] = useState(() => {
-    const checkIn = searchParams.get('in') ?? '';
-    const checkOut = searchParams.get('out') ?? '';
-    const ok = isDate(checkIn) && isDate(checkOut) && checkOut > checkIn;
-    return ok ? { checkIn, checkOut } : { checkIn: null, checkOut: null };
-  });
+  // โอนช้า วันเดิมอาจเป็นของคนอื่นแล้ว ให้เลือกวันใหม่เอง
+  const late = !!booking && hasLateMoney(booking);
   const [draft, setDraft] = useState<Draft>(
-    booking ?? {
-      ...asked,
-      cabin: true,
-      campGuests: 0,
-      extraBeds: 0,
-      guestName: '',
-      phone: '',
-      note: '',
-    },
+    booking
+      ? { ...booking, ...(late && { checkIn: null, checkOut: null }) }
+      : {
+          checkIn: asked?.checkIn ?? null,
+          checkOut: asked?.checkOut ?? null,
+          cabin: true,
+          campGuests: 0,
+          extraBeds: 0,
+          adults: null,
+          children: null,
+          guestName: '',
+          phone: '',
+          note: '',
+        },
   );
   const [source, setSource] = useState<'phone' | 'walk_in' | 'other'>('phone');
   const [waiveDeposit, setWaive] = useState(false);
@@ -191,6 +199,7 @@ export function BookingForm({
   const edit = useEditBooking(booking?.id ?? '');
   const up = (o: Partial<Draft>) => {
     setError(null);
+    onDirty();
     setDraft((d) => {
       const next = { ...d, ...o };
       return next.cabin ? next : { ...next, extraBeds: 0 };
@@ -217,6 +226,7 @@ export function BookingForm({
   const stayKeys = ['checkIn', 'checkOut', 'cabin', 'campGuests', 'extraBeds'] as const;
   const stayChanged = !booking || stayKeys.some((k) => booking[k] !== draft[k]);
   const total = stayChanged ? price?.total : booking.total;
+  const people = (draft.adults ?? 0) + (draft.children ?? 0);
   const saving = create.isPending || edit.isPending;
 
   // พาไปช่องที่ผิด
@@ -237,6 +247,10 @@ export function BookingForm({
       cabin: draft.cabin,
       campGuests: draft.campGuests,
       extraBeds: draft.extraBeds,
+      // 0 คนคือยังไม่ได้ใส่
+      ...(people > 0
+        ? { adults: draft.adults ?? 0, children: draft.children ?? 0 }
+        : { adults: null, children: null }),
       guestName: draft.guestName,
       phone: draft.phone,
       note: draft.note,
@@ -257,9 +271,9 @@ export function BookingForm({
       edit.mutate(
         { version: booking.version, ...fields },
         {
-          onSuccess: () => {
-            done('บันทึกแล้ว');
-            router.replace(`/admin/bookings/${booking.id}`);
+          onSuccess: (b) => {
+            done(late ? 'ย้ายวันและยืนยันการจองแล้ว' : 'บันทึกแล้ว');
+            onSaved(b);
           },
           onError: failed,
         },
@@ -270,7 +284,7 @@ export function BookingForm({
         {
           onSuccess: (b) => {
             done(waiveDeposit ? 'จองแล้ว' : 'กันวันไว้แล้ว รอมัดจำ');
-            router.replace(`/admin/bookings/${b.id}`);
+            onSaved(b);
           },
           onError: failed,
         },
@@ -348,6 +362,23 @@ export function BookingForm({
           onChange={(campGuests) => up({ campGuests })}
         />
       </SectionCard>
+      <SectionCard
+        title="มากี่คน"
+        description={people > 0 ? `รวม ${people} คน` : 'ไม่มีผลกับราคา ยังไม่รู้ก็มาใส่ทีหลังได้'}
+      >
+        <CountField
+          label="ผู้ใหญ่"
+          value={draft.adults ?? 0}
+          max={200}
+          onChange={(adults) => up({ adults })}
+        />
+        <CountField
+          label="เด็ก"
+          value={draft.children ?? 0}
+          max={200}
+          onChange={(children) => up({ children })}
+        />
+      </SectionCard>
       <SectionCard title="ผู้จอง">
         <Field label="ชื่อ" error={wrong('guestName')}>
           <Input
@@ -394,6 +425,7 @@ export function BookingForm({
         </Alert>
       )}
       <ActionBar
+        inDrawer
         title={total === undefined ? 'ยอดรวม' : `รวม ${baht(total)}`}
         hint={
           <>
@@ -411,21 +443,17 @@ export function BookingForm({
         }
       >
         <Button type="submit" loading={saving}>
-          {booking ? 'บันทึก' : waiveDeposit ? 'จองเลย' : 'กันวันไว้'}
+          {late ? 'ย้ายและยืนยัน' : booking ? 'บันทึก' : waiveDeposit ? 'จองเลย' : 'กันวันไว้'}
         </Button>
       </ActionBar>
     </>
   );
   return (
     <form ref={form} onSubmit={submit} noValidate>
-      {wide ? (
-        <Split>
-          <DateCard range={range} onRange={setRange} booking={booking} />
-          <Column>{fields}</Column>
-        </Split>
-      ) : (
-        <Column>{fields}</Column>
-      )}
+      <Column>
+        {wide && <DateCard range={range} onRange={setRange} booking={booking} />}
+        {fields}
+      </Column>
       {picking && !wide && (
         <DateDrawer
           range={range}

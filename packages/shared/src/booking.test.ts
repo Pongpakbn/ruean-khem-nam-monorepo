@@ -35,9 +35,10 @@ test('ปุ่มที่กดได้ขึ้นกับสถานะ',
     'cancel',
     'no_show',
     'receive_payment',
+    'pay_refund',
     'void_payment',
   ]);
-  expect(actionsFor('expired')).toEqual(['restore']);
+  expect(actionsFor('expired')).toEqual(['receive_late', 'restore', 'pay_refund', 'void_payment']);
 });
 
 test('เบอร์โทรเขียนต่างกันได้ค่าเดียวกัน', () => {

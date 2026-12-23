@@ -1,3 +1,4 @@
+import type { People } from './api.ts';
 import type { Stay } from './pricing.ts';
 
 // ข้อความที่ทั้งหน้าจอและ LINE ใช้เหมือนกัน
@@ -11,6 +12,13 @@ export const describeStay = (s: Pick<Stay, 'cabin' | 'extraBeds' | 'campGuests'>
   ]
     .filter(Boolean)
     .join(' + ');
+
+/** "3 คน (ผู้ใหญ่ 2 เด็ก 1)" ยังไม่ได้ถามจำนวนคนได้ข้อความว่าง */
+export const describePeople = ({ adults, children }: People): string => {
+  if (adults === null) return '';
+  const total = adults + (children ?? 0);
+  return children ? `${total} คน (ผู้ใหญ่ ${adults} เด็ก ${children})` : `ผู้ใหญ่ ${adults} คน`;
+};
 
 const short = new Intl.DateTimeFormat('th-TH', {
   weekday: 'short',

@@ -7,25 +7,45 @@ import {
   Button,
   EmptyState,
   ErrorState,
-  List,
-  ListItem,
   PageHeader,
   SectionCard,
-  SectionCardLink,
   Skeleton,
   StatCard,
   StatGrid,
 } from '@pongpakbn/ui';
-import { type BookingView, daysBetween, type TodayView, todayInThailand } from '@rkn/shared';
+import {
+  addDays,
+  type BookingView,
+  isWeekendNight,
+  nightsOf,
+  type TodayView,
+  todayInThailand,
+} from '@rkn/shared';
 import Link from 'next/link';
-import { useState } from 'react';
-import { MoneyChart } from './_components/MoneyChart';
-import { MonthCalendar } from './_components/MonthCalendar';
-import { Page, RouterLink } from './_components/ui';
-import { WaterCard } from './_components/WaterCard';
-import { useBookings, useToday } from './_lib/api';
-import { baht, describeStay, longDate, shortDate, useNow } from './_lib/format';
-import { moneyDue, todosOf } from './_lib/todos';
+import { type ReactNode, useState } from 'react';
+import { BookingDialog } from './_components/ActionDialog';
+import { BookingDrawer, NewBookingDrawer } from './_components/BookingDrawer';
+import type { StayDates } from './_components/BookingForm';
+import { MonthCard } from './_components/Month';
+import { Column, copyForGuest, Page, PhoneLink, ruled, TaskRow } from './_components/ui';
+import { useCalendar, useSettings, useToday } from './_lib/api';
+import {
+  baht,
+  countPeople,
+  describePeople,
+  describeStay,
+  longDate,
+  reminderMessage,
+  useNow,
+} from './_lib/format';
+import type { Asking } from './_lib/nextStep';
+import { monthRange, monthStart } from './_lib/nights';
+import { todosOf } from './_lib/todos';
+
+interface Handlers {
+  ask: (bookingId: string, asking: Asking) => void;
+  open: (bookingId: string) => void;
+}
 
 const names = (list: BookingView[]) => list.map((b) => b.guestName).join(', ');
 
@@ -36,80 +56,187 @@ function tonight({ staying, arriving }: TodayView): string {
   return 'คืนนี้ว่าง';
 }
 
-function Stats({ t }: { t: TodayView | undefined }) {
-  const due = t && moneyDue(t);
-  const cards: { href: string; label: string; value: string; hint: string }[] = [
+/** แยกผู้ใหญ่กับเด็ก และบอกถ้ามีกลุ่มที่ยังไม่ได้ใส่จำนวน ตัวเลขจะได้ไม่หลอก */
+function peopleHint(list: BookingView[]): string {
+  const { adults, children, total, unknown } = countPeople(list);
+  return [
+    total > 0 && `ผู้ใหญ่ ${adults} เด็ก ${children}`,
+    unknown > 0 && `${unknown} กลุ่มยังไม่ได้ใส่จำนวนคน`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function Stats({ t, today, now }: { t: TodayView | undefined; today: string; now: number }) {
+  const { from, to } = monthRange(monthStart(today));
+  const taken = useCalendar(from, to).data?.nights;
+  const nights = new Set(taken?.map((n) => n.night));
+  const weekendLeft = nightsOf(today, addDays(to, 1)).filter(
+    (night) => isWeekendNight(night) && !nights.has(night),
+  ).length;
+  const tonight = t ? [...t.staying, ...t.arriving] : [];
+  const todos = t ? todosOf(t, now) : [];
+  const money = todos.filter((d) => d.money).length;
+  const cards = [
     {
-      href: '/admin/calendar',
-      label: 'คืนที่มีคนจอง',
-      value: t ? `${t.month.nightsBooked} คืน` : '',
-      hint: t ? `จาก ${t.month.nightsInMonth} คืนในเดือนนี้` : '',
+      label: 'พักคืนนี้',
+      value: tonight.length > 0 ? `${countPeople(tonight).total || '?'} คน` : 'ว่าง',
+      hint: tonight.length > 0 ? peopleHint(tonight) : 'ยังไม่มีคนจองคืนนี้',
     },
     {
-      href: '/admin/money',
-      label: 'รับเดือนนี้',
-      value: t ? baht(t.month.income) : '',
-      hint: 'เงินที่เข้ามาจริง',
+      label: 'เข้าและออกวันนี้',
+      value: `เข้า ${t?.arriving.length ?? 0} ออก ${t?.leaving.length ?? 0}`,
+      hint: t?.arriving.length ? `คนเข้า ${peopleHint(t.arriving)}` : 'ไม่มีกลุ่มเข้าใหม่',
     },
     {
-      href: '/admin/money',
-      label: 'เหลือเดือนนี้',
-      value: t ? baht(t.month.profit) : '',
-      hint: t ? `จ่ายไป ${baht(t.month.expense)}` : '',
+      label: 'เดือนนี้จองแล้ว',
+      value: `${t?.month.nightsBooked ?? 0}/${t?.month.nightsInMonth ?? 0} คืน`,
+      hint: taken && (weekendLeft > 0 ? `ศุกร์เสาร์ยังว่าง ${weekendLeft} คืน` : 'ศุกร์เสาร์เต็มแล้ว'),
     },
     {
-      href: '/admin/bookings',
-      label: 'ต้องเก็บตอนนี้',
-      value: due ? baht(due.collect) : '',
-      hint: due
-        ? due.refund > 0
-          ? `และต้องคืนลูกค้า ${baht(due.refund)}`
-          : due.deposits > 0
-            ? `เป็นมัดจำ ${baht(due.deposits)}`
-            : 'ไม่มีเงินที่ต้องคืน'
-        : '',
+      label: 'รอคุณจัดการ',
+      value: `${todos.length} เรื่อง`,
+      hint: money > 0 ? `เรื่องเงิน ${money} เรื่อง` : 'ไม่มีเรื่องเงินค้าง',
     },
   ];
   return (
-    <StatGrid columns={4} aria-label="สรุปเดือนนี้">
-      {cards.map(({ href, ...card }) => (
-        <Link
-          key={card.label}
-          href={href}
-          className="wds-focus-ring rounded-container-md transition-shadow duration-fast hover:shadow-raised"
-        >
-          <StatCard {...card} loading={!t} className="h-full" />
-        </Link>
+    <StatGrid columns={4} aria-label="ภาพรวมวันนี้">
+      {cards.map((card) => (
+        <StatCard key={card.label} {...card} loading={!t} />
       ))}
     </StatGrid>
+  );
+}
+
+/** ทั้งเดือน กดชื่อเพื่อดูการจอง กดคืนว่างเพื่อเพิ่มการจอง */
+function MonthOverview({
+  today,
+  open,
+  add,
+}: {
+  today: string;
+  open: Handlers['open'];
+  add: (dates: StayDates) => void;
+}) {
+  const [month, setMonth] = useState(monthStart(today));
+  const { from, to } = monthRange(month);
+  const calendar = useCalendar(from, to);
+  return (
+    <MonthCard
+      detailed
+      month={month}
+      onMonth={setMonth}
+      today={today}
+      calendar={calendar}
+      press={(night, t) => {
+        const id = t?.bookingId;
+        if (id) return () => open(id);
+        if (night < today || !calendar.data) return null;
+        return t
+          ? `/admin/calendar?month=${month.slice(0, 7)}`
+          : () => add({ checkIn: night, checkOut: addDays(night, 1) });
+      }}
+    />
+  );
+}
+
+function Guests({ t, now, ask, open }: Handlers & { t: TodayView | undefined; now: number }) {
+  const settings = useSettings();
+  const row = (b: BookingView, when: string, action?: ReactNode) => (
+    <TaskRow
+      key={b.id}
+      href={`/admin/bookings/${b.id}`}
+      onOpen={() => open(b.id)}
+      title={b.guestName}
+      badge={<Badge>{when}</Badge>}
+      actions={action}
+    >
+      <p>{describePeople(b) || 'ยังไม่ได้ใส่จำนวนคน'}</p>
+      <p>
+        {describeStay(b)}
+        {b.balance > 0 && ` เก็บอีก ${baht(b.balance)}`}
+      </p>
+      <PhoneLink phone={b.phone} />
+    </TaskRow>
+  );
+  const button = (b: BookingView, label: string, asking: Asking) => (
+    <Button variant="secondary" size="sm" onClick={() => ask(b.id, asking)}>
+      {label}
+    </Button>
+  );
+  const rows = t && [
+    ...t.leaving.map((b) => row(b, 'ออกวันนี้', button(b, 'ออกแล้ว', 'check_out'))),
+    ...t.arriving.map((b) => row(b, 'เข้าวันนี้', button(b, 'เข้าพักแล้ว', 'check_in'))),
+    ...t.staying.map((b) => row(b, 'พักอยู่')),
+    ...t.tomorrow.map((b) =>
+      row(
+        b,
+        'เข้าพรุ่งนี้',
+        settings.data && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void copyForGuest(reminderMessage(b, settings.data, t.water, now))}
+          >
+            คัดลอกข้อความ
+          </Button>
+        ),
+      ),
+    ),
+  ];
+  return (
+    <SectionCard title="วันนี้และพรุ่งนี้">
+      {!rows ? (
+        <Skeleton lines={3} />
+      ) : rows.length > 0 ? (
+        <ul className={ruled}>{rows}</ul>
+      ) : (
+        <EmptyState size="sm" icon={<BedDoubleIcon />} title="ไม่มีใครเข้าหรือออก" />
+      )}
+    </SectionCard>
   );
 }
 
 /** รายการยาวดันอย่างอื่นตกจอ จึงแสดงเท่านี้ก่อน */
 const TODO_LIMIT = 5;
 
-function Todos({ t, now }: { t: TodayView | undefined; now: number }) {
+function Todos({ t, now, ask, open }: Handlers & { t: TodayView | undefined; now: number }) {
   const [all, setAll] = useState(false);
   const todos = t && todosOf(t, now);
   return (
-    <SectionCard title={todos?.length ? `ต้องทำ ${todos.length} เรื่อง` : 'ต้องทำ'}>
+    <SectionCard title={todos?.length ? `รอคุณจัดการ ${todos.length} เรื่อง` : 'รอคุณจัดการ'}>
       {!todos ? (
-        <Skeleton lines={5} />
+        <Skeleton lines={3} />
       ) : todos.length > 0 ? (
         <>
-          <List className="-mx-inline-md">
-            {(all ? todos : todos.slice(0, TODO_LIMIT)).map((d) => (
-              <ListItem
+          <ul className={ruled}>
+            {(all ? todos : todos.slice(0, TODO_LIMIT)).map(({ action, ...d }) => (
+              <TaskRow
                 key={d.key}
                 href={d.href}
-                linkAs={RouterLink}
+                onOpen={d.bookingId ? () => open(d.bookingId ?? '') : undefined}
                 title={d.title}
-                description={d.detail}
-                meta={d.money && <Badge tone="warning">{d.money}</Badge>}
-                chevron={false}
-              />
+                badge={d.money && <Badge tone="warning">{d.money}</Badge>}
+                actions={
+                  'ask' in action ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => ask(action.bookingId, action.ask)}
+                    >
+                      {action.label}
+                    </Button>
+                  ) : (
+                    <Button asChild variant="secondary" size="sm">
+                      <Link href={action.href}>{action.label}</Link>
+                    </Button>
+                  )
+                }
+              >
+                {d.detail}
+              </TaskRow>
             ))}
-          </List>
+          </ul>
           {todos.length > TODO_LIMIT && (
             <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>
               {all ? 'ย่อรายการ' : `ดูอีก ${todos.length - TODO_LIMIT} เรื่อง`}
@@ -123,84 +250,24 @@ function Todos({ t, now }: { t: TodayView | undefined; now: number }) {
   );
 }
 
-function Guests({ t, today }: { t: TodayView | undefined; today: string }) {
-  const upcoming = useBookings('upcoming');
-  const now = t
-    ? [
-        ...t.leaving.map((b) => [b, 'ออกวันนี้'] as const),
-        ...t.staying.map((b) => [b, 'พักอยู่'] as const),
-        ...t.arriving.map((b) => [b, 'เข้าวันนี้'] as const),
-      ]
-    : [];
-  const next = (upcoming.data ?? [])
-    .filter((b) => b.status === 'confirmed' && b.checkIn > today)
-    .slice(0, 4)
-    .map((b) => {
-      const days = daysBetween(today, b.checkIn);
-      return [b, days === 1 ? 'พรุ่งนี้' : `อีก ${days} วัน`] as const;
-    });
-  const rows = [...now, ...next];
-  return (
-    <SectionCard
-      title="คนเข้าพัก"
-      action={
-        <SectionCardLink href="/admin/bookings" as={RouterLink}>
-          ทั้งหมด
-        </SectionCardLink>
-      }
-    >
-      {!t || upcoming.isPending ? (
-        <Skeleton lines={5} />
-      ) : upcoming.isError && !upcoming.data ? (
-        <ErrorState
-          size="sm"
-          title="โหลดรายการไม่ได้"
-          description={upcoming.error.message}
-          onRetry={() => void upcoming.refetch()}
-        />
-      ) : rows.length > 0 ? (
-        <List className="-mx-inline-md">
-          {rows.map(([b, when], i) => (
-            <ListItem
-              key={b.id}
-              href={`/admin/bookings/${b.id}`}
-              linkAs={RouterLink}
-              title={b.guestName}
-              description={`${shortDate(b.checkIn)} ถึง ${shortDate(b.checkOut)}, ${describeStay(b)}`}
-              meta={i < now.length ? <Badge emphasis="solid">{when}</Badge> : when}
-              chevron={false}
-            />
-          ))}
-        </List>
-      ) : (
-        <EmptyState
-          size="sm"
-          icon={<BedDoubleIcon />}
-          title="ยังไม่มีกลุ่มที่จองไว้"
-          description="กดคืนว่างในปฏิทินเพื่อเพิ่มการจอง"
-        />
-      )}
-    </SectionCard>
-  );
-}
-
 export default function DashboardPage() {
   const now = useNow();
   const query = useToday();
+  const [asking, setAsking] = useState<{ id: string; asking: Asking } | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState<{ dates?: StayDates } | null>(null);
   const t = query.data;
   const today = t?.date ?? todayInThailand(now);
+  const handlers: Handlers = { ask: (id, asking) => setAsking({ id, asking }), open: setOpenId };
   return (
-    <Page>
+    <Page full>
       <PageHeader
         className="mb-0"
         title={longDate(today)}
         description={t && tonight(t)}
         action={
-          <Button asChild>
-            <Link href="/admin/bookings/new">
-              <PlusIcon size="sm" />
-              เพิ่มการจอง
-            </Link>
+          <Button iconStart={<PlusIcon size="sm" />} onClick={() => setAdding({})}>
+            เพิ่มการจอง
           </Button>
         }
       />
@@ -219,20 +286,36 @@ export default function DashboardPage() {
         ))}
       {(t || !query.isError) && (
         <>
-          <Stats t={t} />
+          <Stats t={t} today={today} now={now} />
           <div className="grid items-start gap-inline-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <div className="flex flex-col gap-inline-lg max-lg:order-last">
-              <MonthCalendar key={today} today={today} />
-              <MoneyChart month={today.slice(0, 7)} />
+            {/* มือถือเห็นคนเข้าออกวันนี้ก่อน แล้วค่อยเลื่อนลงไปดูปฏิทิน */}
+            <div className="max-lg:order-last">
+              <MonthOverview
+                key={today}
+                today={today}
+                open={setOpenId}
+                add={(dates) => setAdding({ dates })}
+              />
             </div>
-            <div className="flex flex-col gap-inline-lg">
-              <Todos t={t} now={now} />
-              <Guests t={t} today={today} />
-              {t && <WaterCard water={t.water} />}
-            </div>
+            <Column>
+              <Guests t={t} now={now} {...handlers} />
+              <Todos t={t} now={now} {...handlers} />
+            </Column>
           </div>
         </>
       )}
+      {openId && <BookingDrawer id={openId} onClose={() => setOpenId(null)} />}
+      {adding && (
+        <NewBookingDrawer
+          dates={adding.dates}
+          onClose={() => setAdding(null)}
+          onSaved={(b) => {
+            setAdding(null);
+            setOpenId(b.id);
+          }}
+        />
+      )}
+      {asking && <BookingDialog {...asking} onClose={() => setAsking(null)} />}
     </Page>
   );
 }

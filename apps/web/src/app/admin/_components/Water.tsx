@@ -15,12 +15,12 @@ import {
   Radio,
   RadioGroup,
   SectionCard,
-  toast,
 } from '@pongpakbn/ui';
 import { type TodayView, WATER_LABEL, WATER_LEVELS, type WaterLevel } from '@rkn/shared';
 import { useState } from 'react';
-import { useReportWater } from '../_lib/api';
+import { useReportWater, useToday } from '../_lib/api';
 import { actorName, dateTime } from '../_lib/format';
+import { done, Muted, Waiting } from './ui';
 
 type Water = TodayView['water'];
 
@@ -42,7 +42,7 @@ function WaterForm({ water, onDone }: { water: Water; onDone: () => void }) {
             { level, note },
             {
               onSuccess: () => {
-                toast({ tone: 'success', title: 'อัปเดตสภาพน้ำแล้ว' });
+                done('อัปเดตสภาพน้ำแล้ว');
                 onDone();
               },
             },
@@ -85,27 +85,35 @@ function WaterForm({ water, onDone }: { water: Water; onDone: () => void }) {
   );
 }
 
-export function WaterCard({ water }: { water: Water }) {
+/** อยู่ในข้อความเตือนก่อนมา และจะขึ้นบนเว็บลูกค้า */
+export function WaterCard() {
+  const today = useToday();
   const [open, setOpen] = useState(false);
+  const water = today.data?.water ?? null;
   return (
     <SectionCard
       title="สภาพน้ำ"
+      description="ใช้ในข้อความเตือนก่อนเข้าพัก ถ้าอัปเดตไว้ไม่เกิน 1 วัน"
       action={
-        <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
-          อัปเดต
-        </Button>
+        today.data && (
+          <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+            อัปเดต
+          </Button>
+        )
       }
     >
-      {water ? (
+      {!today.data ? (
+        <Waiting error={today.error} retry={() => void today.refetch()} lines={1} />
+      ) : water ? (
         <div>
-          <p className="text-heading-md">{WATER_LABEL[water.level]}</p>
-          {water.note && <p className="text-body-md">{water.note}</p>}
-          <p className="text-body-sm text-text-secondary">
+          <p className="text-label-lg">{WATER_LABEL[water.level]}</p>
+          {water.note && <p>{water.note}</p>}
+          <Muted>
             {dateTime(water.at)} {actorName(water.actor)}
-          </p>
+          </Muted>
         </div>
       ) : (
-        <p className="text-body-md text-text-secondary">ยังไม่เคยอัปเดต</p>
+        <Muted>ยังไม่เคยบันทึก</Muted>
       )}
       <Modal open={open} onOpenChange={setOpen}>
         {open && <WaterForm water={water} onDone={() => setOpen(false)} />}

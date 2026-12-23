@@ -87,7 +87,7 @@ export function Shell({ children }: { children: ReactNode }) {
           },
         ]}
       />
-      <Toaster position="top-center" />
+      <Toaster position="bottom-end" />
     </SidebarFrame>
   );
 }

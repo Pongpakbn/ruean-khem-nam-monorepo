@@ -89,6 +89,8 @@ export async function runBatch(
     }
     if (rule === 'booking_version')
       throw new AppError('stale', 'รายการนี้เพิ่งถูกแก้ไป เปิดดูใหม่ก่อนแก้อีกครั้ง');
+    if (rule === 'item_quantity')
+      throw new AppError('stale', 'จำนวนของเพิ่งเปลี่ยน ปิดแล้วเปิดดูใหม่ก่อนแก้อีกครั้ง');
     if (rule && RULES[rule]) throw new AppError('not_allowed', RULES[rule]);
     throw error;
   }

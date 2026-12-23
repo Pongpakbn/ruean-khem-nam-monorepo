@@ -5,7 +5,13 @@ import type { Rates, Stay } from './pricing.ts';
 
 // รูปแบบข้อมูลที่ api ส่งให้หน้าจอ ทั้งสองฝั่งใช้ type เดียวกัน
 
-export interface BookingView extends Stay {
+/** จำนวนคนที่มา null คือยังไม่ได้ถาม */
+export interface People {
+  adults: number | null;
+  children: number | null;
+}
+
+export interface BookingView extends Stay, People {
   id: string;
   version: number;
   customerId: number;
@@ -75,6 +81,8 @@ export interface CalendarNight {
   bookingId: string | null;
   guestName: string | null;
   status: BookingStatus | null;
+  /** มีเฉพาะคืนที่มีคนจอง */
+  stay: (Pick<Stay, 'cabin' | 'extraBeds' | 'campGuests'> & People) | null;
 }
 
 export interface AdminCalendar {

@@ -3,9 +3,12 @@
 import {
   Alert,
   Button,
+  Card,
   DatePicker,
   Field,
   Input,
+  List,
+  ListItem,
   PageHeader,
   SectionCard,
   Switch,
@@ -23,7 +26,7 @@ import {
   todayInThailand,
 } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { History } from '../_components/History';
 import {
   Column,
@@ -36,9 +39,9 @@ import {
   PhotoField,
   Problem,
   ruled,
-  Split,
   Waiting,
 } from '../_components/ui';
+import { WaterCard } from '../_components/Water';
 import {
   messageOf,
   useActivity,
@@ -55,6 +58,7 @@ import {
   useUpload,
 } from '../_lib/api';
 import { baht, dateTime, longDate, SETTING_LABEL, useNow } from '../_lib/format';
+import { useWide } from '../_lib/useWide';
 
 type Key = keyof Settings;
 type Item = { key: Key; unit?: string; hint?: string };
@@ -83,7 +87,11 @@ const SECTIONS = {
       { key: 'cabinPrice', unit: 'บาท' },
       { key: 'campPrice', unit: 'บาท' },
       { key: 'campPeakMinimum', unit: 'บาท', hint: 'คืนศุกร์ เสาร์ และวันหยุดที่ตั้งไว้' },
-      { key: 'extraBedPrice', unit: 'บาท' },
+      {
+        key: 'extraBedPrice',
+        unit: 'บาท',
+        hint: 'การจองที่ยังรอราคาเตียงเสริมจะคิดราคานี้ให้เอง มัดจำเท่าเดิม',
+      },
       { key: 'extraBedCount', unit: 'เตียง' },
       { key: 'campMaxGuests', unit: 'คน' },
     ],
@@ -324,7 +332,7 @@ function Line({ settings }: { settings: Settings }) {
       )}
       <Switch
         label={SETTING_LABEL.notifyMorning}
-        description="ใครเข้า ใครออก เก็บเงินเท่าไร และของใกล้หมด"
+        description="ใครเข้า ใครออก เก็บเงินเท่าไร และสลิปที่รอตรวจ"
         checked={settings.notifyMorning}
         onCheckedChange={(notifyMorning) => set({ notifyMorning })}
       />
@@ -472,60 +480,100 @@ function RecentHistory() {
   );
 }
 
-const TABS = [
-  ['rates', 'ราคาและมัดจำ'],
-  ['bank', 'รับโอนและแจ้งเตือน'],
-  ['holidays', 'วันหยุด'],
-  ['site', 'เว็บลูกค้า'],
-  ['log', 'คนและประวัติ'],
-] as const;
+const TABS: { id: string; label: string; content: (settings: Settings) => ReactNode }[] = [
+  {
+    id: 'rates',
+    label: 'ราคาและมัดจำ',
+    content: (s) => (
+      <>
+        <Section settings={s} section={SECTIONS.rates} />
+        <Section settings={s} section={SECTIONS.deposit} />
+      </>
+    ),
+  },
+  {
+    id: 'bank',
+    label: 'รับโอนและแจ้งเตือน',
+    content: (s) => (
+      <>
+        <Section settings={s} section={SECTIONS.bank} />
+        <Line settings={s} />
+      </>
+    ),
+  },
+  { id: 'holidays', label: 'วันหยุด', content: () => <Holidays /> },
+  {
+    id: 'site',
+    label: 'เว็บลูกค้า',
+    content: (s) => (
+      <>
+        <WaterCard />
+        <Section settings={s} section={SECTIONS.site} />
+        <Photos />
+      </>
+    ),
+  },
+  {
+    id: 'log',
+    label: 'คนและประวัติ',
+    content: () => (
+      <>
+        <RecentHistory />
+        <People />
+      </>
+    ),
+  },
+];
+const DEFAULT_TAB = 'rates';
+
+/** จอคอมเมนูอยู่ซ้าย เนื้อหาอยู่ขวา มือถือเป็นแท็บด้านบน */
+function Sections({ settings }: { settings: Settings }) {
+  const asked = useSearchParams().get('tab');
+  const wide = useWide();
+  const tab = TABS.find((t) => t.id === asked)?.id ?? DEFAULT_TAB;
+  const open = (id: string) => window.history.replaceState(null, '', `/admin/settings?tab=${id}`);
+  if (!wide)
+    return (
+      <Tabs value={tab} onValueChange={open}>
+        <TabsList aria-label="หมวดตั้งค่า">
+          {TABS.map(({ id, label }) => (
+            <TabsTrigger key={id} value={id}>
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {TABS.map(({ id, content }) => (
+          <TabsContent key={id} value={id}>
+            <Column>{content(settings)}</Column>
+          </TabsContent>
+        ))}
+      </Tabs>
+    );
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,3fr)] items-start gap-inline-lg">
+      <Card padding="sm">
+        <nav aria-label="หมวดตั้งค่า">
+          <List divided={false}>
+            {TABS.map(({ id, label }) => (
+              <ListItem key={id} title={label} current={id === tab} onClick={() => open(id)} />
+            ))}
+          </List>
+        </nav>
+      </Card>
+      <Column key={tab}>{TABS.find((t) => t.id === tab)?.content(settings)}</Column>
+    </div>
+  );
+}
 
 export default function SettingsPage() {
-  const asked = useSearchParams().get('tab');
   const settings = useSettings();
-  const data = settings.data;
   return (
     <Page>
       <PageHeader className="mb-0" title="ตั้งค่า" />
-      {!data ? (
-        <Waiting error={settings.error} retry={() => void settings.refetch()} />
+      {settings.data ? (
+        <Sections settings={settings.data} />
       ) : (
-        <Tabs defaultValue={TABS.some(([k]) => k === asked) && asked ? asked : 'rates'}>
-          <TabsList aria-label="หมวดตั้งค่า">
-            {TABS.map(([value, label]) => (
-              <TabsTrigger key={value} value={value}>
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <TabsContent value="rates">
-            <Column>
-              <Section settings={data} section={SECTIONS.rates} />
-              <Section settings={data} section={SECTIONS.deposit} />
-            </Column>
-          </TabsContent>
-          <TabsContent value="bank">
-            <Split>
-              <Section settings={data} section={SECTIONS.bank} />
-              <Line settings={data} />
-            </Split>
-          </TabsContent>
-          <TabsContent value="holidays">
-            <Holidays />
-          </TabsContent>
-          <TabsContent value="site">
-            <Split>
-              <Section settings={data} section={SECTIONS.site} />
-              <Photos />
-            </Split>
-          </TabsContent>
-          <TabsContent value="log">
-            <Split>
-              <RecentHistory />
-              <People />
-            </Split>
-          </TabsContent>
-        </Tabs>
+        <Waiting error={settings.error} retry={() => void settings.refetch()} />
       )}
     </Page>
   );

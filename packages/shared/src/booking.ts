@@ -26,6 +26,7 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
 
 export const BOOKING_ACTIONS = [
   'receive_deposit',
+  'receive_late',
   'reject_slip',
   'waive_deposit',
   'extend_hold',
@@ -43,6 +44,8 @@ export type BookingAction = (typeof BOOKING_ACTIONS)[number];
 /** สถานะที่กดแต่ละอย่างได้ */
 const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   receive_deposit: ['pending_deposit', 'pending_review'],
+  // โอนมาหลังหมดเวลา เก็บยอดไว้ก่อน แล้วค่อยนำกลับมา ย้ายวัน หรือคืนเงิน
+  receive_late: ['expired'],
   // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่
   reject_slip: ['pending_review'],
   waive_deposit: ['pending_deposit', 'pending_review'],
@@ -54,8 +57,9 @@ const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   // แก้การกดพลาด หรือลูกค้าที่หมดเวลาแล้วกลับมาโอน
   restore: ['expired', 'cancelled', 'no_show', 'checked_in', 'checked_out'],
   receive_payment: ['confirmed', 'checked_in', 'checked_out'],
-  pay_refund: ['cancelled', 'no_show'],
-  void_payment: ['confirmed', 'checked_in', 'checked_out', 'cancelled', 'no_show'],
+  // ยังไม่ยกเลิกก็คืนได้ เมื่อลดคืนหรือลดคนแล้วเงินที่รับไว้เกินยอดใหม่
+  pay_refund: ['confirmed', 'checked_in', 'checked_out', 'expired', 'cancelled', 'no_show'],
+  void_payment: ['confirmed', 'checked_in', 'checked_out', 'expired', 'cancelled', 'no_show'],
 };
 
 export const canDo = (action: BookingAction, status: BookingStatus): boolean =>
@@ -67,6 +71,10 @@ export const actionsFor = (status: BookingStatus): BookingAction[] =>
 /** แก้วัน จำนวนคน หรือข้อมูลติดต่อได้เฉพาะรายการที่ยังไม่จบ */
 export const canEdit = (status: BookingStatus): boolean =>
   ['pending_deposit', 'pending_review', 'confirmed', 'checked_in'].includes(status);
+
+/** หมดเวลาแล้วแต่มีเงินลูกค้าอยู่กับเรา ย้ายไปวันอื่นได้โดยไม่ต้องโอนใหม่ */
+export const hasLateMoney = (b: { status: BookingStatus; paid: number }): boolean =>
+  b.status === 'expired' && b.paid > 0;
 
 export interface CancellationPolicy {
   rule: 'full_refund' | 'move_once' | 'no_refund';
@@ -98,12 +106,15 @@ export function cancellationPolicy(
   return { rule: 'no_refund', refund: 0, canMove: false, moveUntil: null };
 }
 
-/** ยอดที่ต้องคืนเมื่อยกเลิก ค่าที่พักที่จ่ายล่วงหน้าเกินมัดจำคืนเสมอ */
+/**
+ * ยอดที่ต้องคืนเมื่อยกเลิก ค่าที่พักที่จ่ายล่วงหน้าเกินมัดจำคืนเสมอ
+ * เคยคืนเงินที่รับเกินไปแล้ว ยอดที่รับอาจเหลือน้อยกว่ามัดจำ จึงต้องไม่ให้ติดลบ
+ */
 export const refundOnCancel = (
   by: 'guest' | 'us',
   b: { paid: number; depositPaid: number },
   policy: Pick<CancellationPolicy, 'refund'>,
-): number => (by === 'us' ? b.paid : policy.refund + (b.paid - b.depositPaid));
+): number => (by === 'us' ? b.paid : Math.max(0, policy.refund + (b.paid - b.depositPaid)));
 
 /** เวลาที่ต้องโอนมัดจำให้ทัน (มิลลิวินาที) */
 export function holdUntil(

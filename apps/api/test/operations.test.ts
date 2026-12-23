@@ -4,7 +4,18 @@ import { getDb } from '../src/db.ts';
 import { cleanUp } from '../src/files.ts';
 import { runJobs } from '../src/jobs.ts';
 import { publicApi } from '../src/public.ts';
-import { act, admin, book, booking, download, guest, line, mustAct, upload } from './client.ts';
+import {
+  act,
+  admin,
+  book,
+  booking,
+  download,
+  guest,
+  line,
+  mustAct,
+  unavailable,
+  upload,
+} from './client.ts';
 
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 const JPG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
@@ -21,6 +32,7 @@ beforeEach(() => {
   at('2027-01-10T12:00:00+07:00');
   line.sent = [];
   line.status = 200;
+  line.broken = '';
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -89,6 +101,101 @@ describe('เงิน', () => {
     // กดผิด เอาออกได้ แล้วกลับไปเป็นต้องคืนเหมือนเดิม
     b = await mustAct(b, 'void_payment', { paymentId: b.payments.at(-1).id });
     expect(b).toMatchObject({ refundedOn: null, paid: 800, refundDue: 300 });
+  });
+
+  test('ลดคืนหลังจ่ายครบ คืนส่วนเกินได้ กดผิดถอยได้ และยกเลิกทีหลังยอดคืนไม่ติดลบ', async () => {
+    let b = await mustAct(await book({ checkOut: '2027-01-23' }), 'receive_deposit');
+    expect((await act(b, 'pay_refund')).status).toBe(409);
+    b = await mustAct(b, 'receive_payment', { kind: 'balance', amount: 1500 });
+    b = await ok('PATCH', `/bookings/${b.id}`, { version: b.version, checkOut: '2027-01-21' });
+    expect(b).toMatchObject({ total: 1000, paid: 3000, balance: -2000, depositPaid: 1500 });
+    expect((await ok('GET', '/today')).refunds).toMatchObject([{ id: b.id }]);
+    b = await mustAct(b, 'pay_refund', { method: 'cash' });
+    expect(b).toMatchObject({ status: 'confirmed', paid: 1000, balance: 0, refundedOn: null });
+    expect(b.payments.at(-1)).toMatchObject({ kind: 'refund', amount: 2000, method: 'cash' });
+    expect((await act(b, 'pay_refund')).status).toBe(409);
+    expect((await ok('GET', '/today')).refunds).toEqual([]);
+    b = await mustAct(b, 'void_payment', { paymentId: b.payments.at(-1).id });
+    expect(b).toMatchObject({ status: 'confirmed', paid: 3000, balance: -2000 });
+    b = await mustAct(b, 'pay_refund');
+    // เหลือเงินที่รับ 1,000 น้อยกว่ามัดจำเดิม 1,500
+    at('2027-01-20T12:00:00+07:00');
+    b = await mustAct(b, 'cancel', { by: 'guest' });
+    expect(b).toMatchObject({ refundDue: 0 });
+    // เอารายการคืนออกหลังยกเลิกไม่ได้ ต้องนำกลับมาก่อน ยอดที่ต้องคืนจึงไม่หาย
+    const refund = { paymentId: b.payments.at(-1).id };
+    expect((await act(b, 'void_payment', refund)).status).toBe(409);
+    b = await mustAct(b, 'restore');
+    expect(await mustAct(b, 'void_payment', refund)).toMatchObject({ paid: 3000, balance: -2000 });
+  });
+
+  describe('โอนหลังหมดเวลา', () => {
+    const lateBooking = async () => {
+      const b = await book();
+      at('2027-01-10T15:00:00+07:00');
+      const expired = await ok('GET', `/bookings/${b.id}`);
+      expect((await act(expired, 'pay_refund')).status).toBe(409);
+      expect((await act(expired, 'receive_late', { amount: 1001 })).status).toBe(400);
+      return mustAct(expired, 'receive_late', { amount: 500, method: 'transfer' });
+    };
+    const move = (b: { id: string; version: number }, o: object) =>
+      admin('PATCH', `/bookings/${b.id}`, { version: b.version, ...o });
+
+    test('วันเดิมยังว่าง นำกลับมาแล้วเป็นจองแล้วโดยไม่ต้องโอนใหม่', async () => {
+      const b = await lateBooking();
+      expect(b).toMatchObject({ status: 'expired', paid: 500, depositPaid: 500, editable: true });
+      expect(await unavailable()).toEqual([]);
+      expect(await mustAct(b, 'restore')).toMatchObject({ status: 'confirmed', balance: 500 });
+      expect(await unavailable()).toEqual(['2027-01-20']);
+      expect((await ok('GET', '/today')).refunds).toEqual([]);
+    });
+
+    test('คนอื่นได้วันเดิมไปแล้ว ย้ายไปวันอื่นด้วยเงินก้อนเดิม', async () => {
+      const b = await lateBooking();
+      const other = await book({ phone: '0899999999' });
+      expect((await act(b, 'restore')).body.error.code).toBe('night_taken');
+      expect((await move(b, { note: 'x' })).status).toBe(400);
+      expect((await move(b, { checkOut: '2027-01-22' })).body.error.code).toBe('night_taken');
+      const moved = await move(b, { checkIn: '2027-02-01', checkOut: '2027-02-02' });
+      expect(moved.body).toMatchObject({
+        status: 'confirmed',
+        paid: 500,
+        balance: 500,
+        lateMoves: 0,
+        originalCheckIn: '2027-02-01',
+      });
+      expect(await unavailable()).toEqual(['2027-01-20', '2027-02-01']);
+      expect((await ok('GET', `/bookings/${other.id}`)).status).toBe('pending_deposit');
+    });
+
+    test('คืนเงินได้ ขึ้นในวันนี้จนกว่าจะคืน กดผิดถอยได้ และคืนแล้วย้ายวันไม่ได้', async () => {
+      let b = await lateBooking();
+      expect((await ok('GET', '/today')).refunds).toMatchObject([{ id: b.id }]);
+      expect((await upload(`/bookings/${b.id}/slips`, JPG)).body.status).toBe('expired');
+      b = await mustAct(await ok('GET', `/bookings/${b.id}`), 'pay_refund', { method: 'transfer' });
+      expect(b).toMatchObject({ status: 'expired', paid: 0, depositPaid: 0, editable: false });
+      const today = await ok('GET', '/today');
+      expect(today.refunds).toEqual([]);
+      expect(today.month.income).toBe(0);
+      expect((await act(b, 'pay_refund')).status).toBe(409);
+      expect((await move(b, { checkIn: '2027-02-01', checkOut: '2027-02-02' })).status).toBe(409);
+      b = await mustAct(b, 'void_payment', { paymentId: b.payments.at(-1).id });
+      expect(b).toMatchObject({ paid: 500, depositPaid: 500, editable: true });
+      b = await mustAct(b, 'void_payment', { paymentId: b.payments.at(-1).id });
+      expect(b).toMatchObject({ status: 'expired', paid: 0, depositPaid: 0, payments: [] });
+      expect(await mustAct(b, 'restore')).toMatchObject({ status: 'pending_deposit' });
+    });
+
+    test('กดบันทึกพร้อมกัน เงินเข้าครั้งเดียว', async () => {
+      const b = await book();
+      at('2027-01-10T15:00:00+07:00');
+      const expired = await ok('GET', `/bookings/${b.id}`);
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => act(expired, 'receive_late', { amount: 500 })),
+      );
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409, 409]);
+      expect((await ok('GET', `/bookings/${b.id}`)).paid).toBe(500);
+    });
   });
 
   test('คืนมัดจำแล้วนำการจองกลับมา ต้องมัดจำใหม่', async () => {
@@ -168,6 +275,28 @@ describe('สลิปและรูป', () => {
     await upload(`/bookings/${b.id}/slips`, JPG);
     b = await ok('GET', `/bookings/${b.id}`);
     expect(await mustAct(b, 'receive_deposit')).toMatchObject({ status: 'confirmed' });
+  });
+
+  test('ลบสลิปใบสุดท้ายตอนรอตรวจ กลับไปนับเวลาโอน วันไม่ถูกกันค้าง', async () => {
+    const { id } = await book();
+    await upload(`/bookings/${id}/slips`, JPG);
+    const [first, second] = (await upload(`/bookings/${id}/slips`, JPG)).body.slips;
+    at('2027-01-11T12:00:00+07:00');
+    const one = await ok('DELETE', `/bookings/${id}/slips/${first.id}`);
+    expect(one).toMatchObject({ status: 'pending_review', holdExpiresAt: null });
+    expect((await admin('DELETE', `/bookings/${id}/slips/${first.id}`)).status).toBe(404);
+    expect(await ok('DELETE', `/bookings/${id}/slips/${second.id}`)).toMatchObject({
+      status: 'pending_deposit',
+      holdExpiresAt: Date.parse('2027-01-11T15:00:00+07:00'),
+      slips: [],
+    });
+    at('2027-01-11T15:00:00+07:00');
+    expect(await ok('GET', `/bookings/${id}`)).toMatchObject({ status: 'expired' });
+    // รับมัดจำแล้ว ลบสลิปไม่เปลี่ยนสถานะ
+    const paid = await confirmed();
+    const [slip] = (await upload(`/bookings/${paid.id}/slips`, JPG)).body.slips;
+    const after = await ok('DELETE', `/bookings/${paid.id}/slips/${slip.id}`);
+    expect(after).toMatchObject({ status: 'confirmed', slips: [] });
   });
 
   test('ไฟล์ที่ไม่ใช่รูปหรือใหญ่เกินถูกปฏิเสธ และหมดเวลาแล้วแนบไม่ได้', async () => {
@@ -263,7 +392,7 @@ describe('ลูกค้า', () => {
 });
 
 describe('ทรัพย์สิน', () => {
-  const item = { name: 'ผ้าเช็ดตัว', kind: 'asset', quantity: 10, inCheck: true };
+  const item = { name: 'ผ้าห่ม', unitValue: 350, quantity: 10, inCheck: true };
 
   test('เช็กของหลังออก: หายหักจำนวน เสียเปิดงานซ่อม และเช็กซ้ำไม่ได้', async () => {
     await ok('POST', '/items', item);
@@ -301,18 +430,35 @@ describe('ทรัพย์สิน', () => {
     expect((await admin('POST', `/bookings/${b.id}/check`, many)).status).toBe(400);
   });
 
-  test('ของใกล้หมดเตือน และกดใช้พร้อมกันไม่ทับกัน', async () => {
-    await ok('POST', '/items', { name: 'สบู่', kind: 'supply', quantity: 10, lowAt: 3 });
-    const [{ id }] = await ok('GET', '/items');
-    expect((await ok('GET', '/today')).low).toEqual([]);
-    await Promise.all(
-      Array.from({ length: 7 }, () => ok('POST', `/items/${id}/adjust`, { by: -1 })),
-    );
-    expect((await ok('GET', '/today')).low).toMatchObject([{ name: 'สบู่', quantity: 3 }]);
-    await ok('POST', `/items/${id}/adjust`, { by: -99 });
-    expect((await ok('GET', '/items'))[0].quantity).toBe(0);
-    await ok('DELETE', `/items/${id}`);
-    expect(await ok('GET', '/items')).toEqual([]);
+  test('ของใช้หมดไปที่เคยลงไว้ไม่แสดงและแก้ไม่ได้ แต่ข้อมูลยังอยู่', async () => {
+    await ok('POST', '/items', item);
+    const { rows } = await getDb().execute<{ id: number }>(sql`
+      insert into items (name, kind, location, quantity, condition, in_check, note, created_at)
+      values ('สบู่', 'supply', '', 5, 'good', false, '', 0) returning id`);
+    const list = await ok('GET', '/items');
+    expect(list).toMatchObject([{ name: 'ผ้าห่ม', unitValue: 350 }]);
+    const { id: _, ...edit } = list[0];
+    const path = `/items/${rows[0]?.id}`;
+    expect((await admin('PUT', path, { ...edit, seenQuantity: 5 })).status).toBe(404);
+    expect((await admin('DELETE', path)).status).toBe(404);
+    expect((await admin('POST', '/items', { ...item, kind: 'supply' })).status).toBe(400);
+  });
+
+  test('แก้ข้อมูลของไม่ทับจำนวนที่เพิ่งหักจากการเช็กของ และแก้จำนวนจากยอดเก่าไม่ได้', async () => {
+    await ok('POST', '/items', item);
+    const [{ id, ...seen }] = await ok('GET', '/items');
+    const edit = (o: object) =>
+      admin('PUT', `/items/${id}`, { ...seen, seenQuantity: seen.quantity, ...o });
+    const b = await checkedOut();
+    await ok('POST', `/bookings/${b.id}/check`, {
+      issues: [{ itemId: id, problem: 'missing', quantity: 4 }],
+    });
+    expect((await edit({ note: 'ซื้อที่ตลาด' })).status).toBe(200);
+    expect(await ok('GET', '/items')).toMatchObject([{ quantity: 6, note: 'ซื้อที่ตลาด' }]);
+    expect((await edit({ quantity: 12, note: 'x' })).body.error.code).toBe('stale');
+    expect(await ok('GET', '/items')).toMatchObject([{ quantity: 6, note: 'ซื้อที่ตลาด' }]);
+    expect((await edit({ quantity: 12, seenQuantity: 6 })).status).toBe(200);
+    expect(await ok('GET', '/items')).toMatchObject([{ quantity: 12 }]);
   });
 
   test('ซ่อมเสร็จ ค่าซ่อมลงรายจ่ายครั้งเดียวแม้กดพร้อมกัน', async () => {
@@ -365,6 +511,25 @@ describe('วันนี้และ LINE', () => {
     expect(line.sent).toHaveLength(2);
   });
 
+  test('LINE: ผู้รับคนหนึ่งส่งไม่ได้ คนอื่นได้ครบและไม่ได้ซ้ำ', async () => {
+    await confirmed();
+    at('2027-01-20T07:00:00+07:00');
+    await book({ checkIn: '2027-01-21', checkOut: '2027-01-22' });
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
+    vi.stubEnv('LINE_TO', 'BAD,U2');
+    line.broken = 'BAD';
+    for (const minute of [35, 36, 37]) {
+      at(`2027-01-20T07:${minute}:00+07:00`);
+      await expect(runJobs(Date.now())).rejects.toThrow('LINE');
+    }
+    expect(line.sent.map((s) => s.to)).toEqual(['U2', 'U2']);
+    expect(line.sent.map((s) => s.text).join()).toMatch(/ใกล้หมดเวลาโอน/);
+    line.broken = '';
+    at('2027-01-20T07:38:00+07:00');
+    await runJobs(Date.now());
+    expect(line.sent.map((s) => s.to)).toEqual(['U2', 'U2', 'BAD', 'BAD']);
+  });
+
   test('LINE: เตือนใกล้หมดเวลาโอนครั้งเดียว และเงียบเมื่อรับมัดจำแล้ว', async () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
     vi.stubEnv('LINE_TO', 'U1');
@@ -380,6 +545,23 @@ describe('วันนี้และ LINE', () => {
     await mustAct(await mustAct(b, 'extend_hold'), 'receive_deposit');
     await runJobs(Date.parse('2027-01-10T17:20:00+07:00'));
     expect(line.sent).toHaveLength(1);
+  });
+
+  test('LINE: สรุปเช้าเตือนสลิปที่ยังไม่ได้ตรวจทุกวัน จนกว่าจะตรวจ', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
+    vi.stubEnv('LINE_TO', 'U1');
+    const { id } = await book();
+    await upload(`/bookings/${id}/slips`, JPG);
+    for (const day of [11, 12]) {
+      at(`2027-01-${day}T07:05:00+07:00`);
+      await runJobs(Date.now());
+    }
+    expect(line.sent).toHaveLength(2);
+    for (const { text } of line.sent) expect(text).toContain('สลิปรอตรวจ: ลูกค้า ก มัดจำ 500 บาท');
+    await mustAct(await ok('GET', `/bookings/${id}`), 'receive_deposit');
+    at('2027-01-13T07:05:00+07:00');
+    await runJobs(Date.now());
+    expect(line.sent).toHaveLength(2);
   });
 
   test('คนที่เข้าใช้ มาจากประวัติ ไม่รวมระบบ', async () => {

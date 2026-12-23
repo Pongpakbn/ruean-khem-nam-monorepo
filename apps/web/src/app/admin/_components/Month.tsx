@@ -12,7 +12,7 @@ import {
 } from '@rkn/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
 import Link from 'next/link';
-import { longDate, monthName } from '../_lib/format';
+import { countPeople, describeStay, longDate, monthName } from '../_lib/format';
 import { monthRange, monthStart, type NightRange } from '../_lib/nights';
 
 const WEEKDAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
@@ -29,6 +29,9 @@ const BAND: Partial<Record<NonNullable<CalendarNight['status']>, string>> = {
   confirmed: BOOKED,
   checked_in: 'bg-action-primary-default text-action-primary-foreground',
 };
+/** สีของคืนที่ไม่ว่าง */
+const nightLook = ({ status }: CalendarNight) => (status ? (BAND[status] ?? DONE) : CLOSED);
+
 const LEGEND = [
   ['รอมัดจำ', WAITING],
   ['จองแล้ว', BOOKED],
@@ -84,6 +87,8 @@ export interface MonthGridProps {
   range?: NightRange | null;
   /** การจองที่กำลังเปิดดูอยู่ */
   openId?: string | null;
+  /** จอคอมบอกจำนวนคนและที่พักใต้ชื่อด้วย */
+  detailed?: boolean;
 }
 
 interface Band {
@@ -91,6 +96,13 @@ interface Band {
   length: number;
   look: string;
   text: string;
+  detail?: string;
+}
+
+function stayText({ stay }: CalendarNight): string {
+  if (!stay) return '';
+  const { total } = countPeople([stay]);
+  return total > 0 ? `${total} คน ${describeStay(stay)}` : describeStay(stay);
 }
 
 /** ทั้งเดือน คืนติดกันของกลุ่มเดียวกันเป็นแถบเดียว */
@@ -102,6 +114,7 @@ export function MonthGrid({
   press,
   range,
   openId,
+  detailed = false,
 }: MonthGridProps) {
   const taken = new Map(calendar?.nights.map((n) => [n.night, n]));
   const holidays = new Map(calendar?.holidays.map((h) => [h.date, h.name]));
@@ -127,8 +140,9 @@ export function MonthGrid({
       bands.push({
         first: i,
         length: 1,
-        look: t.status ? (BAND[t.status] ?? DONE) : CLOSED,
+        look: nightLook(t),
         text: t.guestName ?? t.closedReason ?? '',
+        detail: detailed ? stayText(t) : undefined,
       });
     else if (free) bands.push({ first: i, length: 1, look: PICKED, text: 'เลือกไว้' });
     previous = key;
@@ -160,6 +174,8 @@ export function MonthGrid({
           const on = picked(night) || (!!openId && t?.bookingId === openId);
           const cell = cn(
             'block aspect-[3/4] w-full border-t border-border-subtle py-inset-xs text-start align-top sm:aspect-[4/3]',
+            // จอกว้างใช้ความสูงคงที่ ไม่งั้นช่องสูงตามความกว้างจนเห็นไม่ครบเดือนในจอเดียว
+            detailed && 'lg:aspect-auto lg:h-24',
             action &&
               'wds-focus-ring transition-colors duration-fast hover:bg-interactive-hover active:bg-interactive-pressed',
             on && 'bg-interactive-selected',
@@ -184,6 +200,7 @@ export function MonthGrid({
             longDate(night),
             holiday,
             t ? (t.status ? `${STATUS_LABEL[t.status]} ${text}` : `ปิด ${text}`) : 'ว่าง',
+            t && detailed && stayText(t),
           ]
             .filter(Boolean)
             .join(' ');
@@ -209,17 +226,19 @@ export function MonthGrid({
             </li>
           );
         })}
-        {bands.map(({ first, length, look, text }) => (
+        {bands.map(({ first, length, look, text, detail }) => (
           <li
             key={first}
             aria-hidden="true"
             style={{ ...place(first), gridColumnEnd: `span ${length}` }}
             className={cn(
-              'pointer-events-none mx-inset-xs mt-inset-xl flex h-icon-lg items-center self-start rounded-control-sm px-inset-xs text-label-sm',
+              'pointer-events-none mx-inset-xs mt-inset-xl flex min-h-icon-lg min-w-0 flex-col justify-center self-start rounded-control-sm px-inset-xs text-label-sm',
+              detail && 'lg:p-inset-xs',
               look,
             )}
           >
             <span className="truncate">{text}</span>
+            {detail && <span className="truncate text-caption max-lg:hidden">{detail}</span>}
           </li>
         ))}
       </ul>

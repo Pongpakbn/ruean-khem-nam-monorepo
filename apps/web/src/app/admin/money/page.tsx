@@ -253,50 +253,50 @@ function Ledger({
     <section className="flex flex-col gap-stack-sm">
       <h2 className="text-heading-sm">เงินเข้าออก</h2>
       <Muted>นับตามวันที่รับและจ่ายจริง มัดจำที่รับเดือนนี้จึงอยู่เดือนนี้ แม้เข้าพักเดือนหน้า</Muted>
-      <DataTable
-        caption={`เงินเข้าออก ${monthName(`${month}-01`)}`}
-        className={rowsPressable}
-        data={rows}
-        columns={columns}
-        getRowId={(r) => r.key}
-        pageSize={20}
-        toolbar={
-          <DataTableToolbar
-            search={{ label: 'ค้นหารายการเงิน', value: search, onChange: setSearch }}
-            filters={[
-              {
-                id: 'side',
-                label: 'รับหรือจ่าย',
-                value: side,
-                onChange: setSide,
-                options: [
-                  { value: 'all', label: 'รับและจ่าย' },
-                  { value: 'in', label: 'รับ' },
-                  { value: 'out', label: 'จ่าย' },
-                ],
-              },
-            ]}
-            actions={
-              all.length > 0 && (
-                <Button
-                  variant="secondary"
-                  iconStart={<DownloadIcon size="sm" />}
-                  onClick={() => download(`เรือนเข็มน้ำ-${month}.csv`, moneyCsv(data))}
-                >
-                  ดาวน์โหลดเป็น Excel
-                </Button>
-              )
-            }
-          />
-        }
-        empty={
-          all.length > 0 ? (
-            <EmptyState size="sm" variant="no-results" title="ไม่พบรายการที่ค้นหา" />
-          ) : (
-            <EmptyState size="sm" title="เดือนนี้ยังไม่มีเงินเข้าออก" />
-          )
-        }
-      />
+      <div className="flex flex-col gap-stack-md">
+        <DataTableToolbar
+          search={{ label: 'ค้นหารายการเงิน', value: search, onChange: setSearch }}
+          filters={[
+            {
+              id: 'side',
+              label: 'รับหรือจ่าย',
+              value: side,
+              onChange: setSide,
+              options: [
+                { value: 'all', label: 'รับและจ่าย' },
+                { value: 'in', label: 'รับ' },
+                { value: 'out', label: 'จ่าย' },
+              ],
+            },
+          ]}
+          actions={
+            all.length > 0 && (
+              <Button
+                variant="secondary"
+                iconStart={<DownloadIcon size="sm" />}
+                onClick={() => download(`เรือนเข็มน้ำ-${month}.csv`, moneyCsv(data))}
+              >
+                ดาวน์โหลดเป็น Excel
+              </Button>
+            )
+          }
+        />
+        <DataTable
+          caption={`เงินเข้าออก ${monthName(`${month}-01`)}`}
+          className={rowsPressable}
+          data={rows}
+          columns={columns}
+          getRowId={(r) => r.key}
+          pageSize={20}
+          empty={
+            all.length > 0 ? (
+              <EmptyState size="sm" variant="no-results" title="ไม่พบรายการที่ค้นหา" />
+            ) : (
+              <EmptyState size="sm" title="เดือนนี้ยังไม่มีเงินเข้าออก" />
+            )
+          }
+        />
+      </div>
     </section>
   );
 }

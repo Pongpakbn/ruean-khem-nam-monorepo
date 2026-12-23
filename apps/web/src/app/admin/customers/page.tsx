@@ -88,40 +88,40 @@ export default function CustomersPage() {
       {!list ? (
         <Waiting error={customers.error} retry={() => void customers.refetch()} />
       ) : (
-        <DataTable
-          caption="ลูกค้า"
-          className={rowsPressable}
-          data={list}
-          columns={COLUMNS}
-          getRowId={(c) => String(c.id)}
-          pageSize={20}
-          toolbar={
-            <DataTableToolbar
-              search={{
-                label: 'ค้นหาลูกค้า',
-                placeholder: 'ชื่อหรือเบอร์',
-                value: search,
-                onChange: setSearch,
-              }}
-              filters={[
-                {
-                  id: 'kind',
-                  label: 'ประเภทลูกค้า',
-                  value: filter,
-                  onChange: setFilter,
-                  options: Object.entries(FILTERS).map(([value, { label }]) => ({ value, label })),
-                },
-              ]}
-            />
-          }
-          empty={
-            q || filter !== 'all' ? (
-              <EmptyState size="sm" variant="no-results" title="ไม่พบลูกค้าที่ค้นหา" />
-            ) : (
-              <EmptyState size="sm" title="ยังไม่มีลูกค้า" description="รายชื่อจะขึ้นเองเมื่อเพิ่มการจอง" />
-            )
-          }
-        />
+        <div className="flex flex-col gap-stack-md">
+          <DataTableToolbar
+            search={{
+              label: 'ค้นหาลูกค้า',
+              placeholder: 'ชื่อหรือเบอร์',
+              value: search,
+              onChange: setSearch,
+            }}
+            filters={[
+              {
+                id: 'kind',
+                label: 'ประเภทลูกค้า',
+                value: filter,
+                onChange: setFilter,
+                options: Object.entries(FILTERS).map(([value, { label }]) => ({ value, label })),
+              },
+            ]}
+          />
+          <DataTable
+            caption="ลูกค้า"
+            className={rowsPressable}
+            data={list}
+            columns={COLUMNS}
+            getRowId={(c) => String(c.id)}
+            pageSize={20}
+            empty={
+              q || filter !== 'all' ? (
+                <EmptyState size="sm" variant="no-results" title="ไม่พบลูกค้าที่ค้นหา" />
+              ) : (
+                <EmptyState size="sm" title="ยังไม่มีลูกค้า" description="รายชื่อจะขึ้นเองเมื่อเพิ่มการจอง" />
+              )
+            }
+          />
+        </div>
       )}
     </Page>
   );

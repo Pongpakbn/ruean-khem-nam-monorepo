@@ -8,7 +8,6 @@ import {
   sitePhotos,
 } from '@rkn/db/schema';
 import {
-  adjustSchema,
   bookingActionSchema,
   bookingFilterSchema,
   checkSchema,
@@ -18,6 +17,7 @@ import {
   editBookingSchema,
   expenseSchema,
   holidaySchema,
+  itemEditSchema,
   itemSchema,
   monthSchema,
   newBookingSchema,
@@ -36,7 +36,6 @@ import { z } from 'zod';
 import {
   addItem,
   addRepair,
-  adjustItem,
   archiveItem,
   checkStay,
   editItem,
@@ -51,6 +50,7 @@ import {
   attachSlip,
   createBooking,
   editBooking,
+  fillExtraBedPrice,
   getBooking,
   present,
   removeSlip,
@@ -175,7 +175,8 @@ export const adminApi = new Hono<AdminEnv>()
 
   .get('/settings', async (c) => c.json(await loadSettings(getDb())))
   .patch('/settings', valid('json', settingsUpdateSchema), async (c) => {
-    const { db, user, now } = context(c);
+    const ctx = context(c);
+    const { db, user, now } = ctx;
     const input = c.req.valid('json');
     const before = await loadSettings(db);
     const changed = (Object.keys(input) as (keyof Settings)[]).filter(
@@ -196,6 +197,9 @@ export const adminApi = new Hono<AdminEnv>()
             .values({ key, value })
             .onConflictDoUpdate({ target: settings.key, set: { value } });
         }),
+        ...(typeof input.extraBedPrice === 'number'
+          ? await fillExtraBedPrice(ctx, input.extraBedPrice)
+          : []),
       ]);
     return c.json(await loadSettings(db));
   })
@@ -257,12 +261,8 @@ export const adminApi = new Hono<AdminEnv>()
     await addItem(context(c), c.req.valid('json'));
     return c.json({ ok: true }, 201);
   })
-  .put('/items/:id', valid('param', idParam), valid('json', itemSchema), async (c) => {
+  .put('/items/:id', valid('param', idParam), valid('json', itemEditSchema), async (c) => {
     await editItem(context(c), c.req.valid('param').id, c.req.valid('json'));
-    return c.json({ ok: true });
-  })
-  .post('/items/:id/adjust', valid('param', idParam), valid('json', adjustSchema), async (c) => {
-    await adjustItem(context(c), c.req.valid('param').id, c.req.valid('json').by);
     return c.json({ ok: true });
   })
   .delete('/items/:id', valid('param', idParam), async (c) => {

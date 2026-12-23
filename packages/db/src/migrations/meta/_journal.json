@@ -15,6 +15,13 @@
       "when": 1798007280445,
       "tag": "0001_money_customers_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798021828995,
+      "tag": "0002_silent_dracula",
+      "breakpoints": true
     }
   ]
 }

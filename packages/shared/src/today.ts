@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { BookingView } from './api.ts';
-import type { Item, Repair } from './assets.ts';
+import type { Repair } from './assets.ts';
+import { hasLateMoney } from './booking.ts';
 import { addDays } from './dates.ts';
 import type { MonthReport } from './money.ts';
 
@@ -39,15 +40,21 @@ export interface TodayView {
   unpaid: BookingView[];
   /** ออกแล้วแต่ยังไม่ได้เช็กของ */
   unchecked: BookingView[];
-  low: Item[];
   repairs: Repair[];
   /** มีคนพักแต่ไม่ได้ลงค่าไฟเกิน 1 เดือน */
   missingBill: boolean;
   month: MonthReport;
 }
 
-export const needsRefund = (b: Pick<BookingView, 'refundDue' | 'refundedOn'>): boolean =>
-  !!b.refundDue && b.refundedOn === null;
+/** ยอดที่ยังต้องคืนลูกค้า จากการยกเลิก จากเงินที่รับเกินยอด หรือจากการโอนหลังหมดเวลา */
+export function refundOwed(
+  b: Pick<BookingView, 'status' | 'paid' | 'balance' | 'refundDue' | 'refundedOn'>,
+): number {
+  if (['confirmed', 'checked_in', 'checked_out'].includes(b.status)) return Math.max(0, -b.balance);
+  if (hasLateMoney(b)) return b.paid;
+  return b.refundedOn === null ? (b.refundDue ?? 0) : 0;
+}
+export const needsRefund = (b: Parameters<typeof refundOwed>[0]): boolean => refundOwed(b) > 0;
 
 /** แยกการจองเป็นกลุ่มตามเรื่องที่ต้องทำวันนี้ */
 export function sortToday(
