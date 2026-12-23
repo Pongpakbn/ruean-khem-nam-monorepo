@@ -16,7 +16,7 @@ export default function EditBookingPage() {
   const [start, setStart] = useState<BookingDetail | null>(null);
   if (!start && booking.data && !booking.isPlaceholderData) setStart(booking.data);
   return (
-    <main className="narrow has-bar">
+    <main className="narrow has-bar form-page">
       <Link className="back" href={`/admin/bookings/${id}`}>
         ‹ กลับ
       </Link>

@@ -598,6 +598,79 @@ summary h2 {
   display: inline;
 }
 
+/* รายละเอียดการจอง: มือถือเรียงเป็นแถวเดียว ปุ่มหลักมาก่อนข้อมูล */
+.panel,
+.panel > header,
+.facts-block,
+.main-actions,
+.fields {
+  display: grid;
+  gap: 14px;
+}
+.panel {
+  gap: 20px;
+}
+.info,
+.side {
+  display: contents;
+}
+.main-actions {
+  order: 1;
+}
+.facts-block {
+  order: 2;
+}
+.side > :not(.main-actions) {
+  order: 3;
+}
+.main-actions:not(:has(button)) {
+  display: none;
+}
+
+/* ตารางการจองบนจอคอม */
+.bookings {
+  width: 100%;
+  border-collapse: collapse;
+}
+.bookings th {
+  padding: 0 16px 8px 0;
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-align: start;
+  color: var(--soft);
+}
+.bookings td {
+  padding: 10px 16px 10px 0;
+  vertical-align: top;
+  border-top: 1px solid var(--line);
+}
+.bookings tbody tr {
+  position: relative;
+}
+.bookings tbody tr:hover {
+  background: var(--panel);
+}
+.bookings a {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+.bookings a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.bookings .number {
+  text-align: end;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.filters {
+  display: grid;
+  gap: 14px;
+}
+
 /* แถบสั่งงานล่างจอ */
 .actionbar {
   position: fixed;
@@ -721,6 +794,139 @@ main:has(.actionbar) {
   .sheet {
     margin: auto;
     border-radius: 14px;
+  }
+}
+/* จอคอม ต้องตรงกับ _lib/useWide.ts */
+@media (min-width: 1100px) {
+  .wide,
+  .form-page,
+  .detail,
+  .settings {
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: 0;
+  }
+  main,
+  main:has(.actionbar) {
+    padding-bottom: 48px;
+  }
+  button,
+  .button,
+  input:not([role="switch"]) {
+    min-height: 42px;
+  }
+  .stepper div {
+    grid-template-columns: 42px 44px 42px;
+  }
+  .filters {
+    grid-template-columns: minmax(280px, 420px) auto;
+    justify-content: space-between;
+  }
+  .choices button {
+    flex: none;
+  }
+
+  /* แถบสั่งงานอยู่ในคอลัมน์ขวา ใกล้สิ่งที่เพิ่งกด */
+  .actionbar {
+    position: static;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .fields .actionbar {
+    position: sticky;
+    bottom: 0;
+    border-radius: 8px 8px 0 0;
+  }
+  .split .actionbar p {
+    flex-basis: 100%;
+  }
+  .split .actionbar > button,
+  .split .actionbar > a {
+    flex: 1;
+  }
+  .split .day {
+    min-height: clamp(84px, calc((100dvh - 260px) / 6), 132px);
+  }
+  .split .back {
+    margin: 0 0 0 -10px;
+  }
+  .split .panel h2 {
+    font-size: 1.5rem;
+  }
+  .day.open {
+    background: #fff;
+  }
+  .day:not(:disabled):hover {
+    background: var(--panel);
+  }
+
+  .detail > .panel {
+    grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr);
+    gap: 28px 56px;
+    align-items: start;
+  }
+  .detail .title h1 {
+    margin-inline-end: 0;
+  }
+  .detail .panel > header {
+    grid-column: 1 / -1;
+  }
+  .detail .info,
+  .detail .side {
+    display: grid;
+    gap: 24px;
+  }
+
+  .booking-form {
+    grid-template-columns: minmax(0, 1.25fr) minmax(380px, 1fr);
+    gap: 48px;
+    align-items: start;
+  }
+  .picker {
+    position: sticky;
+    top: 24px;
+    display: grid;
+    gap: 14px;
+  }
+  .picker .day {
+    min-height: 84px;
+  }
+  .picker .band {
+    margin-top: 6px;
+  }
+  .fields .group {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+  .fields .row + .row {
+    padding-top: 10px;
+  }
+  .who {
+    grid-template-columns: 1fr 1fr;
+  }
+  .who > :not(.field:nth-of-type(-n + 2)) {
+    grid-column: 1 / -1;
+  }
+  div.datepick {
+    display: flex;
+    align-items: center;
+    border: 1.5px solid var(--line);
+    border-radius: 6px;
+  }
+  div.datepick[data-invalid] {
+    border-color: var(--alert);
+  }
+
+  .settings {
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+  .settings > h1,
+  .settings > details,
+  .settings > .pad {
+    grid-column: 1 / -1;
   }
 }
 @media (prefers-reduced-motion: reduce) {

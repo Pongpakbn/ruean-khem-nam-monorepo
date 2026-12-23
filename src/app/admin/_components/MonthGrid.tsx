@@ -42,6 +42,7 @@ export function MonthGrid({
   calendar,
   today,
   range,
+  openId,
   canPick,
   onPick,
 }: {
@@ -50,6 +51,8 @@ export function MonthGrid({
   calendar: AdminCalendar | undefined;
   today: string;
   range: NightRange | null;
+  /** การจองที่กำลังเปิดดูอยู่ */
+  openId?: string | null;
   canPick: (night: string, taken: CalendarNight | undefined) => boolean;
   onPick: (night: string, taken: CalendarNight | undefined) => void;
 }) {
@@ -94,6 +97,7 @@ export function MonthGrid({
                 'day',
                 night < today && 'past',
                 night === today && 'today',
+                !!openId && t?.bookingId === openId && 'open',
                 (isWeekendNight(night) || holiday) && 'peak',
               ]
                 .filter(Boolean)

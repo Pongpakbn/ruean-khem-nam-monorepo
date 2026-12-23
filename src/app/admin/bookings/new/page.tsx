@@ -8,7 +8,7 @@ import { useSettings } from '../../_lib/api';
 export default function NewBookingPage() {
   const settings = useSettings();
   return (
-    <main className="narrow has-bar">
+    <main className="narrow has-bar form-page">
       <Link className="back" href="/admin">
         ‹ ปฏิทิน
       </Link>

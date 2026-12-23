@@ -17,6 +17,7 @@ import {
 } from '@/shared';
 import { ApiError, messageOf, useCalendar, useCreateBooking, useEditBooking } from '../_lib/api';
 import { baht, nightsText, shortDate, useNow } from '../_lib/format';
+import { useWide } from '../_lib/useWide';
 import { MonthGrid, monthRange, monthStart, type NightRange, pickNight } from './MonthGrid';
 import { Choices, ErrorText, Sheet, Stepper, Switch, useToast } from './ui';
 
@@ -34,25 +35,18 @@ const SOURCES = [
   ['other', 'อื่น ๆ'],
 ] as const;
 
-function DateSheet({
-  draft,
+function DatePicker({
+  range,
+  onRange,
   booking,
-  onPick,
-  onClose,
 }: {
-  draft: Draft;
+  range: NightRange | null;
+  onRange: (range: NightRange | null) => void;
   booking?: BookingDetail;
-  onPick: (checkIn: string, checkOut: string) => void;
-  onClose: () => void;
 }) {
   const today = todayInThailand(useNow());
-  const [month, setMonth] = useState(monthStart(draft.checkIn ?? today));
+  const [month, setMonth] = useState(monthStart(range?.from ?? today));
   const calendar = useCalendar(addMonths(month, -1), monthRange(addMonths(month, 1)).to);
-  const [range, setRange] = useState<NightRange | null>(
-    draft.checkIn && draft.checkOut
-      ? { from: draft.checkIn, to: addDays(draft.checkOut, -1) }
-      : null,
-  );
   // คืนของรายการนี้เองนับว่าว่าง เลื่อนเหลื่อมกันได้
   const nights = calendar.data?.nights.filter((n) => !booking || n.bookingId !== booking.id);
   const taken = new Set(nights?.map((n) => n.night));
@@ -60,12 +54,12 @@ function DateSheet({
   const free = (night: string) =>
     !taken.has(night) && (night >= today || (staying && night >= (booking?.checkIn ?? night)));
   const pick = (night: string) => {
-    if (!staying || !booking) return setRange(pickNight(range, night, free));
+    if (!staying || !booking) return onRange(pickNight(range, night, free));
     if (nightsOf(booking.checkIn, addDays(night, 1)).every(free))
-      setRange({ from: booking.checkIn, to: night });
+      onRange({ from: booking.checkIn, to: night });
   };
   return (
-    <Sheet title={staying ? 'เปลี่ยนวันออก' : 'เลือกวัน'} onClose={onClose}>
+    <>
       <p className="muted">{staying ? 'แตะคืนสุดท้ายที่พัก' : 'แตะคืนแรก ถ้าพักหลายคืนให้แตะคืนสุดท้ายต่อ'}</p>
       <MonthGrid
         month={month}
@@ -76,11 +70,31 @@ function DateSheet({
         canPick={free}
         onPick={pick}
       />
+    </>
+  );
+}
+
+/** มือถือเลือกวันในแผ่นที่เลื่อนขึ้นมา แล้วกดยืนยัน */
+function DateSheet({
+  start,
+  booking,
+  onPick,
+  onClose,
+}: {
+  start: NightRange | null;
+  booking?: BookingDetail;
+  onPick: (range: NightRange) => void;
+  onClose: () => void;
+}) {
+  const [range, setRange] = useState(start);
+  return (
+    <Sheet title={booking?.status === 'checked_in' ? 'เปลี่ยนวันออก' : 'เลือกวัน'} onClose={onClose}>
+      <DatePicker range={range} onRange={setRange} booking={booking} />
       <button
         type="button"
         className="primary"
         disabled={!range}
-        onClick={() => range && onPick(range.from, addDays(range.to, 1))}
+        onClick={() => range && onPick(range)}
       >
         {range
           ? `เข้า ${shortDate(range.from)} ออก ${shortDate(addDays(range.to, 1))}`
@@ -132,6 +146,10 @@ export function BookingForm({
   };
 
   const { checkIn, checkOut } = draft;
+  const wide = useWide();
+  const range = checkIn && checkOut ? { from: checkIn, to: addDays(checkOut, -1) } : null;
+  const setRange = (r: NightRange | null) =>
+    up({ checkIn: r?.from ?? null, checkOut: r && addDays(r.to, 1) });
   const holidays = useCalendar(checkIn ?? '2000-01-01', checkOut ?? '2000-01-01').data?.holidays;
   const rates: Rates = booking
     ? { ...booking.rates, extraBedPrice: booking.rates.extraBedPrice ?? settings.extraBedPrice }
@@ -198,132 +216,150 @@ export function BookingForm({
   }
 
   const invalid = (field: string) => (error?.field === field ? true : undefined);
+  const dateInvalid = invalid('checkIn') ?? invalid('checkOut');
+  const dates =
+    checkIn && checkOut ? (
+      <>
+        <span>
+          <small>เข้าพัก</small>
+          <b>{shortDate(checkIn)}</b>
+        </span>
+        <span>
+          <small>ออก</small>
+          <b>{shortDate(checkOut)}</b>
+        </span>
+        <span>{nightsText(checkIn, checkOut)}</span>
+      </>
+    ) : (
+      <b>{wide ? 'เลือกวันในปฏิทินก่อน' : 'เลือกวันเข้าพักและวันออก'}</b>
+    );
   return (
     <form onSubmit={submit} noValidate className="booking-form">
-      <button
-        type="button"
-        className="datepick"
-        aria-invalid={invalid('checkIn') ?? invalid('checkOut')}
-        onClick={() => setPicking(true)}
-      >
-        {checkIn && checkOut ? (
-          <>
-            <span>
-              <small>เข้าพัก</small>
-              <b>{shortDate(checkIn)}</b>
-            </span>
-            <span>
-              <small>ออก</small>
-              <b>{shortDate(checkOut)}</b>
-            </span>
-            <span>{nightsText(checkIn, checkOut)}</span>
-          </>
+      {wide && (
+        <div className="picker">
+          <DatePicker range={range} onRange={setRange} booking={booking} />
+        </div>
+      )}
+      <div className="fields">
+        {wide ? (
+          <div className="datepick" aria-live="polite" data-invalid={dateInvalid}>
+            {dates}
+          </div>
         ) : (
-          <b>เลือกวันเข้าพักและวันออก</b>
+          <button
+            type="button"
+            className="datepick"
+            aria-invalid={dateInvalid}
+            onClick={() => setPicking(true)}
+          >
+            {dates}
+          </button>
         )}
-      </button>
-      <fieldset className="group">
-        <legend>พักแบบไหน</legend>
-        <Switch
-          label="บ้านพัก"
-          hint={`2 คน คืนละ ${baht(rates.cabinPrice)}`}
-          checked={draft.cabin}
-          onChange={(cabin) => up({ cabin })}
-        />
-        {draft.cabin && (
-          <Stepper
-            label="เตียงเสริม"
-            hint={
-              rates.extraBedPrice === null ? 'ยังไม่ได้ตั้งราคา' : `เตียงละ ${baht(rates.extraBedPrice)}`
-            }
-            value={draft.extraBeds}
-            max={settings.extraBedCount ?? 20}
-            onChange={(extraBeds) => up({ extraBeds })}
-          />
-        )}
-        <Stepper
-          label="คนกางเต็นท์"
-          hint={`คนละ ${baht(rates.campPrice)}`}
-          value={draft.campGuests}
-          max={settings.campMaxGuests ?? 200}
-          onChange={(campGuests) => up({ campGuests })}
-        />
-      </fieldset>
-      <fieldset className="group">
-        <legend>ผู้จอง</legend>
-        <label className="field">
-          ชื่อ
-          <input
-            value={draft.guestName}
-            maxLength={100}
-            autoComplete="off"
-            aria-invalid={invalid('guestName')}
-            onChange={(e) => up({ guestName: e.target.value })}
-          />
-        </label>
-        <label className="field">
-          เบอร์โทร
-          <input
-            type="tel"
-            value={draft.phone}
-            autoComplete="off"
-            aria-invalid={invalid('phone')}
-            onChange={(e) => up({ phone: e.target.value })}
-          />
-        </label>
-        <label className="field">
-          โน้ต
-          <textarea
-            rows={2}
-            maxLength={1000}
-            placeholder="เช่น มาถึงค่ำ มีเด็กเล็ก"
-            value={draft.note}
-            onChange={(e) => up({ note: e.target.value })}
-          />
-        </label>
-        {!booking && (
-          <Choices label="จองมาทางไหน" options={SOURCES} value={source} onChange={setSource} />
-        )}
-      </fieldset>
-      {!booking && (
         <fieldset className="group">
-          <legend>มัดจำ</legend>
+          <legend>พักแบบไหน</legend>
           <Switch
-            label="ไม่ต้องมัดจำ"
-            hint="ลูกค้าประจำหรือคนรู้จัก ยืนยันเลย"
-            checked={waiveDeposit}
-            onChange={setWaive}
+            label="บ้านพัก"
+            hint={`2 คน คืนละ ${baht(rates.cabinPrice)}`}
+            checked={draft.cabin}
+            onChange={(cabin) => up({ cabin })}
+          />
+          {draft.cabin && (
+            <Stepper
+              label="เตียงเสริม"
+              hint={
+                rates.extraBedPrice === null
+                  ? 'ยังไม่ได้ตั้งราคา'
+                  : `เตียงละ ${baht(rates.extraBedPrice)}`
+              }
+              value={draft.extraBeds}
+              max={settings.extraBedCount ?? 20}
+              onChange={(extraBeds) => up({ extraBeds })}
+            />
+          )}
+          <Stepper
+            label="คนกางเต็นท์"
+            hint={`คนละ ${baht(rates.campPrice)}`}
+            value={draft.campGuests}
+            max={settings.campMaxGuests ?? 200}
+            onChange={(campGuests) => up({ campGuests })}
           />
         </fieldset>
-      )}
-      <ErrorText>{error?.message}</ErrorText>
-      <div className="actionbar">
-        <p>
-          <b>{total === undefined ? 'ยอดรวม' : `รวม ${baht(total)}`}</b>
-          <small>
-            {total === undefined
-              ? 'เลือกวันและแบบที่พักก่อน'
-              : booking
-                ? total === booking.total
-                  ? 'ยอดเท่าเดิม'
-                  : `เดิม ${baht(booking.total)}`
-                : waiveDeposit
-                  ? 'ไม่มัดจำ'
-                  : `มัดจำ ${baht(price?.deposit ?? 0)}`}
-            {price?.extraBedPricePending && ' ยังไม่รวมเตียงเสริม'}
-          </small>
-        </p>
-        <button type="submit" className="primary" disabled={saving}>
-          {saving ? 'กำลังบันทึก' : booking ? 'บันทึก' : waiveDeposit ? 'จองเลย' : 'กันวันไว้'}
-        </button>
+        <fieldset className="group who">
+          <legend>ผู้จอง</legend>
+          <label className="field">
+            ชื่อ
+            <input
+              value={draft.guestName}
+              maxLength={100}
+              autoComplete="off"
+              aria-invalid={invalid('guestName')}
+              onChange={(e) => up({ guestName: e.target.value })}
+            />
+          </label>
+          <label className="field">
+            เบอร์โทร
+            <input
+              type="tel"
+              value={draft.phone}
+              autoComplete="off"
+              aria-invalid={invalid('phone')}
+              onChange={(e) => up({ phone: e.target.value })}
+            />
+          </label>
+          <label className="field">
+            โน้ต
+            <textarea
+              rows={2}
+              maxLength={1000}
+              placeholder="เช่น มาถึงค่ำ มีเด็กเล็ก"
+              value={draft.note}
+              onChange={(e) => up({ note: e.target.value })}
+            />
+          </label>
+          {!booking && (
+            <Choices label="จองมาทางไหน" options={SOURCES} value={source} onChange={setSource} />
+          )}
+        </fieldset>
+        {!booking && (
+          <fieldset className="group">
+            <legend>มัดจำ</legend>
+            <Switch
+              label="ไม่ต้องมัดจำ"
+              hint="ลูกค้าประจำหรือคนรู้จัก ยืนยันเลย"
+              checked={waiveDeposit}
+              onChange={setWaive}
+            />
+          </fieldset>
+        )}
+        <ErrorText>{error?.message}</ErrorText>
+        <div className="actionbar">
+          <p>
+            <b>{total === undefined ? 'ยอดรวม' : `รวม ${baht(total)}`}</b>
+            <small>
+              {total === undefined
+                ? 'เลือกวันและแบบที่พักก่อน'
+                : booking
+                  ? total === booking.total
+                    ? 'ยอดเท่าเดิม'
+                    : `เดิม ${baht(booking.total)}`
+                  : waiveDeposit
+                    ? 'ไม่มัดจำ'
+                    : `มัดจำ ${baht(price?.deposit ?? 0)}`}
+              {price?.extraBedPricePending && ' ยังไม่รวมเตียงเสริม'}
+            </small>
+          </p>
+          <button type="submit" className="primary" disabled={saving}>
+            {saving ? 'กำลังบันทึก' : booking ? 'บันทึก' : waiveDeposit ? 'จองเลย' : 'กันวันไว้'}
+          </button>
+        </div>
       </div>
-      {picking && (
+      {picking && !wide && (
         <DateSheet
-          draft={draft}
+          start={range}
           booking={booking}
           onClose={() => setPicking(false)}
-          onPick={(from, to) => {
-            up({ checkIn: from, checkOut: to });
+          onPick={(r) => {
+            setRange(r);
             setPicking(false);
           }}
         />

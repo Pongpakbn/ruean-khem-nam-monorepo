@@ -3,7 +3,8 @@ import { type BookingView, daysBetween, todayInThailand } from '@/shared';
 import { baht, describeStay, nightsText, shortDate, timeLeft } from '../_lib/format';
 import { StatusTag } from './ui';
 
-function when(b: BookingView, now: number): string {
+/** สิ่งที่ต้องรู้หรือทำต่อกับรายการนี้ */
+export function nextStep(b: BookingView, now: number): string {
   if (b.status === 'pending_deposit' && b.holdExpiresAt)
     return `มัดจำ ${baht(b.deposit)} เหลือเวลา ${timeLeft(b.holdExpiresAt, now)}`;
   if (b.status === 'confirmed') {
@@ -18,10 +19,28 @@ function when(b: BookingView, now: number): string {
   return `ยอดรวม ${baht(b.total)}`;
 }
 
-export function BookingRow({ b, now }: { b: BookingView; now: number }) {
+export function BookingRow({
+  b,
+  now,
+  onOpen,
+}: {
+  b: BookingView;
+  now: number;
+  /** เปิดในหน้าเดิมแทนการเปลี่ยนหน้า */
+  onOpen?: (id: string) => void;
+}) {
   return (
     <li>
-      <Link href={`/admin/bookings/${b.id}`} className="booking">
+      <Link
+        href={`/admin/bookings/${b.id}`}
+        className="booking"
+        onClick={(e) => {
+          // กดค้างปุ่มเพื่อเปิดแท็บใหม่ยังใช้ได้
+          if (!onOpen || e.metaKey || e.ctrlKey || e.shiftKey) return;
+          e.preventDefault();
+          onOpen(b.id);
+        }}
+      >
         <span className={`date ${b.status}`}>
           <b>{Number(b.checkIn.slice(8))}</b>
           {shortDate(b.checkIn).split(' ').pop()}
@@ -31,7 +50,7 @@ export function BookingRow({ b, now }: { b: BookingView; now: number }) {
           <small>
             {describeStay(b)}, {nightsText(b.checkIn, b.checkOut)}
           </small>
-          <small>{when(b, now)}</small>
+          <small>{nextStep(b, now)}</small>
         </span>
       </Link>
     </li>

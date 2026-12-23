@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { addDays, addMonths, todayInThailand } from '@/shared';
+import { BookingPanel } from './_components/BookingPanel';
 import { BookingRow } from './_components/BookingRow';
 import {
   MonthGrid,
@@ -22,6 +23,7 @@ import {
   useOpenDays,
 } from './_lib/api';
 import { nightsText, shortDate, useNow } from './_lib/format';
+import { useWide } from './_lib/useWide';
 
 const REASONS = ['น้ำหลาก', 'ซ่อมแซม', 'ใช้เอง'];
 
@@ -81,6 +83,20 @@ export default function CalendarPage() {
   const [picked, setPicked] = useState<(NightRange & { closed: boolean }) | null>(null);
   const [closing, setClosing] = useState(false);
 
+  // จอคอมเปิดการจองไว้ข้างปฏิทิน เก็บไว้ในที่อยู่ของหน้า กดย้อนกลับหรือรีเฟรชจึงยังอยู่ที่เดิม
+  const wide = useWide();
+  const openId = wide ? searchParams.get('booking') : null;
+  const setUrl = (values: { month?: string; booking?: string | null }, push = false) => {
+    const q = new URLSearchParams(searchParams);
+    for (const [k, v] of Object.entries(values)) v ? q.set(k, v) : q.delete(k);
+    window.history[push ? 'pushState' : 'replaceState'](null, '', `/admin${q.size ? `?${q}` : ''}`);
+  };
+  const openBooking = (id: string) => {
+    if (!wide) return router.push(`/admin/bookings/${id}`);
+    setPicked(null);
+    setUrl({ booking: id }, true);
+  };
+
   const taken = new Map(calendar.data?.nights.map((n) => [n.night, n]));
   const isClosed = (night: string) => !!taken.get(night)?.closedReason;
   const isFree = (night: string) => night >= today && !taken.has(night);
@@ -92,22 +108,24 @@ export default function CalendarPage() {
   const next = active?.filter((b) => !b.status.startsWith('pending')).slice(0, 5);
 
   return (
-    <main className="split">
+    <main className="split calendar">
       <h1 className="sr">ปฏิทิน</h1>
       <div>
         <MonthGrid
           month={month}
-          onMonth={(m) => window.history.replaceState(null, '', `/admin?month=${m.slice(0, 7)}`)}
+          onMonth={(m) => setUrl({ month: m.slice(0, 7) })}
           calendar={calendar.data}
           today={today}
           range={picked}
+          openId={openId}
           canPick={(night, t) => !!t?.bookingId || night >= today}
           onPick={(night, t) => {
-            if (t?.bookingId) return router.push(`/admin/bookings/${t.bookingId}`);
+            if (t?.bookingId) return openBooking(t.bookingId);
             const closed = !!t?.closedReason;
             const previous = picked?.closed === closed ? picked : null;
             const range = pickNight(previous, night, closed ? isClosed : isFree);
             setPicked(range && { ...range, closed });
+            if (openId) setUrl({ booking: null });
           }}
         />
         {calendar.isError && (
@@ -122,90 +140,111 @@ export default function CalendarPage() {
         </ul>
       </div>
       <div>
-        {!!waiting?.length && (
-          <section>
-            <h2>รอมัดจำ</h2>
-            <ul className="list">
-              {waiting.map((b) => (
-                <BookingRow key={b.id} b={b} now={now} />
-              ))}
-            </ul>
-          </section>
-        )}
-        <section>
-          <h2>กลุ่มต่อไป</h2>
-          {!next ? (
-            <Waiting error={upcoming.error} retry={() => void upcoming.refetch()} />
-          ) : next.length ? (
-            <ul className="list">
-              {next.map((b) => (
-                <BookingRow key={b.id} b={b} now={now} />
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">ยังไม่มีกลุ่มที่ยืนยันแล้ว แตะวันว่างในปฏิทินเพื่อเพิ่มการจอง</p>
-          )}
-        </section>
-      </div>
-      {picked && (
-        <div className="actionbar">
-          <p>
+        {picked && (
+          <div className="actionbar">
+            <p>
+              {picked.closed ? (
+                <>
+                  <b>ปิดอยู่: {taken.get(picked.from)?.closedReason}</b>
+                  <small>
+                    {shortDate(picked.from)}
+                    {picked.to !== picked.from && ` ถึง ${shortDate(picked.to)}`}
+                  </small>
+                </>
+              ) : (
+                <>
+                  <b>
+                    เข้า {shortDate(picked.from)} ออก {shortDate(addDays(picked.to, 1))}
+                  </b>
+                  <small>
+                    {picked.from === picked.to
+                      ? '1 คืน แตะคืนสุดท้ายถ้าพักหลายคืน'
+                      : nightsText(picked.from, addDays(picked.to, 1))}
+                  </small>
+                </>
+              )}
+            </p>
             {picked.closed ? (
-              <>
-                <b>ปิดอยู่: {taken.get(picked.from)?.closedReason}</b>
-                <small>
-                  {shortDate(picked.from)}
-                  {picked.to !== picked.from && ` ถึง ${shortDate(picked.to)}`}
-                </small>
-              </>
+              <button
+                type="button"
+                className="primary"
+                disabled={open.isPending}
+                onClick={() =>
+                  open.mutate(
+                    { from: picked.from, to: picked.to },
+                    {
+                      onSuccess: () => {
+                        toast('เปิดรับจองแล้ว');
+                        setPicked(null);
+                      },
+                      onError: (e) => toast(messageOf(e)),
+                    },
+                  )
+                }
+              >
+                เปิดรับจอง
+              </button>
             ) : (
               <>
-                <b>
-                  เข้า {shortDate(picked.from)} ออก {shortDate(addDays(picked.to, 1))}
-                </b>
-                <small>
-                  {picked.from === picked.to
-                    ? '1 คืน แตะคืนสุดท้ายถ้าพักหลายคืน'
-                    : nightsText(picked.from, addDays(picked.to, 1))}
-                </small>
+                <button type="button" onClick={() => setClosing(true)}>
+                  ปิดวัน
+                </button>
+                <Link
+                  className="button primary"
+                  href={`/admin/bookings/new?in=${picked.from}&out=${addDays(picked.to, 1)}`}
+                >
+                  เพิ่มการจอง
+                </Link>
               </>
             )}
-          </p>
-          {picked.closed ? (
-            <button
-              type="button"
-              className="primary"
-              disabled={open.isPending}
-              onClick={() =>
-                open.mutate(
-                  { from: picked.from, to: picked.to },
-                  {
-                    onSuccess: () => {
-                      toast('เปิดรับจองแล้ว');
-                      setPicked(null);
-                    },
-                    onError: (e) => toast(messageOf(e)),
-                  },
-                )
-              }
-            >
-              เปิดรับจอง
+          </div>
+        )}
+        {openId ? (
+          <section>
+            <button type="button" className="quiet back" onClick={() => setUrl({ booking: null })}>
+              ‹ กลับไปรายการ
             </button>
-          ) : (
-            <>
-              <button type="button" onClick={() => setClosing(true)}>
-                ปิดวัน
-              </button>
-              <Link
-                className="button primary"
-                href={`/admin/bookings/new?in=${picked.from}&out=${addDays(picked.to, 1)}`}
-              >
-                เพิ่มการจอง
-              </Link>
-            </>
-          )}
-        </div>
-      )}
+            <BookingPanel key={openId} id={openId} heading="h2" />
+          </section>
+        ) : (
+          <>
+            {!!waiting?.length && (
+              <section>
+                <h2>รอมัดจำ</h2>
+                <ul className="list">
+                  {waiting.map((b) => (
+                    <BookingRow
+                      key={b.id}
+                      b={b}
+                      now={now}
+                      onOpen={wide ? openBooking : undefined}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
+            <section>
+              <h2>กลุ่มต่อไป</h2>
+              {!next ? (
+                <Waiting error={upcoming.error} retry={() => void upcoming.refetch()} />
+              ) : next.length ? (
+                <ul className="list">
+                  {next.map((b) => (
+                    <BookingRow
+                      key={b.id}
+                      b={b}
+                      now={now}
+                      onOpen={wide ? openBooking : undefined}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">ยังไม่มีกลุ่มที่ยืนยันแล้ว แตะวันว่างในปฏิทินเพื่อเพิ่มการจอง</p>
+              )}
+            </section>
+          </>
+        )}
+      </div>
       {closing && picked && (
         <CloseSheet
           range={{ from: picked.from, to: picked.to }}

@@ -243,7 +243,7 @@ export default function SettingsPage() {
   const settings = useSettings();
   const data = settings.data;
   return (
-    <main className="narrow">
+    <main className="narrow settings">
       <h1>ตั้งค่า</h1>
       {data ? (
         SECTIONS.map((s) => <Section key={s.title} settings={data} section={s} />)
