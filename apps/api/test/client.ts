@@ -1,0 +1,92 @@
+import { env } from 'cloudflare:workers';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { vi } from 'vitest';
+import { adminApi } from '../src/admin';
+import { publicApi } from '../src/public';
+
+const ISSUER = 'https://test.cloudflareaccess.com';
+const { publicKey, privateKey } = await generateKeyPair('RS256');
+const other = await generateKeyPair('RS256');
+const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
+
+// ชุดกุญแจของ Cloudflare Access จำลอง คำขออื่นออกเน็ตไม่ได้
+vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+  const url = input instanceof Request ? input.url : String(input);
+  if (url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
+  throw new Error(`เทสต์เรียกออกเน็ต: ${url}`);
+});
+
+export const token = (
+  o: {
+    email?: string;
+    audience?: string;
+    issuer?: string;
+    expires?: string;
+    forged?: boolean;
+  } = {},
+) =>
+  new SignJWT({ email: o.email ?? 'a@example.com' })
+    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+    .setIssuer(o.issuer ?? ISSUER)
+    .setAudience(o.audience ?? 'test-audience')
+    .setIssuedAt()
+    .setExpirationTime(o.expires ?? '1h')
+    .sign(o.forged ? other.privateKey : privateKey);
+
+// biome-ignore lint/suspicious/noExplicitAny: เทสต์อ่านค่าจาก JSON ตรง ๆ
+type Reply = { status: number; body: any };
+
+const read = async (res: Response): Promise<Reply> => ({
+  status: res.status,
+  body: await res.json(),
+});
+
+export async function admin(
+  method: string,
+  path: string,
+  json?: unknown,
+  auth: string | null = null,
+): Promise<Reply> {
+  const headers = new Headers({ 'cf-access-jwt-assertion': auth ?? (await token()) });
+  if (json !== undefined) headers.set('content-type', 'application/json');
+  return read(
+    await adminApi.request(
+      `/api${path}`,
+      { method, headers, body: json === undefined ? undefined : JSON.stringify(json) },
+      env,
+    ),
+  );
+}
+
+export const guest = async (path: string, init?: RequestInit) =>
+  read(await publicApi.request(`/api${path}`, init, env));
+
+export const booking = (o: object = {}) => ({
+  checkIn: '2027-01-20',
+  checkOut: '2027-01-21',
+  cabin: true,
+  campGuests: 0,
+  guestName: 'ลูกค้า ก',
+  phone: '081-234-5678',
+  ...o,
+});
+
+/** สร้างการจองที่ต้องสำเร็จ */
+export async function book(o: object = {}) {
+  const res = await admin('POST', '/bookings', booking(o));
+  if (res.status !== 201) throw new Error(JSON.stringify(res));
+  return res.body;
+}
+
+export const act = (b: { id: string; version: number }, action: string, o: object = {}) =>
+  admin('POST', `/bookings/${b.id}/actions`, { action, version: b.version, ...o });
+
+/** ทำและต้องสำเร็จ */
+export async function mustAct(b: { id: string; version: number }, action: string, o: object = {}) {
+  const res = await act(b, action, o);
+  if (res.status !== 200) throw new Error(JSON.stringify(res));
+  return res.body;
+}
+
+export const unavailable = async () =>
+  (await guest('/calendar?from=2027-01-01&to=2027-06-30')).body.unavailable as string[];

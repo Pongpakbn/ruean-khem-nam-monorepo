@@ -7,5 +7,8 @@
     "vite.config.ts",
     "cloudflare.config.ts",
     ".cloudflare/types"
-  ]
+  ],
+  "compilerOptions": {
+    "types": ["vite/client", "@cloudflare/vitest-plugin/types"]
+  }
 }

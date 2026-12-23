@@ -11,8 +11,11 @@ export default defineConfig({
     env: {
       DB: bindings.d1({
         name: 'rkn-dev',
-        id: '00000000-0000-0000-0000-000000000000',
+        id: 'd1000000-0000-4000-8000-000000000000',
       }),
+      // ใส่ตอนตั้ง Cloudflare Access ใน Phase 4 ถ้ายังว่าง หลังบ้านบนเว็บจริงจะไม่ให้ใครเข้า
+      ACCESS_TEAM_DOMAIN: bindings.text<string>(''),
+      ACCESS_AUD: bindings.text<string>(''),
     },
   },
 });
