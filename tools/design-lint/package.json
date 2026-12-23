@@ -1,0 +1,17 @@
+{
+  "name": "@rkn/design-lint",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "cd ../.. && eslint -c tools/design-lint/eslint.config.mjs apps/web/src/app/admin && stylelint --config tools/design-lint/stylelint.config.mjs apps/web/src/app/admin/globals.css"
+  },
+  "devDependencies": {
+    "@pongpakbn/eslint-plugin": "0.3.0",
+    "@pongpakbn/stylelint-config": "0.2.1",
+    "eslint": "9.39.5",
+    "stylelint": "17.16.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "8.77.0"
+  }
+}

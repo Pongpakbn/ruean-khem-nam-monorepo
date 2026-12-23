@@ -1,0 +1,14 @@
+/* ลำดับมีผล ตาม Workspace Design System */
+@import "tailwindcss";
+@import "@pongpakbn/tokens/preset/default.css";
+@import "@pongpakbn/ui/styles.css";
+@import "@pongpakbn/fonts/styles.css";
+
+/* ที่ว่างท้ายหน้าไม่ให้เมนูล่างบนมือถือบังเนื้อหา */
+@utility above-bottom-nav {
+  padding-bottom: calc(
+    var(--wds-size-control-lg) +
+    var(--wds-space-inset-lg) +
+    env(safe-area-inset-bottom)
+  );
+}

@@ -1,22 +1,19 @@
 'use client';
 
-import Link from 'next/link';
-import { Icon, MORE } from '../_components/Nav';
+import { List, ListItem, PageHeader } from '@pongpakbn/ui';
+import { RouterLink, ThemeButton } from '../_components/Shell';
+import { MORE } from '../_lib/menu';
 
 export default function MorePage() {
   return (
-    <main className="narrow">
-      <h1>เพิ่มเติม</h1>
-      <ul className="list menu">
-        {MORE.map(([href, label, icon]) => (
-          <li key={href}>
-            <Link href={href}>
-              <Icon d={icon} />
-              {label}
-            </Link>
-          </li>
+    <main className="mx-auto max-w-prose p-inset-md">
+      <PageHeader title="เพิ่มเติม" />
+      <List>
+        {MORE.map(({ href, label, Icon }) => (
+          <ListItem key={href} href={href} linkAs={RouterLink} title={label} leading={<Icon />} />
         ))}
-      </ul>
+        <ListItem title="สีหน้าจอ" trailing={<ThemeButton />} />
+      </List>
     </main>
   );
 }

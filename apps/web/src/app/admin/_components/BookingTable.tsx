@@ -1,7 +1,7 @@
 import type { BookingView } from '@rkn/shared';
 import Link from 'next/link';
 import { baht, describeStay, nightsText, phoneText, shortDate } from '../_lib/format';
-import { nextStep } from './BookingRow';
+import { nextStep } from '../_lib/nextStep';
 import { StatusTag } from './ui';
 
 /** รายการจองบนจอคอม กดตรงไหนของแถวก็เปิดได้ เพราะลิงก์ที่ชื่อขยายเต็มแถว */

@@ -12,6 +12,12 @@
   "dependencies": {
     "@fontsource/ibm-plex-sans-thai-looped": "^5.3.1",
     "@fontsource/trirong": "^5.3.1",
+    "@pongpakbn/fonts": "0.23.2",
+    "@pongpakbn/icons": "0.23.2",
+    "@pongpakbn/illustrations": "0.23.2",
+    "@pongpakbn/themes": "0.23.2",
+    "@pongpakbn/tokens": "0.23.2",
+    "@pongpakbn/ui": "0.23.2",
     "@rkn/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
     "next": "^16.5.3",
@@ -19,7 +25,9 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
     "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0"
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "4.3.5"
   }
 }

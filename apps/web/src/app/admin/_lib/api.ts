@@ -49,7 +49,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
           : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     });
   } catch {
-    throw new ApiError('offline', 'ต่ออินเทอร์เน็ตไม่ได้ ยังไม่ได้บันทึก');
+    throw new ApiError(
+      'offline',
+      method === 'GET' ? 'ต่ออินเทอร์เน็ตไม่ได้' : 'ต่ออินเทอร์เน็ตไม่ได้ ยังไม่ได้บันทึก',
+    );
   }
   const data = (await res.json().catch(() => null)) as
     | (T & { error?: { code: string; message: string; field?: string; bookings?: [] } })

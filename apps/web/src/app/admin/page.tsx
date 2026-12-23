@@ -1,233 +1,277 @@
 'use client';
 
+import { BedDoubleIcon, CheckCircleIcon, PlusIcon } from '@pongpakbn/icons';
 import {
-  type BookingView,
-  type TodayView,
-  WATER_LABEL,
-  WATER_LEVELS,
-  type WaterLevel,
-} from '@rkn/shared';
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Chart,
+  EmptyState,
+  ErrorState,
+  List,
+  ListItem,
+  PageHeader,
+  SectionCard,
+  SectionCardLink,
+  Skeleton,
+  StatCard,
+  StatGrid,
+} from '@pongpakbn/ui';
+import { type BookingView, daysBetween, type TodayView, todayInThailand } from '@rkn/shared';
 import Link from 'next/link';
 import { useState } from 'react';
-import { BookingRow, nextStep } from './_components/BookingRow';
-import { ErrorText, Sheet, useToast, Waiting } from './_components/ui';
-import { useReportWater, useToday } from './_lib/api';
-import { actorName, baht, dateTime, longDate, useNow } from './_lib/format';
+import { MonthCalendar } from './_components/MonthCalendar';
+import { RouterLink } from './_components/Shell';
+import { WaterCard } from './_components/WaterCard';
+import { useBookings, useMoney, useToday } from './_lib/api';
+import { baht, describeStay, longDate, shortDate, shortMonth, useNow } from './_lib/format';
+import { moneyDue, todosOf } from './_lib/todos';
 
-function WaterSheet({ water, onClose }: { water: TodayView['water']; onClose: () => void }) {
-  const [level, setLevel] = useState<WaterLevel | null>(water?.level ?? null);
-  const [note, setNote] = useState('');
-  const report = useReportWater();
-  const toast = useToast();
+const names = (list: BookingView[]) => list.map((b) => b.guestName).join(', ');
+
+/** คำตอบสั้น ๆ ว่าคืนนี้มีใครพัก */
+function tonight({ staying, arriving }: TodayView): string {
+  if (staying.length > 0) return `คืนนี้ ${names(staying)} พักอยู่`;
+  if (arriving.length > 0) return `คืนนี้ ${names(arriving)} จะเข้าพัก`;
+  return 'คืนนี้ว่าง';
+}
+
+function Stats({ t }: { t: TodayView | undefined }) {
+  const due = t && moneyDue(t);
+  const cards: { href: string; label: string; value: string; hint: string }[] = [
+    {
+      href: '/admin/calendar',
+      label: 'คืนที่มีคนจอง',
+      value: t ? `${t.month.nightsBooked} คืน` : '',
+      hint: t ? `จาก ${t.month.nightsInMonth} คืนในเดือนนี้` : '',
+    },
+    {
+      href: '/admin/money',
+      label: 'รับเดือนนี้',
+      value: t ? baht(t.month.income) : '',
+      hint: 'เงินที่เข้ามาจริง',
+    },
+    {
+      href: '/admin/money',
+      label: 'เหลือเดือนนี้',
+      value: t ? baht(t.month.profit) : '',
+      hint: t ? `จ่ายไป ${baht(t.month.expense)}` : '',
+    },
+    {
+      href: '/admin/bookings',
+      label: 'ต้องเก็บตอนนี้',
+      value: due ? baht(due.collect) : '',
+      hint: due
+        ? due.refund > 0
+          ? `และต้องคืนลูกค้า ${baht(due.refund)}`
+          : due.deposits > 0
+            ? `เป็นมัดจำ ${baht(due.deposits)}`
+            : 'ไม่มีเงินที่ต้องคืน'
+        : '',
+    },
+  ];
   return (
-    <Sheet title="สภาพน้ำตอนนี้" onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!level) return;
-          report.mutate(
-            { level, note },
-            {
-              onSuccess: () => {
-                toast('อัปเดตสภาพน้ำแล้ว');
-                onClose();
-              },
-            },
-          );
-        }}
-      >
-        <div className="chips">
-          {WATER_LEVELS.map((l) => (
-            <button key={l} type="button" aria-pressed={level === l} onClick={() => setLevel(l)}>
-              {WATER_LABEL[l]}
-            </button>
-          ))}
-        </div>
-        <label className="field">
-          โน้ต (ไม่ใส่ก็ได้)
-          <input
-            value={note}
-            maxLength={200}
-            placeholder="เช่น ฝนตกบนเขาเมื่อคืน"
-            onChange={(e) => setNote(e.target.value)}
-          />
-        </label>
-        <ErrorText>{report.error?.message}</ErrorText>
-        <button type="submit" className="primary" disabled={!level || report.isPending}>
-          บันทึก
-        </button>
-      </form>
-    </Sheet>
+    <StatGrid columns={4} aria-label="สรุปเดือนนี้">
+      {cards.map(({ href, ...card }) => (
+        <Link
+          key={card.label}
+          href={href}
+          className="wds-focus-ring rounded-container-md transition-shadow duration-fast hover:shadow-raised"
+        >
+          <StatCard {...card} loading={!t} className="h-full" />
+        </Link>
+      ))}
+    </StatGrid>
   );
 }
 
-interface Todo {
-  key: string;
-  href: string;
-  title: string;
-  detail: string;
-  /** เรื่องที่ต้องตามเงิน */
-  money?: string;
-}
+/** รายการยาวดันอย่างอื่นตกจอ จึงแสดงเท่านี้ก่อน */
+const TODO_LIMIT = 5;
 
-function todosOf(t: TodayView, now: number): Todo[] {
-  const of = (list: BookingView[], o: (b: BookingView) => Omit<Todo, 'key' | 'title' | 'href'>) =>
-    list.map((b) => ({
-      key: `${b.status}:${b.id}`,
-      href: `/admin/bookings/${b.id}`,
-      title: b.guestName,
-      ...o(b),
-    }));
-  return [
-    ...of(t.waiting, (b) => ({
-      detail: nextStep(b, now),
-      money: b.status === 'pending_review' ? 'รอตรวจสลิป' : 'รอมัดจำ',
-    })),
-    ...of(t.refunds, (b) => ({ detail: `คืน ${baht(b.refundDue ?? 0)}`, money: 'ต้องคืนเงิน' })),
-    ...of(t.unpaid, (b) => ({ detail: `ขาด ${baht(b.balance)}`, money: 'เก็บเงินไม่ครบ' })),
-    ...of(t.overdue, () => ({ detail: 'เลยวันเข้าพักแล้ว กดว่ามาหรือไม่มา' })),
-    ...t.unchecked.map((b) => ({
-      key: `check:${b.id}`,
-      href: `/admin/bookings/${b.id}/check`,
-      title: 'เช็กของหลังลูกค้าออก',
-      detail: b.guestName,
-    })),
-    ...(t.low.length > 0
-      ? [
-          {
-            key: 'low',
-            href: '/admin/assets',
-            title: `ของใกล้หมด ${t.low.length} อย่าง`,
-            detail: t.low.map((i) => `${i.name} เหลือ ${i.quantity}`).join(', '),
-          },
-        ]
-      : []),
-    ...(t.repairs.length > 0
-      ? [
-          {
-            key: 'repairs',
-            href: '/admin/assets?tab=repairs',
-            title: `งานซ่อมค้าง ${t.repairs.length} งาน`,
-            detail: t.repairs.map((r) => r.title).join(', '),
-          },
-        ]
-      : []),
-    ...(t.missingBill
-      ? [
-          {
-            key: 'bill',
-            href: '/admin/money',
-            title: 'ยังไม่ได้ลงค่าไฟ',
-            detail: 'เกิน 1 เดือนแล้ว ตัวเลขกำไรจะสูงกว่าจริง',
-          },
-        ]
-      : []),
-  ];
-}
-
-export default function TodayPage() {
-  const now = useNow();
-  const today = useToday();
-  const [reporting, setReporting] = useState(false);
-  const t = today.data;
-  if (!t)
-    return (
-      <main>
-        <h1>วันนี้</h1>
-        <Waiting error={today.error} retry={() => void today.refetch()} />
-      </main>
-    );
-  const todos = todosOf(t, now);
-  const groups = [
-    ['เข้าวันนี้', t.arriving],
-    ['ออกวันนี้', t.leaving],
-    ['พักอยู่', t.staying],
-    ['เข้าพรุ่งนี้', t.tomorrow],
-  ] as const;
-  const { month } = t;
+function Todos({ t, now }: { t: TodayView | undefined; now: number }) {
+  const [all, setAll] = useState(false);
+  const todos = t && todosOf(t, now);
   return (
-    <main className="split today">
-      <div>
-        <div className="title">
-          <h1>{longDate(t.date)}</h1>
-          <Link className="button primary" href="/admin/bookings/new">
-            เพิ่มการจอง
-          </Link>
-        </div>
-        <section>
-          <h2>ต้องทำ</h2>
-          {todos.length > 0 ? (
-            <ul className="list todos">
-              {todos.map((d) => (
-                <li key={d.key}>
-                  <Link href={d.href}>
-                    <span>
-                      <b>{d.title}</b>
-                      <small>{d.detail}</small>
-                    </span>
-                    {d.money && <span className="tag pending_deposit">{d.money}</span>}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">ไม่มีเรื่องค้าง</p>
+    <SectionCard title={todos?.length ? `ต้องทำ ${todos.length} เรื่อง` : 'ต้องทำ'}>
+      {!todos ? (
+        <Skeleton lines={5} />
+      ) : todos.length > 0 ? (
+        <>
+          <List className="-mx-inline-md">
+            {(all ? todos : todos.slice(0, TODO_LIMIT)).map((d) => (
+              <ListItem
+                key={d.key}
+                href={d.href}
+                linkAs={RouterLink}
+                title={d.title}
+                description={d.detail}
+                meta={d.money && <Badge tone="warning">{d.money}</Badge>}
+                chevron={false}
+              />
+            ))}
+          </List>
+          {todos.length > TODO_LIMIT && (
+            <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? 'ย่อรายการ' : `ดูอีก ${todos.length - TODO_LIMIT} เรื่อง`}
+            </Button>
           )}
-        </section>
-        {groups.map(([title, list]) =>
-          list.length > 0 ? (
-            <section key={title}>
-              <h2>{title}</h2>
-              <ul className="list">
-                {list.map((b) => (
-                  <BookingRow key={b.id} b={b} now={now} />
-                ))}
-              </ul>
-            </section>
-          ) : null,
-        )}
-        {groups.every(([, list]) => list.length === 0) && (
-          <p className="muted">วันนี้และพรุ่งนี้ไม่มีคนเข้าพัก</p>
-        )}
-      </div>
-      <div>
-        <section className="group">
-          <h2>สภาพน้ำ</h2>
-          {t.water ? (
-            <p>
-              <b>{WATER_LABEL[t.water.level]}</b>
-              {t.water.note && ` ${t.water.note}`}
-              <small>
-                {dateTime(t.water.at)} {actorName(t.water.actor)}
-              </small>
-            </p>
-          ) : (
-            <p className="muted">ยังไม่เคยอัปเดต</p>
-          )}
-          <button type="button" onClick={() => setReporting(true)}>
-            อัปเดตสภาพน้ำ
-          </button>
-        </section>
-        <section className="group">
-          <h2>เดือนนี้</h2>
-          <dl className="facts plain">
-            <dt>คืนที่มีคนจอง</dt>
-            <dd>
-              {month.nightsBooked} จาก {month.nightsInMonth} คืน
-            </dd>
-            <dt>รับเงิน</dt>
-            <dd>{baht(month.income)}</dd>
-            <dt>จ่าย</dt>
-            <dd>{baht(month.expense)}</dd>
-            <dt>เหลือ</dt>
-            <dd>
-              <strong>{baht(month.profit)}</strong>
-            </dd>
-          </dl>
-          <Link href="/admin/money">ดูเงินทั้งหมด</Link>
-        </section>
-      </div>
-      {reporting && <WaterSheet water={t.water} onClose={() => setReporting(false)} />}
+        </>
+      ) : (
+        <EmptyState size="sm" variant="cleared" icon={<CheckCircleIcon />} title="ไม่มีเรื่องค้าง" />
+      )}
+    </SectionCard>
+  );
+}
+
+function Guests({ t, today }: { t: TodayView | undefined; today: string }) {
+  const upcoming = useBookings('upcoming');
+  const now = t
+    ? [
+        ...t.leaving.map((b) => [b, 'ออกวันนี้'] as const),
+        ...t.staying.map((b) => [b, 'พักอยู่'] as const),
+        ...t.arriving.map((b) => [b, 'เข้าวันนี้'] as const),
+      ]
+    : [];
+  const next = (upcoming.data ?? [])
+    .filter((b) => b.status === 'confirmed' && b.checkIn > today)
+    .slice(0, 4)
+    .map((b) => {
+      const days = daysBetween(today, b.checkIn);
+      return [b, days === 1 ? 'พรุ่งนี้' : `อีก ${days} วัน`] as const;
+    });
+  const rows = [...now, ...next];
+  return (
+    <SectionCard
+      title="คนเข้าพัก"
+      action={
+        <SectionCardLink href="/admin/bookings" as={RouterLink}>
+          ทั้งหมด
+        </SectionCardLink>
+      }
+    >
+      {!t || upcoming.isPending ? (
+        <Skeleton lines={5} />
+      ) : upcoming.isError && !upcoming.data ? (
+        <ErrorState
+          size="sm"
+          title="โหลดรายการไม่ได้"
+          description={upcoming.error.message}
+          onRetry={() => void upcoming.refetch()}
+        />
+      ) : rows.length > 0 ? (
+        <List className="-mx-inline-md">
+          {rows.map(([b, when], i) => (
+            <ListItem
+              key={b.id}
+              href={`/admin/bookings/${b.id}`}
+              linkAs={RouterLink}
+              title={b.guestName}
+              description={`${shortDate(b.checkIn)} ถึง ${shortDate(b.checkOut)}, ${describeStay(b)}`}
+              meta={i < now.length ? <Badge emphasis="solid">{when}</Badge> : when}
+              chevron={false}
+            />
+          ))}
+        </List>
+      ) : (
+        <EmptyState
+          size="sm"
+          icon={<BedDoubleIcon />}
+          title="ยังไม่มีกลุ่มที่จองไว้"
+          description="กดคืนว่างในปฏิทินเพื่อเพิ่มการจอง"
+        />
+      )}
+    </SectionCard>
+  );
+}
+
+function MoneyChart({ today }: { today: string }) {
+  const money = useMoney(today.slice(0, 7));
+  const months = money.data?.months;
+  const left = months?.reduce((total, m) => total + m.income - m.expense, 0) ?? 0;
+  return (
+    <Card variant="outlined">
+      {months ? (
+        <Chart
+          type="bar"
+          title={left >= 0 ? `12 เดือนที่ผ่านมาเหลือ ${baht(left)}` : `12 เดือนที่ผ่านมาขาด ${baht(-left)}`}
+          description="เงินรับและจ่ายจริงในแต่ละเดือน (บาท)"
+          data={months.map((m) => ({
+            month: shortMonth(`${m.month}-01`),
+            income: m.income,
+            expense: m.expense,
+          }))}
+          xKey="month"
+          xLabel="เดือน"
+          series={[
+            { key: 'income', label: 'รับ' },
+            { key: 'expense', label: 'จ่าย' },
+          ]}
+          formatValue={(n) => n.toLocaleString('th-TH')}
+        />
+      ) : money.isError ? (
+        <ErrorState
+          size="sm"
+          title="โหลดกราฟไม่ได้"
+          description={money.error.message}
+          onRetry={() => void money.refetch()}
+        />
+      ) : (
+        <Skeleton shape="rect" className="aspect-[3/1] w-full" />
+      )}
+    </Card>
+  );
+}
+
+export default function DashboardPage() {
+  const now = useNow();
+  const query = useToday();
+  const t = query.data;
+  const today = t?.date ?? todayInThailand(now);
+  return (
+    <main className="mx-auto flex w-full max-w-content flex-col gap-inline-lg p-inset-md md:p-inset-lg">
+      <PageHeader
+        className="mb-0"
+        title={longDate(today)}
+        description={t && tonight(t)}
+        action={
+          <Button asChild>
+            <Link href="/admin/bookings/new">
+              <PlusIcon size="sm" />
+              เพิ่มการจอง
+            </Link>
+          </Button>
+        }
+      />
+      {query.isError &&
+        (t ? (
+          <Alert tone="warning" role="status" title="ข้อมูลอาจไม่ล่าสุด">
+            {query.error.message}
+          </Alert>
+        ) : (
+          <ErrorState
+            live
+            title="โหลดแดชบอร์ดไม่ได้"
+            description={query.error.message}
+            onRetry={() => void query.refetch()}
+          />
+        ))}
+      {(t || !query.isError) && (
+        <>
+          <Stats t={t} />
+          <div className="grid items-start gap-inline-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="flex flex-col gap-inline-lg max-lg:order-last">
+              <MonthCalendar key={today} today={today} />
+              <MoneyChart today={today} />
+            </div>
+            <div className="flex flex-col gap-inline-lg">
+              <Todos t={t} now={now} />
+              <Guests t={t} today={today} />
+              {t && <WaterCard water={t.water} />}
+            </div>
+          </div>
+        </>
+      )}
     </main>
   );
 }
