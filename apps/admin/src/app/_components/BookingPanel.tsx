@@ -179,7 +179,8 @@ function noticeOf(b: BookingDetail, now: number) {
     return (
       <Alert tone="warning" title={`รอตรวจสลิป ${baht(b.deposit)}`}>
         {b.slipAt !== null && `แนบเมื่อ ${dateTime(b.slipAt)} `}
-        เช็กยอดเข้าบัญชีแล้วกดรับมัดจำ วันยังกันไว้ให้จนกว่าจะตรวจ
+        {b.source === 'web' && 'ลูกค้าส่งสลิปแล้ว '}วันไม่หลุดเอง ตรวจตอนไหนก็ได้ก่อนวันเข้าพัก
+        เช็กยอดเข้าบัญชีแล้วกดรับมัดจำ
         {b.source === 'web' && ' ถ้าไม่พบเงิน โทรหาลูกค้าก่อน'}
       </Alert>
     );

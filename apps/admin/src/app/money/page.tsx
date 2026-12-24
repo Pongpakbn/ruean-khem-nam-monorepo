@@ -8,6 +8,7 @@ import {
   Field,
   Input,
   PageHeader,
+  Progress,
   SectionCard,
   Select,
   SignedAmount,
@@ -27,6 +28,7 @@ import {
 } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { Donut } from '../_components/Donut';
 import { type ListColumn, ListTable } from '../_components/ListTable';
 import { MoneyChart } from '../_components/MoneyChart';
 import { MonthNav } from '../_components/Month';
@@ -215,7 +217,7 @@ const columnsFor = (onEdit: (e: Expense) => void): ListColumn<Row>[] => [
   },
   {
     id: 'how',
-    header: 'วิธีจ่าย',
+    header: 'โอนหรือเงินสด',
     value: (r) => r.how,
     cell: (r) => r.how,
     hideOnMobile: true,
@@ -224,7 +226,7 @@ const columnsFor = (onEdit: (e: Expense) => void): ListColumn<Row>[] => [
     id: 'amount',
     header: 'ยอด',
     value: (r) => r.amount,
-    text: (r) => `${r.amount < 0 ? 'จ่าย' : 'รับ'} ${baht(Math.abs(r.amount))}`,
+    text: (r) => `${r.amount < 0 ? 'เงินออก' : 'เงินเข้า'} ${baht(Math.abs(r.amount))}`,
     cell: (r) => (
       <SignedAmount amount={r.amount} sign={r.amount < 0 ? '-' : '+'} fractionDigits={0} />
     ),
@@ -257,7 +259,7 @@ function Ledger({
   );
   return (
     <section className="flex flex-col gap-stack-sm">
-      <h2 className="text-heading-sm">เงินเข้าออก</h2>
+      <h2 className="text-heading-sm">รายการเงินเข้าและเงินออก</h2>
       <Muted>นับตามวันที่รับและจ่ายจริง มัดจำที่รับเดือนนี้จึงอยู่เดือนนี้ แม้เข้าพักเดือนหน้า</Muted>
       <ListTable
         caption={`เงินเข้าออก ${monthName(`${month}-01`)}`}
@@ -270,13 +272,13 @@ function Ledger({
         filters={[
           {
             id: 'side',
-            label: 'รับหรือจ่าย',
+            label: 'เงินเข้าหรือเงินออก',
             value: side,
             onChange: setSide,
             options: [
-              { value: 'all', label: 'รับและจ่าย' },
-              { value: 'in', label: 'รับ' },
-              { value: 'out', label: 'จ่าย' },
+              { value: 'all', label: 'ทั้งหมด' },
+              { value: 'in', label: 'เงินเข้า' },
+              { value: 'out', label: 'เงินออก' },
             ],
           },
         ]}
@@ -335,44 +337,55 @@ export default function MoneyPage() {
       ) : (
         <>
           <StatGrid aria-label="ยอดเดือนนี้" columns={3} aria-busy={money.isPlaceholderData}>
-            <StatCard label="เหลือ" value={baht(r.profit)} />
-            <StatCard label="รับ" value={baht(r.income)} />
-            <StatCard label="จ่าย" value={baht(r.expense)} />
+            <StatCard
+              label="เงินเข้า"
+              value={baht(r.income)}
+              hint="มัดจำ ค่าที่พัก และค่าเสียหายที่รับจริง หักเงินที่คืนลูกค้าแล้ว"
+            />
+            <StatCard label="เงินออก" value={baht(r.expense)} hint="ค่าใช้จ่ายของที่พักที่ลงเอง เช่น ค่าไฟ" />
+            <StatCard label="คงเหลือ" value={baht(r.profit)} hint="เงินเข้าลบเงินออกของเดือนนี้" />
           </StatGrid>
           <MoneyChart month={month} />
-          <div className="grid items-start gap-inline-lg sm:grid-cols-2 xl:grid-cols-4">
-            <SectionCard title="รับจากอะไร">
-              <Facts
-                rows={[
-                  ['บ้านพัก', baht(r.byStay.cabin)],
-                  ['ลานกางเต็นท์', baht(r.byStay.camp)],
-                  r.byStay.extraBeds > 0 && ['เตียงเสริม', baht(r.byStay.extraBeds)],
-                  r.byStay.damage > 0 && ['ค่าเสียหาย', baht(r.byStay.damage)],
+          <div className="grid items-start gap-inline-lg lg:grid-cols-2">
+            <SectionCard title="เงินเข้าจากอะไร">
+              <Donut
+                empty="เดือนนี้ยังไม่มีเงินเข้า"
+                parts={[
+                  { label: 'บ้านพัก', amount: r.byStay.cabin },
+                  { label: 'ลานกางเต็นท์', amount: r.byStay.camp },
+                  { label: 'เตียงเสริม', amount: r.byStay.extraBeds },
+                  { label: 'ค่าเสียหาย', amount: r.byStay.damage },
                 ]}
               />
             </SectionCard>
-            <SectionCard title="รับทางไหน">
-              <Facts
-                rows={[
-                  ['โอนเข้าบัญชี', baht(r.byMethod.transfer)],
-                  ['เงินสด', baht(r.byMethod.cash)],
+            <SectionCard title="เงินเข้าทางไหน">
+              <Donut
+                empty="เดือนนี้ยังไม่มีเงินเข้า"
+                parts={[
+                  { label: 'โอนเข้าบัญชี', amount: r.byMethod.transfer },
+                  { label: 'เงินสด', amount: r.byMethod.cash },
                 ]}
               />
             </SectionCard>
-            <SectionCard title="จ่ายค่าอะไร">
-              {r.byCategory.length > 0 ? (
-                <Facts
-                  rows={r.byCategory.map((c) => [EXPENSE_LABEL[c.category], baht(c.amount)])}
-                />
-              ) : (
-                <Muted>ยังไม่ได้ลงรายจ่าย</Muted>
-              )}
+            <SectionCard title="เงินออกค่าอะไร">
+              <Donut
+                empty="ยังไม่ได้ลงรายจ่าย"
+                parts={r.byCategory.map((c) => ({
+                  label: EXPENSE_LABEL[c.category],
+                  amount: c.amount,
+                }))}
+              />
             </SectionCard>
-            <SectionCard title="คนพัก">
+            <SectionCard title="คนพัก" description="นับคืนที่ยืนยันแล้ว คืนรอตรวจสลิปและคืนปิดไม่นับ">
+              <Progress
+                label={`จองแล้ว ${r.nightsBooked} จาก ${r.nightsInMonth} คืน`}
+                value={r.nightsBooked}
+                max={r.nightsInMonth}
+                showValue
+              />
               <Facts
                 rows={[
                   ['พักแล้ว', `${r.nightsStayed} คืน`],
-                  ['จองทั้งเดือน', `${r.nightsBooked} จาก ${r.nightsInMonth} คืน`],
                   [
                     'ค่าไฟเฉลี่ย',
                     r.electricityPerNight !== null
