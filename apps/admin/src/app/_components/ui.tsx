@@ -44,6 +44,10 @@ export const done = (title: string) => {
 export const failed = (error: unknown) =>
   toast({ tone: 'danger', title: 'ทำไม่สำเร็จ', description: messageOf(error) });
 
+/** บันทึกได้แต่มีเรื่องที่ต้องอ่าน จึงไม่ใช้แบบที่หายเร็ว */
+export const doneWith = ({ title, description }: { title: string; description?: string }) =>
+  description ? toast({ tone: 'warning', title, description }) : done(title);
+
 /** ลบแล้วแต่จดรายการไม่ได้ ต้องบอกทันที เพราะกู้ไฟล์สำรองเก่าแล้วข้อมูลจะกลับมา */
 export const doneErasing = (title: string, { listed }: { listed: boolean }) =>
   listed

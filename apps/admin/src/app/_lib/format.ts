@@ -57,6 +57,18 @@ export function countPeople(list: People[]) {
 export const phoneText = (p: string) =>
   /^0\d{9}$/.test(p) ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p;
 
+/** ใส่เบอร์ที่มีลูกค้าใช้อยู่ การจองย้ายไปหาคนนั้น ส่วนข้อมูลของเขาไม่ถูกแก้ตามที่พิมพ์ */
+export const customerSaved = (
+  id: number,
+  saved: { id: number; name: string },
+): { title: string; description?: string } =>
+  saved.id === id
+    ? { title: 'บันทึกแล้ว' }
+    : {
+        title: `เบอร์นี้เป็นของ ${saved.name} ย้ายการจองไปรวมกับลูกค้าคนนี้แล้ว`,
+        description: 'ชื่อ โน้ต และช่องรู้จักเราจากที่พิมพ์ไม่ได้บันทึก ถ้าต้องการแก้ให้กดแก้ข้อมูลในหน้านี้',
+      };
+
 export function timeLeft(until: number, now: number): string {
   const m = Math.max(0, Math.ceil((until - now) / 60_000));
   return m >= 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} นาที` : `${m} นาที`;

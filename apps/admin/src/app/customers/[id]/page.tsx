@@ -27,8 +27,8 @@ import { BookingList } from '../../_components/BookingList';
 import {
   Choices,
   Column,
-  done,
   doneErasing,
+  doneWith,
   Facts,
   FormDialog,
   Muted,
@@ -45,7 +45,7 @@ import {
   useEraseCustomer,
   useOldCustomers,
 } from '../../_lib/api';
-import { baht, longDate, phoneText, shortDate, useNow } from '../../_lib/format';
+import { baht, customerSaved, longDate, phoneText, shortDate, useNow } from '../../_lib/format';
 
 const UNKNOWN = 'unknown';
 const HEARD = [
@@ -74,7 +74,7 @@ function EditDialog({ customer: c, onClose }: { customer: CustomerDetail; onClos
     if (!checked.success) return setError(checked.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง');
     save.mutate(checked.data, {
       onSuccess: (saved) => {
-        done('บันทึกแล้ว');
+        doneWith(customerSaved(c.id, saved));
         onClose();
         // เบอร์ที่ใส่เป็นของลูกค้าที่มีอยู่แล้ว การจองย้ายไปรวมกับคนนั้น
         if (saved.id !== c.id) router.replace(`/customers/${saved.id}`);
