@@ -130,6 +130,12 @@ export function Availability({
     setLoaded((all) => ({ ...all, [m]: result }));
   }, []);
 
+  // กดย้อนกลับมาหน้านี้ Next ใช้ข้อมูลเดิมจากเซิร์ฟเวอร์ คืนที่เพิ่งจองจะยังขึ้นว่าว่าง
+  useEffect(() => {
+    void load(first);
+    void load(addMonths(first, 1));
+  }, [load, first]);
+
   // เปิดค้างไว้แล้วกลับมาดู ต้องเห็นวันว่างล่าสุด
   useEffect(() => {
     const refresh = () => {

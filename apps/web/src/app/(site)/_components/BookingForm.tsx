@@ -32,6 +32,9 @@ import { NoStay, TAKEN } from './NoStay';
 
 type Kind = 'cabin' | 'camp' | 'both';
 
+/** อยู่นอกคอมโพเนนต์ จะได้โฟกัสครั้งเดียวตอนหัวเรื่องขึ้นมา */
+const focusOnShow = (el: HTMLElement | null) => el?.focus();
+
 function Count({
   label,
   hint,
@@ -203,7 +206,7 @@ export function BookingForm({
 
   const wrong = (field: string) => (error?.field === field ? error.message : undefined);
   const general = error && !['guestName', 'phone'].includes(error.field ?? '') && error.message;
-  if (taken) return <NoStay {...TAKEN} phone={sitePhone} />;
+  if (taken) return <NoStay {...TAKEN} phone={sitePhone} titleRef={focusOnShow} />;
   return (
     <form ref={form} onSubmit={submit} noValidate className="grid gap-stack-lg">
       <h1 className="wabi-title">จองที่พัก</h1>
