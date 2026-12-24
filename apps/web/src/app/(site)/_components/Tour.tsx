@@ -11,6 +11,7 @@ const FIRST = zoneOf('path');
 /** ภาพใหญ่กว่ากรอบเล็กน้อย ให้ลากมองรอบ ๆ ได้ */
 const ZOOM = 1.1;
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+const pad = (n: number) => String(n).padStart(2, '0');
 const KEYS: Record<string, [number, number]> = {
   ArrowLeft: [90, 0],
   ArrowRight: [-90, 0],
@@ -97,6 +98,8 @@ export function Tour() {
     nudge(...by);
   };
 
+  const zoneIndex = ZONES.indexOf(zone) + 1;
+
   return (
     <section className="tour" id="map" aria-label="ผังที่พัก" data-brand="default" data-theme="dark">
       {/* biome-ignore lint/a11y/useSemanticElements: ไม่มีแท็ก HTML สำหรับกรอบภาพที่ลากได้ */}
@@ -154,26 +157,38 @@ export function Tour() {
         ))}
       </div>
       <div className="mini">
-        <Image src={drone} alt="ภาพถ่ายมุมสูงของที่พัก" sizes="350px" />
-        {ZONES.map((z, i) => (
-          <button
-            type="button"
-            key={z.id}
-            style={{ left: `${z.pin[0]}%`, top: `${z.pin[1]}%` }}
-            aria-pressed={z === zone}
-            aria-label={z.name}
-            title={z.name}
-            className="wds-focus-ring rounded-pill"
-            onClick={() => show(z)}
-          >
-            <b className="text-label-md">{i + 1}</b>
-          </button>
-        ))}
+        <div className="mini-map">
+          <Image src={drone} alt="ภาพถ่ายมุมสูงของที่พัก" sizes="350px" />
+          {ZONES.map((z, i) => (
+            <button
+              type="button"
+              key={z.id}
+              style={{ left: `${z.pin[0]}%`, top: `${z.pin[1]}%` }}
+              aria-pressed={z === zone}
+              aria-label={z.name}
+              title={z.name}
+              className="wds-focus-ring rounded-pill"
+              onClick={() => show(z)}
+            >
+              <b className="text-label-md">{i + 1}</b>
+            </button>
+          ))}
+        </div>
+        <p className="mini-label">
+          <span>ผังมุมสูง</span>
+          <span className="wabi-en tabular-nums">
+            {pad(zoneIndex)} / {pad(ZONES.length)}
+          </span>
+        </p>
       </div>
       <div className="cap grid gap-stack-md">
         <div className="grid gap-stack-xs">
-          <h2 className="text-heading-xl md:text-display-md">{zone.name}</h2>
-          <p className="max-w-prose">{zone.text}</p>
+          <p className="wabi-eyebrow">
+            <span className="wabi-num">05</span>
+            <span lang="en">The Grounds</span>
+          </p>
+          <h2 className="wabi-title">{zone.name}</h2>
+          <p className="max-w-prose text-text-secondary">{zone.text}</p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-inline-lg">
           {zone.photos.length > 1 && (
@@ -199,7 +214,7 @@ export function Tour() {
             <Button onClick={() => step(1)}>จุดถัดไป</Button>
           </div>
         </div>
-        <p className="text-body-sm">ลากภาพเพื่อมองรอบ ๆ</p>
+        <p className="text-body-sm text-text-secondary">ลากภาพเพื่อมองรอบ ๆ หรือแตะจุดบนผังมุมสูง</p>
       </div>
     </section>
   );

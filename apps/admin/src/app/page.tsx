@@ -18,6 +18,7 @@ import {
   type BookingView,
   isWeekendNight,
   nightsOf,
+  type SystemProblem,
   type TodayView,
   todayInThailand,
 } from '@rkn/shared';
@@ -33,6 +34,7 @@ import { useCalendar, useSettings, useToday } from './_lib/api';
 import {
   baht,
   countPeople,
+  dateTime,
   describePeople,
   describeStay,
   longDate,
@@ -49,6 +51,29 @@ interface Handlers {
 }
 
 const names = (list: BookingView[]) => list.map((b) => b.guestName).join(', ');
+
+const PROBLEM_TITLE: Record<SystemProblem['key'], string> = {
+  line: 'ส่ง LINE ไม่ได้ จะไม่มีข้อความเตือนจนกว่าจะส่งผ่าน',
+  backup: 'สำรองข้อมูลไม่สำเร็จ',
+  erase: 'จดรายการลบข้อมูลไม่สำเร็จ ถ้ากู้ไฟล์สำรองตอนนี้ ข้อมูลที่ลบแล้วอาจกลับมา',
+  phone: 'มีการจองที่ต้องตรวจเบอร์ลูกค้า',
+};
+
+/** เรื่องของระบบที่ต้องรู้ ไม่ใช่งานของการจองรายการใดรายการหนึ่ง */
+const SystemAlerts = ({ t }: { t: TodayView }) => (
+  <>
+    {t.webFull && (
+      <Alert tone="warning" title="เว็บหยุดรับจองอยู่ เพราะรายการที่ยังไม่จบเต็มเพดาน">
+        ตรวจสลิปที่ค้างอยู่ให้เสร็จ เว็บจะกลับมารับจองเอง
+      </Alert>
+    )}
+    {t.problems.map((p) => (
+      <Alert key={p.key} tone="danger" title={PROBLEM_TITLE[p.key]}>
+        {p.message} (ล่าสุด {dateTime(p.at)})
+      </Alert>
+    ))}
+  </>
+);
 
 /** คำตอบสั้น ๆ ว่าคืนนี้มีใครพัก */
 function tonight({ staying, arriving }: TodayView): string {
@@ -287,6 +312,7 @@ export default function DashboardPage() {
         ))}
       {(t || !query.isError) && (
         <>
+          {t && <SystemAlerts t={t} />}
           <Stats t={t} today={today} now={now} />
           <div className="grid items-start gap-inline-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             {/* มือถือเห็นคนเข้าออกวันนี้ก่อน แล้วค่อยเลื่อนลงไปดูปฏิทิน */}

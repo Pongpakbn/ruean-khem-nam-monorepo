@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { BookingView } from './api.ts';
 import type { Repair } from './assets.ts';
-import { hasLateMoney } from './booking.ts';
+import { hasLateMoney, hasLateSlip } from './booking.ts';
 import { addDays } from './dates.ts';
 import type { MonthReport } from './money.ts';
 
@@ -24,6 +24,13 @@ export interface WaterReport extends WaterInput {
   actor: string;
 }
 
+/** งานเบื้องหลังที่ทำไม่สำเร็จครั้งล่าสุด ส่วน phone คือการจองที่แยกออกมาตอนลบซ้ำและยังไม่รู้เบอร์ */
+export interface SystemProblem {
+  key: 'line' | 'backup' | 'erase' | 'phone';
+  at: number;
+  message: string;
+}
+
 export interface TodayView {
   date: string;
   water: WaterReport | null;
@@ -36,13 +43,18 @@ export interface TodayView {
   /** เลยวันแล้วแต่ยังไม่ได้กดเข้าพักหรือไม่มา */
   overdue: BookingView[];
   refunds: BookingView[];
-  /** ออกแล้วแต่ยังเก็บเงินไม่ครบ */
+  /** แนบสลิปมาหลังวันหลุด และได้วันเดิมคืนไม่ได้ */
+  lateSlips: BookingView[];
+  /** ออกแล้วแต่ยังเก็บเงินไม่ครบ ลบข้อมูลลูกค้าแล้วไม่รู้จะตามใครจึงไม่นับ */
   unpaid: BookingView[];
-  /** ออกแล้วแต่ยังไม่ได้เช็กของ */
+  /** ออกแล้วแต่ยังไม่ได้เช็กของ ลบข้อมูลลูกค้าแล้วเช็กไม่ได้จึงไม่นับ */
   unchecked: BookingView[];
   repairs: Repair[];
   /** มีคนพักแต่ไม่ได้ลงค่าไฟเกิน 1 เดือน */
   missingBill: boolean;
+  /** รายการจากเว็บที่ยังไม่จบเต็มเพดาน เว็บจึงหยุดรับจอง */
+  webFull: boolean;
+  problems: SystemProblem[];
   month: MonthReport;
 }
 
@@ -71,10 +83,15 @@ export function sortToday(
     staying: of('checked_in', (b) => b.checkOut > today),
     leaving: of('checked_in', (b) => b.checkOut <= today),
     overdue: of('confirmed', (b) => b.checkIn < today),
-    refunds: bookings.filter(needsRefund),
-    unpaid: of('checked_out', (b) => b.balance > 0),
+    // ลบซ้ำหลังกู้แล้วยอดคืนเดิมอาจกลับมา แต่ไม่รู้แล้วว่าต้องคืนใคร
+    refunds: bookings.filter((b) => needsRefund(b) && !b.erased),
+    lateSlips: bookings.filter(hasLateSlip),
+    unpaid: of('checked_out', (b) => b.balance > 0 && !b.erased),
     unchecked: o.hasChecklist
-      ? of('checked_out', (b) => b.checkOut >= addDays(today, -14) && !o.checked.has(b.id))
+      ? of(
+          'checked_out',
+          (b) => b.checkOut >= addDays(today, -14) && !b.erased && !o.checked.has(b.id),
+        )
       : [],
   };
 }

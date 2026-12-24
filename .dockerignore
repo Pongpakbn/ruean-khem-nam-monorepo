@@ -1,0 +1,15 @@
+# ข้อมูลลูกค้าและรหัสต้องไม่ติดเข้าไปใน image
+.env*
+backups
+rclone
+.git
+.github
+.vscode
+docs
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+**/*.log
+**/.DS_Store
+Dockerfile
+compose.yaml

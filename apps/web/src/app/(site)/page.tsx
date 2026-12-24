@@ -1,11 +1,22 @@
 import { ExternalLinkIcon, MessageCircleIcon, PhoneIcon } from '@pongpakbn/icons';
-import { Button, Card, List, ListItem, SectionCard } from '@pongpakbn/ui';
-import { addMonths, baht, DEFAULT_SETTINGS, type PublicSite, todayInThailand } from '@rkn/shared';
+import { Button, List, ListItem, SectionCard } from '@pongpakbn/ui';
+import {
+  addMonths,
+  baht,
+  DEFAULT_SETTINGS,
+  type PublicSite,
+  todayInThailand,
+  WEB_MAX_NIGHTS,
+} from '@rkn/shared';
 import type { Metadata } from 'next';
 import Image, { type StaticImageData } from 'next/image';
-import { Availability } from './_components/Availability';
+import { Booking } from './_components/Booking';
 import { Gallery } from './_components/Gallery';
 import { Hero } from './_components/Hero';
+import { PendingBooking } from './_components/PendingBooking';
+import { Phones } from './_components/Phones';
+import { Reveal } from './_components/Reveal';
+import { SiteFooter } from './_components/SiteFooter';
 import { SiteNav } from './_components/SiteNav';
 import { Tour } from './_components/Tour';
 import cabin from './_img/cabin.webp';
@@ -19,8 +30,6 @@ import { monthEnd, monthOf } from './_lib/month';
 // วันว่างเปลี่ยนได้ตลอด ต้องอ่านใหม่ทุกครั้งที่เปิด
 export const dynamic = 'force-dynamic';
 
-/** หัวข้อของแต่ละช่วง */
-const H2 = 'text-heading-xl md:text-display-md';
 const PLACE = 'ที่พักริมลำธาร กะปง พังงา';
 
 /** API ต่อไม่ได้ หน้าเว็บยังต้องมีเบอร์ให้โทร */
@@ -35,17 +44,57 @@ const FALLBACK = {
   photos: [],
   prices: null,
   policy: null,
+  webBooking: null,
 };
 type Site = PublicSite | typeof FALLBACK;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { headline } = (await loadSite()) ?? FALLBACK;
-  const description = [headline, `${PLACE} ดูวันว่างแล้วโทรหรือทักมาจอง`].filter(Boolean).join(' ');
+  const { headline, webBooking } = (await loadSite()) ?? FALLBACK;
+  const how = webBooking ? 'ดูวันว่างและจองได้เลย' : 'ดูวันว่างแล้วโทรหรือทักมาจอง';
+  const description = [headline, `${PLACE} ${how}`].filter(Boolean).join(' ');
   return {
     title: `เรือนเข็มน้ำ ${PLACE}`,
     description,
     openGraph: { title: 'เรือนเข็มน้ำ', description, locale: 'th_TH', type: 'website' },
   };
+}
+
+/** ตราลายเส้นลำธารบาง ๆ สำหรับคั่นจังหวะให้สายตาพัก */
+function StreamMark() {
+  return (
+    <svg
+      className="wabi-mark"
+      width="56"
+      height="18"
+      viewBox="0 0 56 18"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M2 5.5C11 2 19 9 28 5.5C37 2 45 9 54 5.5"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8 12.5C15.5 9.5 21.5 15.5 28 12.5C34.5 9.5 40.5 15.5 48 12.5"
+        stroke="currentColor"
+        strokeWidth="0.9"
+        strokeLinecap="round"
+        opacity="0.55"
+      />
+    </svg>
+  );
+}
+
+/** ป้ายลำดับช่วงแบบบรรณาธิการ */
+function Eyebrow({ num, label }: { num: string; label: string }) {
+  return (
+    <p className="wabi-eyebrow">
+      <span className="wabi-num">{num}</span>
+      <span lang="en">{label}</span>
+    </p>
+  );
 }
 
 /** ภาพใหญ่ที่เลื่อนช้ากว่าหน้าเล็กน้อย */
@@ -65,32 +114,41 @@ function Photo({
 
 function Kind({
   image,
+  tag,
   name,
   text,
   price,
   note,
 }: {
   image: StaticImageData;
+  tag: string;
   name: string;
   text: string;
   price?: string;
   note?: string | false;
 }) {
   return (
-    <Card padding="none" className="overflow-hidden">
-      <Image
-        src={image}
-        alt=""
-        sizes="(max-width: 640px) 100vw, 50vw"
-        className="aspect-video w-full object-cover"
-      />
-      <div className="grid gap-stack-xs p-inset-lg">
-        <h3 className="text-heading-md">{name}</h3>
+    <article className="kind-card grid content-start">
+      <div className="kind-media">
+        <Image
+          src={image}
+          alt=""
+          sizes="(max-width: 640px) 100vw, 50vw"
+          className="aspect-[16/10] w-full object-cover"
+        />
+      </div>
+      <div className="grid gap-stack-sm p-inset-lg">
+        <span className="wabi-en text-body-sm text-text-muted" lang="en">
+          {tag}
+        </span>
+        <h3 className="wabi-title-sm">{name}</h3>
         <p className="text-text-secondary">{text}</p>
-        {price && <p className="pt-inset-sm text-heading-lg">{price}</p>}
+        {price && (
+          <p className="wabi-hairline mt-stack-xs pt-inset-md kind-price tabular-nums">{price}</p>
+        )}
         {note && <p className="text-body-sm text-text-secondary">{note}</p>}
       </div>
-    </Card>
+    </article>
   );
 }
 
@@ -99,8 +157,9 @@ function Kinds({ prices }: { prices: PublicSite['prices'] | null }) {
     <div className="grid gap-stack-lg sm:grid-cols-2">
       <Kind
         image={cabin}
+        tag="Private Riverside Cabin"
         name="บ้านพัก"
-        text="บ้านยกพื้นติดลำธาร นอนได้ 2 คน"
+        text="บ้านยกพื้นติดลำธาร นอนได้ 2 คน มีระเบียงรับลมทั้งหน้าและหลัง"
         price={prices ? `${baht(prices.cabinPrice)} ต่อคืน` : undefined}
         note={
           !!prices &&
@@ -110,8 +169,9 @@ function Kinds({ prices }: { prices: PublicSite['prices'] | null }) {
       />
       <Kind
         image={yard}
+        tag="Palm Grove Campsite"
         name="ลานกางเต็นท์"
-        text="บนลานกรวดริมน้ำ ใต้ร่มปาล์ม"
+        text="ลานกรวดกว้างริมน้ำ ใต้ร่มปาล์ม จอดรถแล้วกางเต็นท์ข้างรถได้เลย"
         price={prices ? `คนละ ${baht(prices.campPrice)} ต่อคืน` : undefined}
         note={
           !!prices &&
@@ -124,27 +184,24 @@ function Kinds({ prices }: { prices: PublicSite['prices'] | null }) {
 }
 
 function Contact({ site }: { site: Site }) {
-  const { prices, policy } = site;
+  const { prices, policy, webBooking } = site;
   const chats = [
     { href: site.line, label: 'ทัก LINE' },
     { href: site.facebook, label: 'ทัก Facebook' },
   ].filter(({ href }) => href);
   return (
-    <div className="grid content-start gap-stack-lg">
+    <>
       <SectionCard
-        title="โทรหรือทักมาจอง"
+        title={webBooking ? 'หรือโทรหาเรา' : 'โทรหรือทักมาจอง'}
         titleAs="h3"
-        description="ดูคืนที่ว่างในปฏิทิน แล้วบอกวันกับจำนวนคน เราจะกันวันและแจ้งยอดมัดจำให้"
+        description={
+          webBooking
+            ? `เข้าพักวันนี้ พักเกิน ${WEB_MAX_NIGHTS} คืน หรืออยากถามก่อนจอง`
+            : 'ดูคืนที่ว่างในปฏิทิน แล้วบอกวันกับจำนวนคน เราจะกันวันและแจ้งยอดมัดจำให้'
+        }
       >
         <div className="grid gap-stack-sm">
-          {phonesOf(site.phone).map((p) => (
-            <Button key={p.href} asChild size="lg" fullWidth>
-              <a href={p.href}>
-                <PhoneIcon size="sm" />
-                โทร {p.label}
-              </a>
-            </Button>
-          ))}
+          <Phones phone={site.phone} secondary={!!webBooking} />
           {chats.map(({ href, label }) => (
             <Button key={label} asChild variant="secondary" size="lg" fullWidth>
               <a href={href} target="_blank" rel="noreferrer">
@@ -172,29 +229,35 @@ function Contact({ site }: { site: Site }) {
           </ul>
         </SectionCard>
       )}
-    </div>
+    </>
   );
 }
 
 /** มือถือกดโทรหรือดูวันว่างได้จากทุกช่วงของหน้า */
-function CallBar({ phone }: { phone: string }) {
+function CallBar({ phone, webOpen }: { phone: string; webOpen: boolean }) {
   const [first] = phonesOf(phone);
   return (
     <div className="bar band grid grid-flow-col auto-cols-fr gap-inline-sm lg:hidden">
       {first && (
-        <Button asChild size="lg">
+        <Button asChild size="lg" variant={webOpen ? 'secondary' : 'primary'}>
           <a href={first.href} aria-label={`โทรจอง ${first.label}`}>
             <PhoneIcon size="sm" />
             โทรจอง
           </a>
         </Button>
       )}
-      <Button asChild variant="secondary" size="lg">
-        <a href="#dates">ดูวันว่าง</a>
+      <Button asChild variant={webOpen ? 'primary' : 'secondary'} size="lg">
+        <a href="#dates">{webOpen ? 'เลือกวันจอง' : 'ดูวันว่าง'}</a>
       </Button>
     </div>
   );
 }
+
+const PILLARS = [
+  ['01', 'คืนละหนึ่งกลุ่ม', 'ไม่มีแขกกลุ่มอื่นพักปนด้วย พื้นที่ริมธารทั้งหมดเป็นของคุณ'],
+  ['02', 'เสียงน้ำตลอดวัน', 'ลำธารไหลผ่านโขดหินและแนวไผ่หน้าระเบียงทั้งเช้าและค่ำ'],
+  ['03', 'เรียบง่ายและเป็นกันเอง', 'พักบ้านยกพื้น กางเต็นท์ใต้ร่มปาล์ม และทำกินกันเองที่ศาลา'],
+];
 
 const NEARBY = [
   ['น้ำตกหินลาด', 'อยู่ย่านเดียวกับที่พัก'],
@@ -202,6 +265,7 @@ const NEARBY = [
   ['บ่อน้ำพุร้อนรมณีย์', 'บ่อน้ำร้อนธรรมชาติ ต.รมณีย์'],
   ['น้ำพุร้อนคลองปลายพู่', 'มีทั้งน้ำร้อนและน้ำเย็น ต.ท่านา'],
 ];
+
 const PACK = [
   ['ของสดและน้ำดื่ม', 'แถวนี้ร้านค้าน้อย'],
   ['รองเท้ากันลื่น', 'หินริมน้ำเปียกแล้วลื่น'],
@@ -209,12 +273,19 @@ const PACK = [
   ['ไฟฉายกับยากันยุง', 'สำหรับตอนค่ำ'],
 ];
 
+const FACTS = [
+  ['ในห้อง', 'เตียงใหญ่ ทีวี หน้าต่างบานเลื่อนรับวิวสวนปาล์ม'],
+  ['นอกห้อง', 'ระเบียงหน้า ระเบียงริมน้ำมีหลังคา สนามหญ้า'],
+  ['พักได้กี่คน', '2 คน เพิ่มเตียงเสริมสำหรับเด็กเล็กได้'],
+];
+
 function Directions({ map }: { map: string }) {
   return (
-    <section className="sect band bg-background-subtle" id="go">
-      <div className="grid gap-stack-lg md:grid-cols-2 lg:grid-cols-3">
-        <div className="grid content-start justify-items-start gap-stack-md md:max-lg:col-span-2">
-          <h2 className={H2}>มายังไง</h2>
+    <section className="sect band wabi-band-mist" id="go">
+      <div className="grid gap-stack-xl md:grid-cols-2 lg:grid-cols-3">
+        <Reveal className="grid content-start justify-items-start gap-stack-md md:max-lg:col-span-2">
+          <Eyebrow num="07" label="Directions" />
+          <h2 className="wabi-title">มายังไง</h2>
           <p className="text-text-secondary">อยู่บริเวณน้ำตกหินลาด ต.กะปง อ.กะปง จ.พังงา 82170</p>
           {map && (
             <Button asChild variant="secondary">
@@ -224,29 +295,25 @@ function Directions({ map }: { map: string }) {
               </a>
             </Button>
           )}
-        </div>
+        </Reveal>
         {[
           { title: 'ใกล้ ๆ กันในกะปง', rows: NEARBY },
           { title: 'ควรเตรียมมา', rows: PACK },
-        ].map(({ title, rows }) => (
-          <SectionCard key={title} title={title} titleAs="h3">
-            <List className="-mx-inline-md">
-              {rows.map(([name, text]) => (
-                <ListItem key={name} title={name} description={text} />
-              ))}
-            </List>
-          </SectionCard>
+        ].map(({ title, rows }, i) => (
+          <Reveal key={title} delay={(i + 1) * 90}>
+            <SectionCard title={title} titleAs="h3">
+              <List className="-mx-inline-md">
+                {rows.map(([name, text]) => (
+                  <ListItem key={name} title={name} description={text} />
+                ))}
+              </List>
+            </SectionCard>
+          </Reveal>
         ))}
       </div>
     </section>
   );
 }
-
-const FACTS = [
-  ['ในห้อง', 'เตียงใหญ่ ทีวี หน้าต่างบานเลื่อน'],
-  ['นอกห้อง', 'ระเบียงหน้า ระเบียงริมน้ำ สนามหญ้า'],
-  ['พักได้กี่คน', '2 คน เพิ่มเตียงเสริมสำหรับเด็กเล็กได้'],
-];
 
 export default async function HomePage() {
   const today = todayInThailand();
@@ -256,57 +323,105 @@ export default async function HomePage() {
     loadCalendar(month, monthEnd(addMonths(month, 1))),
   ]);
   const site: Site = loaded ?? FALLBACK;
+
   return (
     <>
       <SiteNav />
       <Hero>
+        <p className="wabi-eyebrow">
+          <span>กะปง · พังงา</span>
+          <span aria-hidden="true">/</span>
+          <span>รับคืนละกลุ่มเดียว</span>
+        </p>
         <h1>{site.headline || 'เรือนเข็มน้ำ'}</h1>
         {site.headline === DEFAULT_SETTINGS.siteHeadline && (
-          <p lang="en" className="text-body-lg">
+          <p lang="en" className="hero-subtitle">
             Sleep beside the stream
           </p>
         )}
-        <p>กะปง พังงา</p>
       </Hero>
+
       <main>
-        <section className="sect band grid gap-stack-lg">
-          {site.intro && (
-            <p className={`${H2} whitespace-pre-line max-md:whitespace-normal`}>{site.intro}</p>
-          )}
-          <p className="text-body-lg text-text-secondary">รับคืนละกลุ่มเดียว ไม่มีแขกกลุ่มอื่นพักปนด้วย</p>
+        {/* ช่วงเปิดบทนำแบบมีพื้นที่ว่าง (Ma) ให้จังหวะการอ่านช้าลง */}
+        <section className="wabi-intro band grid gap-stack-xl" id="intro">
+          <PendingBooking />
+          <Reveal className="grid justify-items-start gap-stack-lg">
+            <StreamMark />
+            {site.intro && (
+              <p className="wabi-poetic max-w-prose whitespace-pre-line max-md:whitespace-normal">
+                {site.intro}
+              </p>
+            )}
+            <p className="max-w-prose text-body-lg text-text-secondary">
+              รับคืนละกลุ่มเดียว ไม่มีแขกกลุ่มอื่นพักปนด้วย ปล่อยเวลาให้ไหลช้าไปพร้อมเสียงลำธาร
+            </p>
+          </Reveal>
+          <Reveal delay={120}>
+            <dl className="wabi-pillars">
+              {PILLARS.map(([num, title, text]) => (
+                <div key={num} className="grid content-start gap-stack-xs">
+                  <span className="wabi-pillar-num" aria-hidden="true">
+                    {num}
+                  </span>
+                  <dt className="text-heading-sm">{title}</dt>
+                  <dd className="text-body-sm text-text-secondary">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </Reveal>
         </section>
-        <section className="band grid items-center gap-stack-xl lg:grid-cols-2">
-          <Photo
-            className="tall rounded-container-lg"
-            src={rock}
-            alt="นั่งบนหินก้อนใหญ่ มองลำธารไหลไปทางป่า"
-            at="50% 70%"
-            sizes="(max-width: 1024px) 100vw, 50vw"
-          />
-          <div className="grid gap-stack-md">
-            <h2 className={H2}>ลำธารหน้าบ้าน</h2>
+
+        {/* 01 — ลำธารหน้าบ้าน */}
+        <section className="band grid items-center gap-stack-xl pb-layout-section lg:grid-cols-[7fr_5fr] lg:gap-inset-xl">
+          <Reveal mode="shutter">
+            <figure className="grid gap-stack-sm">
+              <Photo
+                className="tall rounded-container-md"
+                src={rock}
+                alt="นั่งบนหินก้อนใหญ่ มองลำธารไหลไปทางป่า"
+                at="50% 70%"
+                sizes="(max-width: 1024px) 100vw, 58vw"
+              />
+              <figcaption className="text-body-sm text-text-muted">
+                โขดหินริมธาร — เดินจากบ้านไปไม่กี่ก้าวก็ถึงที่นั่งแช่เท้า
+              </figcaption>
+            </figure>
+          </Reveal>
+          <Reveal delay={120} className="grid gap-stack-md lg:ps-inset-lg">
+            <Eyebrow num="01" label="The Stream" />
+            <h2 className="wabi-title">ลำธารหน้าบ้าน</h2>
             <p className="max-w-prose text-body-lg text-text-secondary">
               น้ำไหลผ่านโขดหิน เลาะแนวไผ่กับสวนปาล์ม เดินจากบ้านไปตามทางหินไม่กี่ก้าวก็ถึงก้อนหินที่นั่งแช่เท้าได้
             </p>
-          </div>
+            <p className="wabi-hairline pt-inset-md text-body-sm text-text-muted">
+              ลำธารต้นน้ำกะปง น้ำใสไหลผ่านหน้าระเบียงตลอดทั้งวันทั้งคืน
+            </p>
+          </Reveal>
         </section>
+
+        {/* 02 — บ้านพักริมน้ำ */}
         <section className="sect grid gap-stack-xl" id="stay">
-          <div className="band grid gap-stack-md">
-            <h2 className={H2}>บ้านหลังเดียวริมน้ำ</h2>
-            <p className="text-body-lg text-text-secondary">
+          <Reveal className="band grid gap-stack-md">
+            <Eyebrow num="02" label="The Cabin" />
+            <h2 className="wabi-title">บ้านหลังเดียวริมน้ำ</h2>
+            <p className="max-w-prose text-body-lg text-text-secondary">
               หน้าบ้านเป็นสวน หลังบ้านเป็นลำธาร ระเบียงมีหลังคา ฝนตกก็ยังนั่งฟังน้ำได้
             </p>
-          </div>
+          </Reveal>
           <Gallery uploaded={site.photos} />
-          <dl className="band grid gap-stack-lg md:grid-cols-3">
-            {FACTS.map(([name, text]) => (
-              <div key={name} className="border-t border-border-default pt-inset-md">
-                <dt className="text-body-sm text-text-secondary">{name}</dt>
-                <dd className="text-label-lg">{text}</dd>
-              </div>
-            ))}
-          </dl>
+          <Reveal className="band">
+            <dl className="grid gap-stack-lg md:grid-cols-3">
+              {FACTS.map(([name, text]) => (
+                <div key={name} className="wabi-hairline grid gap-stack-xs pt-inset-md">
+                  <dt className="text-body-sm text-text-muted">{name}</dt>
+                  <dd className="text-label-lg">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </Reveal>
         </section>
+
+        {/* 03 — ลานกางเต็นท์เต็มจอ */}
         <section className="camp" data-brand="default" data-theme="dark">
           <Photo
             src={yard}
@@ -314,67 +429,70 @@ export default async function HomePage() {
             at="50% 45%"
             sizes="max(100vw, 140vh)"
           />
-          <div className="over grid gap-stack-sm">
-            <h2 className={H2}>หรือจะกางเต็นท์ข้างน้ำ</h2>
-            <p className="text-body-lg">ลานกรวดกว้าง พื้นเรียบ มีร่มปาล์ม จอดรถแล้วตั้งแคมป์ข้างรถได้เลย</p>
+          <div className="over grid max-w-prose gap-stack-sm">
+            <Eyebrow num="03" label="Camping Grounds" />
+            <h2 className="wabi-title">หรือจะกางเต็นท์ข้างน้ำ</h2>
+            <p className="text-body-lg text-text-secondary">
+              ลานกรวดกว้าง พื้นเรียบ มีร่มปาล์ม จอดรถแล้วตั้งแคมป์ข้างรถได้เลย
+            </p>
           </div>
         </section>
+
+        {/* 04 — วันว่างและราคา (ระบบจองจริง) */}
         <section className="sect band grid gap-stack-xl" id="book">
-          <div className="grid gap-stack-md">
-            <h2 className={H2}>วันว่างและราคา</h2>
+          <Reveal className="grid gap-stack-md">
+            <Eyebrow num="04" label="Availability" />
+            <h2 className="wabi-title">วันว่างและราคา</h2>
             <p className="max-w-prose text-body-lg text-text-secondary">
               รับคืนละกลุ่มเดียว จองแล้วไม่มีแขกกลุ่มอื่นพักปนด้วย จะพักบ้าน กางเต็นท์ หรือเอาทั้งสองอย่างก็ได้
             </p>
-          </div>
-          <Kinds prices={site.prices} />
-          <div
-            className="grid scroll-mt-inset-md items-start gap-stack-lg lg:grid-cols-[2fr_1fr]"
-            id="dates"
-          >
-            <Availability today={today} initial={calendar} />
+          </Reveal>
+          <Reveal delay={80}>
+            <Kinds prices={site.prices} />
+          </Reveal>
+          <PendingBooking />
+          <Booking today={today} calendar={calendar} prices={site.prices} options={site.webBooking}>
             <Contact site={site} />
-          </div>
+          </Booking>
         </section>
+
+        {/* 05 — ผังที่พัก */}
         <Tour />
-        <section className="sect band grid items-center gap-stack-xl lg:grid-cols-2">
-          <div className="grid gap-stack-md">
-            <h2 className={H2}>ทำกินด้วยกันที่ศาลา</h2>
+
+        {/* 06 — ศาลาครัวกลาง */}
+        <section className="sect band grid items-center gap-stack-xl lg:grid-cols-[5fr_7fr] lg:gap-inset-xl">
+          <Reveal className="grid gap-stack-md lg:pe-inset-lg">
+            <Eyebrow num="06" label="The Pavilion" />
+            <h2 className="wabi-title">ทำกินด้วยกันที่ศาลา</h2>
             <p className="max-w-prose text-body-lg text-text-secondary">
               ซื้อของสดมา แล้วมานั่งล้อมวงกันที่ศาลาครัวกลาง โต๊ะไม้กับที่นั่งไม้ตั้งอยู่ใต้หลังคาโปร่ง ห่างน้ำแค่ไม่กี่ก้าว
             </p>
-          </div>
-          <Photo
-            className="aspect-[4/3] rounded-container-lg"
-            src={kitchen}
-            alt="ศาลาครัวกลางหลังคาโปร่ง ใต้ต้นปาล์ม"
-            at="40% 40%"
-            sizes="(max-width: 1024px) 100vw, 50vw"
-          />
+            <p className="wabi-hairline pt-inset-md text-body-sm text-text-muted">
+              พื้นที่ส่วนกลางใต้ร่มปาล์ม สำหรับนั่งคุย ทำอาหาร และล้อมวงมื้อค่ำของกลุ่มคุณ
+            </p>
+          </Reveal>
+          <Reveal mode="shutter" delay={100}>
+            <figure className="grid gap-stack-sm">
+              <Photo
+                className="aspect-[4/3] rounded-container-md"
+                src={kitchen}
+                alt="ศาลาครัวกลางหลังคาโปร่ง ใต้ต้นปาล์ม"
+                at="40% 40%"
+                sizes="(max-width: 1024px) 100vw, 58vw"
+              />
+              <figcaption className="text-body-sm text-text-muted">
+                ศาลาครัวกลางโปร่งโล่ง หันหน้ารับลมลำธาร
+              </figcaption>
+            </figure>
+          </Reveal>
         </section>
+
+        {/* 07 — การเดินทาง */}
         <Directions map={site.map} />
       </main>
-      <footer className="band end flex flex-wrap items-center justify-between gap-stack-md border-t border-border-subtle">
-        <p className="text-heading-sm">เรือนเข็มน้ำ</p>
-        <div className="flex flex-wrap gap-x-inline-lg">
-          {[
-            ...phonesOf(site.phone).map((p) => ({ href: p.href, label: `โทร ${p.label}` })),
-            { href: site.facebook, label: 'Facebook' },
-            { href: site.tiktok, label: 'TikTok' },
-          ]
-            .filter(({ href }) => href)
-            .map(({ href, label }) => (
-              <a
-                key={href}
-                href={href}
-                rel="noreferrer"
-                className="wds-focus-ring inline-flex min-h-touch-target items-center rounded-control-sm text-body-sm text-text-secondary hover:text-text-primary hover:underline"
-              >
-                {label}
-              </a>
-            ))}
-        </div>
-      </footer>
-      <CallBar phone={site.phone} />
+
+      <SiteFooter site={site} />
+      <CallBar phone={site.phone} webOpen={!!site.webBooking} />
     </>
   );
 }

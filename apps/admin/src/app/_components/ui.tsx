@@ -26,7 +26,7 @@ import {
   Skeleton,
   toast,
 } from '@pongpakbn/ui';
-import { type BookingStatus, STATUS_LABEL } from '@rkn/shared';
+import { type BookingSource, type BookingStatus, STATUS_LABEL } from '@rkn/shared';
 import Link from 'next/link';
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import { fileUrl, messageOf } from '../_lib/api';
@@ -43,6 +43,20 @@ export const done = (title: string) => {
 };
 export const failed = (error: unknown) =>
   toast({ tone: 'danger', title: 'ทำไม่สำเร็จ', description: messageOf(error) });
+
+/** บันทึกได้แต่มีเรื่องที่ต้องอ่าน จึงไม่ใช้แบบที่หายเร็ว */
+export const doneWith = ({ title, description }: { title: string; description?: string }) =>
+  description ? toast({ tone: 'warning', title, description }) : done(title);
+
+/** ลบแล้วแต่จดรายการไม่ได้ ต้องบอกทันที เพราะกู้ไฟล์สำรองเก่าแล้วข้อมูลจะกลับมา */
+export const doneErasing = (title: string, { listed }: { listed: boolean }) =>
+  listed
+    ? done(title)
+    : toast({
+        tone: 'warning',
+        title: `${title} แต่จดรายการลบไม่ได้`,
+        description: 'ถ้ากู้ไฟล์สำรองตอนนี้ ข้อมูลนี้อาจกลับมา ดูวิธีแก้ที่แดชบอร์ด',
+      });
 
 /** คัดลอกข้อความไปวางในแชตของลูกค้า */
 export async function copyForGuest(text: string) {
@@ -86,14 +100,16 @@ export const TextLink = ({ href, children }: { href: string; children: ReactNode
   </Link>
 );
 
-export const PhoneLink = ({ phone }: { phone: string }) => (
-  <a
-    href={`tel:${phone}`}
-    className="wds-focus-ring whitespace-nowrap rounded-control-sm text-text-link underline underline-offset-2"
-  >
-    โทร {phoneText(phone)}
-  </a>
-);
+/** ลบข้อมูลลูกค้าแล้วไม่มีเบอร์ให้โทร */
+export const PhoneLink = ({ phone }: { phone: string }) =>
+  phone && (
+    <a
+      href={`tel:${phone}`}
+      className="wds-focus-ring whitespace-nowrap rounded-control-sm text-text-link underline underline-offset-2"
+    >
+      โทร {phoneText(phone)}
+    </a>
+  );
 
 export const Muted = ({ children }: { children: ReactNode }) => (
   <p className="text-body-sm text-text-secondary">{children}</p>
@@ -107,6 +123,10 @@ export const StatusBadge = ({ status }: { status: BookingStatus }) => (
     {STATUS_LABEL[status]}
   </Badge>
 );
+
+/** ลูกค้าจองเอง ที่บ้านยังไม่เคยคุยด้วย */
+export const WebBadge = ({ source }: { source: BookingSource }) =>
+  source === 'web' && <Badge tone="info">จากเว็บ</Badge>;
 
 /** รายการมีเส้นคั่นระหว่างแถว */
 export const ruled = 'flex flex-col divide-y divide-border-subtle';
@@ -185,9 +205,15 @@ export function Waiting({
   return <ErrorState size="sm" live title="โหลดไม่ได้" description={error.message} onRetry={retry} />;
 }
 
-export const Problem = ({ children }: { children: ReactNode }) =>
+export const Problem = ({
+  children,
+  title = 'ยังไม่ได้บันทึก',
+}: {
+  children: ReactNode;
+  title?: string;
+}) =>
   children ? (
-    <Alert tone="danger" role="alert" title="ยังไม่ได้บันทึก">
+    <Alert tone="danger" role="alert" title={title}>
       {children}
     </Alert>
   ) : null;
@@ -200,6 +226,7 @@ export function FormDialog({
   onClose,
   children,
   error,
+  errorTitle,
   start,
   size = 'sm',
   danger = false,
@@ -214,6 +241,7 @@ export function FormDialog({
   onClose: () => void;
   children: ReactNode;
   error?: ReactNode;
+  errorTitle?: string;
   /** ปุ่มฝั่งซ้ายของแถวล่าง เช่น ลบ */
   start?: ReactNode;
   size?: 'sm' | 'md';
@@ -251,7 +279,7 @@ export function FormDialog({
           }
         >
           {children}
-          <Problem>{error}</Problem>
+          <Problem title={errorTitle}>{error}</Problem>
         </ModalForm>
       </ModalContent>
     </Modal>

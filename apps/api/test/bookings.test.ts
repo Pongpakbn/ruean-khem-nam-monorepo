@@ -408,6 +408,17 @@ describe('ปิดวัน วันหยุด ตั้งค่า', () =>
     expect(log.filter((l: { action: string }) => l.action === 'settings')).toHaveLength(4);
   });
 
+  test('มีค่าตั้งจากโปรแกรมรุ่นใหม่กว่าค้างอยู่ ระบบยังจองได้และค่านั้นไม่หาย', async () => {
+    await getDb().execute(sql`insert into settings (key, value) values ('fromNewer', 'true')`);
+    await admin('PATCH', '/settings', { cabinPrice: 1200 });
+    expect(await book()).toMatchObject({ total: 1200 });
+    const shown = (await admin('GET', '/settings')).body;
+    expect(shown).toMatchObject({ cabinPrice: 1200 });
+    expect(shown).not.toHaveProperty('fromNewer');
+    const kept = await getDb().execute(sql`select value from settings where key = 'fromNewer'`);
+    expect(kept.rows).toEqual([{ value: true }]);
+  });
+
   test('รายการจอง ค้นจากชื่อ เบอร์ และเลขที่จองได้', async () => {
     const b = await book();
     await book({ checkIn: '2027-01-15', checkOut: '2027-01-16', phone: '0899999999' });

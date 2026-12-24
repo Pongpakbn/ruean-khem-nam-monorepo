@@ -5,10 +5,7 @@ import {
   ActionMenu,
   Badge,
   Button,
-  type ColumnDef,
   ConfirmDialog,
-  DataTable,
-  DataTableToolbar,
   EmptyState,
   Field,
   Input,
@@ -22,6 +19,7 @@ import {
 import { CONDITION_LABEL, type Condition, type Item, itemSchema, type Repair } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
+import { type ListColumn, ListTable } from '../_components/ListTable';
 import {
   AmountField,
   Choices,
@@ -198,20 +196,22 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
 
 /** มูลค่ารวมของรายการนี้ ยังไม่ได้ใส่ราคาเป็น null */
 const worthOf = (i: Item) => (i.unitValue === null ? null : i.unitValue * i.quantity);
+const worthText = (i: Item) => {
+  const worth = worthOf(i);
+  return worth === null ? 'ยังไม่ได้ใส่' : baht(worth);
+};
 
 function Items({ onEdit }: { onEdit: (i: Item) => void }) {
   const items = useItems();
   const repairs = useRepairs().data;
   const [search, setSearch] = useState('');
-  const [place, setPlace] = useState('all');
-  const [condition, setCondition] = useState('all');
-  const columns = useMemo<ColumnDef<Item>[]>(
+  const columns = useMemo<ListColumn<Item>[]>(
     () => [
       {
         id: 'name',
         header: 'ของ',
-        accessorFn: (i) => i.name,
-        cell: ({ row: { original: i } }) => (
+        value: (i) => i.name,
+        cell: (i) => (
           <span className="flex items-center gap-inline-md">
             {i.fileId && (
               <img
@@ -234,16 +234,12 @@ function Items({ onEdit }: { onEdit: (i: Item) => void }) {
           </span>
         ),
       },
-      {
-        id: 'place',
-        header: 'อยู่ที่',
-        accessorFn: (i) => i.location || 'ยังไม่ได้ระบุ',
-      },
+      { id: 'place', header: 'อยู่ที่', value: (i) => i.location || 'ยังไม่ได้ระบุ' },
       {
         id: 'state',
         header: 'สภาพ',
-        accessorFn: (i) => CONDITION_LABEL[i.condition],
-        cell: ({ row: { original: i } }) => (
+        value: (i) => CONDITION_LABEL[i.condition],
+        cell: (i) => (
           <span className="inline-flex flex-wrap items-center gap-inline-xs">
             {CONDITION_LABEL[i.condition]}
             {!i.inCheck && <span className="text-text-secondary">ไม่อยู่ในรายการเช็ก</span>}
@@ -253,84 +249,43 @@ function Items({ onEdit }: { onEdit: (i: Item) => void }) {
           </span>
         ),
       },
-      {
-        id: 'quantity',
-        header: 'จำนวน',
-        accessorFn: (i) => i.quantity,
-        meta: { numeric: true },
-      },
+      { id: 'quantity', header: 'จำนวน', value: (i) => i.quantity, numeric: true },
       {
         id: 'worth',
         header: 'มูลค่า',
-        accessorFn: (i) => worthOf(i) ?? 0,
-        cell: ({ row: { original: i } }) => {
-          const worth = worthOf(i);
-          return (
-            <span className="whitespace-nowrap">{worth === null ? 'ยังไม่ได้ใส่' : baht(worth)}</span>
-          );
-        },
-        meta: { numeric: true },
+        value: (i) => worthOf(i) ?? 0,
+        text: worthText,
+        cell: (i) => <span className="whitespace-nowrap">{worthText(i)}</span>,
+        numeric: true,
       },
     ],
     [onEdit, repairs],
   );
   const list = items.data;
-  if (!list) return <Waiting error={items.error} retry={() => void items.refetch()} />;
   const q = search.trim().toLowerCase();
-  const shown = list.filter(
-    (i) =>
-      `${i.name} ${i.note}`.toLowerCase().includes(q) &&
-      (place === 'all' || i.location === place) &&
-      (condition === 'all' || i.condition === condition),
+  const shown = useMemo(
+    () => list?.filter((i) => `${i.name} ${i.note}`.toLowerCase().includes(q)),
+    [list, q],
   );
-  const places = [...new Set(list.map((i) => i.location).filter(Boolean))];
+  if (!shown) return <Waiting error={items.error} retry={() => void items.refetch()} />;
   return (
-    <div className="flex flex-col gap-stack-md">
-      <DataTableToolbar
-        foldFilters
-        search={{ label: 'ค้นหาของ', value: search, onChange: setSearch }}
-        filters={[
-          {
-            id: 'place',
-            label: 'อยู่ที่',
-            value: place,
-            onChange: setPlace,
-            options: [
-              { value: 'all', label: 'ทุกที่' },
-              ...places.map((p) => ({ value: p, label: p })),
-            ],
-          },
-          {
-            id: 'condition',
-            label: 'สภาพ',
-            value: condition,
-            onChange: setCondition,
-            options: [
-              { value: 'all', label: 'ทุกสภาพ' },
-              ...CONDITIONS.map(([value, label]) => ({ value, label })),
-            ],
-          },
-        ]}
-      />
-      <DataTable
-        caption="ของทั้งหมด"
-        data={shown}
-        columns={columns}
-        getRowId={(i) => String(i.id)}
-        pageSize={30}
-        empty={
-          list.length > 0 ? (
-            <EmptyState size="sm" variant="no-results" title="ไม่พบของที่ค้นหา" />
-          ) : (
-            <EmptyState
-              size="sm"
-              title="ยังไม่มีรายการของ"
-              description="เริ่มจากของที่ต้องเช็กทุกครั้งหลังลูกค้าออก เช่น ผ้าห่ม พัดลม แก้วน้ำ"
-            />
-          )
-        }
-      />
-    </div>
+    <ListTable
+      caption="ของทั้งหมด"
+      rows={shown}
+      columns={columns}
+      getRowId={(i) => String(i.id)}
+      pageSize={30}
+      search={{ label: 'ค้นหาของ', value: search, onChange: setSearch }}
+      narrowed={!!q}
+      noResults="ไม่พบของที่ค้นหา"
+      empty={
+        <EmptyState
+          size="sm"
+          title="ยังไม่มีรายการของ"
+          description="เริ่มจากของที่ต้องเช็กทุกครั้งหลังลูกค้าออก เช่น ผ้าห่ม พัดลม แก้วน้ำ"
+        />
+      }
+    />
   );
 }
 

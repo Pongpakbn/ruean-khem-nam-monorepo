@@ -32,6 +32,12 @@ export const settingsSchema = z.strictObject({
   /** แจ้งเตือนทาง LINE */
   notifyMorning: z.boolean(),
   notifyHold: z.boolean(),
+  /** ส่งรายการจองล่วงหน้าทุกเย็น ไว้ดูวันว่างตอนเน็ตที่บ้านดับ */
+  notifyEvening: z.boolean(),
+  /** ลูกค้าจองเองบนเว็บได้ */
+  webBooking: z.boolean(),
+  /** รายการจากเว็บที่ยังรอโอนหรือรอตรวจ มีได้พร้อมกันกี่รายการ กันคนป่วนจองจนเต็มปฏิทิน */
+  webOpenMax: z.int().min(1).max(50),
   /** ข้อความและลิงก์บนเว็บลูกค้า */
   siteHeadline: z.string().trim().max(120),
   siteIntro: z.string().trim().max(2000),
@@ -64,6 +70,9 @@ export const DEFAULT_SETTINGS: Settings = {
   bankAccountNumber: '',
   notifyMorning: true,
   notifyHold: true,
+  notifyEvening: true,
+  webBooking: false,
+  webOpenMax: 5,
   // ข้อความและช่องทางติดต่อจาก landing page เดิม แก้ได้ในหน้าตั้งค่า
   siteHeadline: 'นอนฟังเสียงน้ำ',
   siteIntro: 'บ้านหนึ่งหลัง ลานกว้างใต้ร่มปาล์ม\nและลำธารที่ไหลผ่านหน้าระเบียงทั้งวันทั้งคืน',

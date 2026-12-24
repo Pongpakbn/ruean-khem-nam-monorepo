@@ -10,6 +10,8 @@
     "typecheck": "next typegen && tsc"
   },
   "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/noto-serif-thai": "^5.3.1",
     "@pongpakbn/fonts": "0.23.2",
     "@pongpakbn/icons": "0.23.2",
     "@pongpakbn/themes": "0.23.2",

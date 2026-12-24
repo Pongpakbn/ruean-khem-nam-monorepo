@@ -1,7 +1,9 @@
 import { sitePhotos } from '@rkn/db/schema';
 import type { PublicSite, SitePhoto } from '@rkn/shared';
 import { asc } from 'drizzle-orm';
+import type { Context } from './context.ts';
 import { type Db, loadSettings } from './db.ts';
+import { webBookingFor } from './guest.ts';
 
 export const listPhotos = (db: Db): Promise<SitePhoto[]> =>
   db
@@ -10,7 +12,8 @@ export const listPhotos = (db: Db): Promise<SitePhoto[]> =>
     .orderBy(asc(sitePhotos.position));
 
 /** ข้อมูลบนเว็บลูกค้า เลือกส่งทีละค่า ไม่ส่งทั้งก้อน เพราะในตั้งค่ามีเลขบัญชี */
-export async function publicSite(db: Db): Promise<PublicSite> {
+export async function publicSite(ctx: Pick<Context, 'db' | 'now'>): Promise<PublicSite> {
+  const { db } = ctx;
   const [s, photos] = await Promise.all([loadSettings(db), listPhotos(db)]);
   return {
     headline: s.siteHeadline,
@@ -29,5 +32,6 @@ export async function publicSite(db: Db): Promise<PublicSite> {
       depositAmount: s.depositAmount,
     },
     policy: { fullRefundDays: s.fullRefundDays, moveWithinMonths: s.moveWithinMonths },
+    webBooking: await webBookingFor(ctx, s),
   };
 }

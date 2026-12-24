@@ -3,9 +3,6 @@
 import { DownloadIcon, PlusIcon } from '@pongpakbn/icons';
 import {
   Button,
-  type ColumnDef,
-  DataTable,
-  DataTableToolbar,
   DatePicker,
   EmptyState,
   Field,
@@ -30,6 +27,7 @@ import {
 } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { type ListColumn, ListTable } from '../_components/ListTable';
 import { MoneyChart } from '../_components/MoneyChart';
 import { MonthNav } from '../_components/Month';
 import {
@@ -191,12 +189,12 @@ const rowsOf = ({ payments, expenses }: MoneyView): Row[] =>
     })),
   ].sort((a, b) => b.date.localeCompare(a.date));
 
-const columnsFor = (onEdit: (e: Expense) => void): ColumnDef<Row>[] => [
+const columnsFor = (onEdit: (e: Expense) => void): ListColumn<Row>[] => [
   {
     id: 'what',
     header: 'รายการ',
-    accessorFn: (r) => r.what,
-    cell: ({ row: { original: r } }) => (
+    value: (r) => r.what,
+    cell: (r) => (
       <RowLink
         {...(r.expense
           ? { onClick: () => r.expense && onEdit(r.expense) }
@@ -207,26 +205,30 @@ const columnsFor = (onEdit: (e: Expense) => void): ColumnDef<Row>[] => [
       </RowLink>
     ),
   },
-  { id: 'detail', header: 'รายละเอียด', accessorFn: (r) => r.detail },
+  { id: 'detail', header: 'รายละเอียด', value: (r) => r.detail, cell: (r) => r.detail },
   {
     id: 'date',
     header: 'วันที่',
-    accessorFn: (r) => r.date,
-    cell: ({ row }) => <span className="whitespace-nowrap">{shortDate(row.original.date)}</span>,
+    value: (r) => r.date,
+    text: (r) => shortDate(r.date),
+    cell: (r) => <span className="whitespace-nowrap">{shortDate(r.date)}</span>,
   },
-  { id: 'how', header: 'วิธีจ่าย', accessorFn: (r) => r.how, meta: { hideOnMobile: true } },
+  {
+    id: 'how',
+    header: 'วิธีจ่าย',
+    value: (r) => r.how,
+    cell: (r) => r.how,
+    hideOnMobile: true,
+  },
   {
     id: 'amount',
     header: 'ยอด',
-    accessorFn: (r) => r.amount,
-    cell: ({ row }) => (
-      <SignedAmount
-        amount={row.original.amount}
-        sign={row.original.amount < 0 ? '-' : '+'}
-        fractionDigits={0}
-      />
+    value: (r) => r.amount,
+    text: (r) => `${r.amount < 0 ? 'จ่าย' : 'รับ'} ${baht(Math.abs(r.amount))}`,
+    cell: (r) => (
+      <SignedAmount amount={r.amount} sign={r.amount < 0 ? '-' : '+'} fractionDigits={0} />
     ),
-    meta: { numeric: true },
+    numeric: true,
   },
 ];
 
@@ -244,59 +246,55 @@ function Ledger({
   const columns = useMemo(() => columnsFor(onEdit), [onEdit]);
   const all = useMemo(() => rowsOf(data), [data]);
   const q = search.trim().toLowerCase();
-  const rows = all.filter(
-    (r) =>
-      (side === 'all' || r.amount > 0 === (side === 'in')) &&
-      `${r.what} ${r.detail} ${r.how}`.toLowerCase().includes(q),
+  const rows = useMemo(
+    () =>
+      all.filter(
+        (r) =>
+          (side === 'all' || r.amount > 0 === (side === 'in')) &&
+          `${r.what} ${r.detail} ${r.how}`.toLowerCase().includes(q),
+      ),
+    [all, side, q],
   );
   return (
     <section className="flex flex-col gap-stack-sm">
       <h2 className="text-heading-sm">เงินเข้าออก</h2>
       <Muted>นับตามวันที่รับและจ่ายจริง มัดจำที่รับเดือนนี้จึงอยู่เดือนนี้ แม้เข้าพักเดือนหน้า</Muted>
-      <div className="flex flex-col gap-stack-md">
-        <DataTableToolbar
-          search={{ label: 'ค้นหารายการเงิน', value: search, onChange: setSearch }}
-          filters={[
-            {
-              id: 'side',
-              label: 'รับหรือจ่าย',
-              value: side,
-              onChange: setSide,
-              options: [
-                { value: 'all', label: 'รับและจ่าย' },
-                { value: 'in', label: 'รับ' },
-                { value: 'out', label: 'จ่าย' },
-              ],
-            },
-          ]}
-          actions={
-            all.length > 0 && (
-              <Button
-                variant="secondary"
-                iconStart={<DownloadIcon size="sm" />}
-                onClick={() => download(`เรือนเข็มน้ำ-${month}.csv`, moneyCsv(data))}
-              >
-                ดาวน์โหลดเป็น Excel
-              </Button>
-            )
-          }
-        />
-        <DataTable
-          caption={`เงินเข้าออก ${monthName(`${month}-01`)}`}
-          className={rowsPressable}
-          data={rows}
-          columns={columns}
-          getRowId={(r) => r.key}
-          pageSize={20}
-          empty={
-            all.length > 0 ? (
-              <EmptyState size="sm" variant="no-results" title="ไม่พบรายการที่ค้นหา" />
-            ) : (
-              <EmptyState size="sm" title="เดือนนี้ยังไม่มีเงินเข้าออก" />
-            )
-          }
-        />
-      </div>
+      <ListTable
+        caption={`เงินเข้าออก ${monthName(`${month}-01`)}`}
+        className={rowsPressable}
+        rows={rows}
+        columns={columns}
+        getRowId={(r) => r.key}
+        pageSize={20}
+        search={{ label: 'ค้นหารายการเงิน', value: search, onChange: setSearch }}
+        filters={[
+          {
+            id: 'side',
+            label: 'รับหรือจ่าย',
+            value: side,
+            onChange: setSide,
+            options: [
+              { value: 'all', label: 'รับและจ่าย' },
+              { value: 'in', label: 'รับ' },
+              { value: 'out', label: 'จ่าย' },
+            ],
+          },
+        ]}
+        actions={
+          all.length > 0 && (
+            <Button
+              variant="secondary"
+              iconStart={<DownloadIcon size="sm" />}
+              onClick={() => download(`เรือนเข็มน้ำ-${month}.csv`, moneyCsv(data))}
+            >
+              ดาวน์โหลดเป็น Excel
+            </Button>
+          )
+        }
+        narrowed={all.length > rows.length}
+        noResults="ไม่พบรายการที่ค้นหา"
+        empty={<EmptyState size="sm" title="เดือนนี้ยังไม่มีเงินเข้าออก" />}
+      />
     </section>
   );
 }

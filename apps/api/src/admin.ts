@@ -1,24 +1,19 @@
-import {
-  activityLog,
-  bookings,
-  customers,
-  files,
-  holidays,
-  settings,
-  sitePhotos,
-} from '@rkn/db/schema';
+import { activityLog, bookings, files, holidays, settings, sitePhotos } from '@rkn/db/schema';
 import {
   bookingActionSchema,
   bookingFilterSchema,
   checkSchema,
+  clearTextSchema,
   closureSchema,
   customerEditSchema,
   dateSchema,
   editBookingSchema,
+  eraseCustomerSchema,
   expenseSchema,
   holidaySchema,
   itemEditSchema,
   itemSchema,
+  missingForWeb,
   monthSchema,
   newBookingSchema,
   rangeSchema,
@@ -29,7 +24,7 @@ import {
   todayInThailand,
   waterSchema,
 } from '@rkn/shared';
-import { and, asc, desc, eq, gt, inArray, lt, lte, max, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, lte, max, notInArray, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
@@ -57,20 +52,34 @@ import {
   selectBookings,
 } from './bookings.ts';
 import { adminCalendar, closeDays, listHolidays, openDays } from './calendar.ts';
+import { clearText, listTexts } from './clear-text.ts';
 import { context } from './context.ts';
 import { editCustomer, getCustomer, listCustomers } from './customers.ts';
 import { expireHolds, getDb, loadSettings, logActivity, runBatch } from './db.ts';
+import { eraseCustomer, oldCustomers } from './erase.ts';
+import { syncErasedList } from './erased-list.ts';
 import { readImage, saveFile, sendFile } from './files.ts';
+import { botCheckState } from './guest.ts';
 import { AppError, onError, valid } from './http.ts';
-import { lineReady, sendLine } from './line.ts';
+import { lineQuota, lineReady, sendLine } from './line.ts';
 import { addExpense, editExpense, getMoney, removeExpense } from './money.ts';
+import { WEB_ACTOR } from './public.ts';
 import { listPhotos } from './site.ts';
 import { getToday, reportWater } from './today.ts';
+import { shownPhone } from './unknown-phone.ts';
 
 const listSchema = bookingFilterSchema.extend({
   when: z.enum(['upcoming', 'past']).default('upcoming'),
 });
 const idParam = z.object({ id: z.coerce.number().int().min(1) });
+/** เลขรายชื่อที่เลือกว่าเป็นคนเดียวกัน คั่นด้วยจุลภาค */
+const sameSchema = z.object({
+  same: z
+    .string()
+    .regex(/^(\d{1,9}(,\d{1,9})*)?$/)
+    .default('')
+    .transform((text) => text.split(',').filter(Boolean).map(Number)),
+});
 const fileParam = z.object({ id: z.uuid() });
 const photosSchema = z
   .array(z.strictObject({ id: z.uuid(), caption: z.string().trim().max(200) }))
@@ -151,7 +160,7 @@ export const adminApi = new Hono<AdminEnv>()
               ? or(
                   sql`strpos(lower(${bookings.guestName}), lower(${q})) > 0`,
                   sql`strpos(lower(${bookings.id}), lower(${q})) > 0`,
-                  digits ? sql`strpos(${customers.phone}, ${digits}) > 0` : undefined,
+                  digits ? sql`strpos(${shownPhone}, ${digits}) > 0` : undefined,
                 )
               : undefined,
           ),
@@ -179,6 +188,21 @@ export const adminApi = new Hono<AdminEnv>()
     const { db, user, now } = ctx;
     const input = c.req.valid('json');
     const before = await loadSettings(db);
+    const after = { ...before, ...input };
+    const missing = missingForWeb(after)[0];
+    if (after.webBooking && missing)
+      throw new AppError(
+        'invalid',
+        before.webBooking
+          ? 'เปิดรับจองบนเว็บอยู่ ปิดก่อนแล้วค่อยลบบัญชีรับโอนหรือจำนวนคนสูงสุดของลาน'
+          : 'ใส่บัญชีรับโอนและจำนวนคนสูงสุดของลานก่อนเปิดรับจองบนเว็บ',
+        { field: missing },
+      );
+    // ดูเฉพาะตอนสั่งเปิด เปิดค้างอยู่แล้วกุญแจหายต้องยังแก้ราคาหรือปิดสวิตช์ได้ ส่วนการจองจริงกันไว้อีกชั้น
+    if (input.webBooking && botCheckState() === 'missing')
+      throw new AppError('invalid', 'ตั้งค่าตัวกันบอต (Turnstile) ในไฟล์ .env ก่อนเปิดรับจองบนเว็บ', {
+        field: 'webBooking',
+      });
     const changed = (Object.keys(input) as (keyof Settings)[]).filter(
       (k) => input[k] !== undefined && input[k] !== before[k],
     );
@@ -203,6 +227,7 @@ export const adminApi = new Hono<AdminEnv>()
       ]);
     return c.json(await loadSettings(db));
   })
+  .get('/bot-check', (c) => c.json({ state: botCheckState() }))
 
   .get('/today', async (c) => c.json(await getToday(context(c))))
   .post('/water', valid('json', waterSchema), async (c) => {
@@ -239,6 +264,32 @@ export const adminApi = new Hono<AdminEnv>()
   .put('/customers/:id', valid('param', idParam), valid('json', customerEditSchema), async (c) =>
     c.json(await editCustomer(context(c), c.req.valid('param').id, c.req.valid('json'))),
   )
+  .get('/customers/:id/old', valid('param', idParam), valid('query', sameSchema), async (c) =>
+    c.json(await oldCustomers(getDb(), c.req.valid('param').id, c.req.valid('query').same)),
+  )
+  .post(
+    '/customers/:id/erase',
+    valid('param', idParam),
+    valid('json', eraseCustomerSchema),
+    async (c) => {
+      const ctx = context(c);
+      await eraseCustomer(ctx, c.req.valid('param').id, c.req.valid('json'));
+      const { listed } = await syncErasedList(ctx.db, ctx.now);
+      return c.json({ ok: true, listed });
+    },
+  )
+
+  .get(
+    '/texts',
+    valid('query', z.object({ q: z.string().trim().max(100).optional() })),
+    async (c) => c.json(await listTexts(context(c), c.req.valid('query').q)),
+  )
+  .post('/texts/clear', valid('json', clearTextSchema), async (c) => {
+    const ctx = context(c);
+    await clearText(ctx, c.req.valid('json'));
+    const { listed } = await syncErasedList(ctx.db, ctx.now);
+    return c.json({ ok: true, listed });
+  })
 
   .get('/money', valid('query', z.object({ month: monthSchema })), async (c) =>
     c.json(await getMoney(context(c), c.req.valid('query').month)),
@@ -288,9 +339,9 @@ export const adminApi = new Hono<AdminEnv>()
     return c.json({ ok: true });
   })
 
-  .get('/line', (c) => c.json({ ready: lineReady() }))
+  .get('/line', async (c) => c.json({ ready: lineReady(), quota: await lineQuota() }))
   .post('/line/test', valid('json', z.strictObject({})), async (c) => {
-    await sendLine('ทดสอบจากหลังบ้านเรือนเข็มน้ำ ต่อ LINE ได้แล้ว');
+    await sendLine(getDb(), 'ทดสอบจากหลังบ้านเรือนเข็มน้ำ ต่อ LINE ได้แล้ว');
     return c.json({ ok: true });
   })
   .get('/people', async (c) =>
@@ -301,7 +352,7 @@ export const adminApi = new Hono<AdminEnv>()
           lastAt: sql<number>`${max(activityLog.at)}`.mapWith(Number),
         })
         .from(activityLog)
-        .where(ne(activityLog.actor, 'system'))
+        .where(notInArray(activityLog.actor, ['system', WEB_ACTOR]))
         .groupBy(activityLog.actor)
         .orderBy(desc(max(activityLog.at))),
     ),

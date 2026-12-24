@@ -20,6 +20,7 @@ import {
 } from '@pongpakbn/ui';
 import {
   addMonths,
+  missingForWeb,
   type Settings,
   type SitePhoto,
   settingsUpdateSchema,
@@ -39,11 +40,13 @@ import {
   PhotoField,
   Problem,
   ruled,
+  TextLink,
   Waiting,
 } from '../_components/ui';
 import {
   messageOf,
   useActivity,
+  useBotCheck,
   useHolidays,
   useLine,
   usePeople,
@@ -114,9 +117,14 @@ const SECTIONS = {
     note: 'ใช้ในข้อความส่งลูกค้า',
     fields: [{ key: 'bankName' }, { key: 'bankAccountNumber' }, { key: 'bankAccountName' }],
   },
+  webLimit: {
+    title: 'เพดานการจองบนเว็บ',
+    note: 'นับรายการที่รอโอนหรือรอตรวจสลิป เต็มแล้วเว็บหยุดรับจองจนกว่าจะตรวจ กันคนจองเล่นจนวันเต็ม',
+    fields: [{ key: 'webOpenMax', unit: 'รายการ' }],
+  },
   site: {
     title: 'ข้อความบนเว็บลูกค้า',
-    note: 'บันทึกแล้วขึ้นหน้าแรกทันที ลูกค้าดูวันว่างแล้วโทรหรือทัก LINE มาจอง',
+    note: 'บันทึกแล้วขึ้นหน้าแรกทันที',
     fields: SITE_KEYS.map((key) => ({ key })),
   },
 } satisfies Record<string, Group>;
@@ -293,6 +301,70 @@ function Holidays() {
   );
 }
 
+/** เปิดไม่ได้จนกว่าข้อมูลที่ลูกค้าต้องใช้จะครบ API ตรวจซ้ำอีกชั้น */
+function WebBooking({ settings }: { settings: Settings }) {
+  const save = useSaveSettings();
+  const missing = missingForWeb(settings);
+  const botCheck = useBotCheck();
+  const bot = botCheck.data?.state;
+  const { webBooking } = settings;
+  // ยังไม่รู้ผลก็ยังไม่ให้เปิด ส่วนปิดทำได้เสมอ
+  const ready = missing.length === 0 && (bot === 'on' || bot === 'dev');
+  return (
+    <SectionCard title="จองบนเว็บ">
+      <Switch
+        label={SETTING_LABEL.webBooking}
+        description="ลูกค้าเลือกวัน โอนมัดจำ และแนบสลิปเอง ปิดแล้วเว็บเป็นแบบโทรจอง คนที่จองไว้แล้วยังแนบสลิปได้"
+        checked={webBooking}
+        disabled={save.isPending || (!webBooking && !ready)}
+        onCheckedChange={(on) =>
+          save.mutate(
+            { webBooking: on },
+            {
+              onSuccess: () => done(on ? 'เปิดรับจองบนเว็บแล้ว' : 'ปิดรับจองบนเว็บแล้ว'),
+              onError: failed,
+            },
+          )
+        }
+      />
+      {missing.length > 0 && (
+        <Alert tone="warning" title="ยังเปิดไม่ได้ ข้อมูลยังไม่ครบ">
+          ใส่ {missing.map((key) => SETTING_LABEL[key]).join(', ')} ใน{' '}
+          <TextLink href="/settings?tab=bank">รับโอน</TextLink> และ{' '}
+          <TextLink href="/settings?tab=rates">ราคา</TextLink> ก่อน
+        </Alert>
+      )}
+      {botCheck.error && <Waiting error={botCheck.error} retry={() => void botCheck.refetch()} />}
+      {bot === 'missing' && (
+        <Alert
+          tone={webBooking ? 'danger' : 'warning'}
+          title={
+            webBooking ? 'เว็บหยุดรับจองอยู่ เพราะไม่พบกุญแจของตัวกันบอต' : 'ยังเปิดไม่ได้ ยังไม่ได้ตั้งค่าตัวกันบอต'
+          }
+        >
+          ไม่มีตัวกันบอต โปรแกรมอัตโนมัติจะจองจนวันเต็มได้ ใส่ TURNSTILE_SITE_KEY และ TURNSTILE_SECRET_KEY
+          ของจริงในไฟล์ .env แล้วเปิดระบบใหม่ วิธีทำอยู่ใน README
+        </Alert>
+      )}
+      {bot === 'dev' && (
+        <Alert tone="info" variant="outline" title="ตอนนี้ไม่มีตัวกันบอต ลองจองในเครื่องนี้ได้">
+          ข้ามให้เฉพาะตอนรัน pnpm dev ตัวที่ใช้จริงต้องใส่กุญแจ Turnstile ก่อนจึงเปิดรับจองได้
+        </Alert>
+      )}
+      {settings.campPeakMinimum < settings.cabinPrice && (
+        <Alert
+          tone="info"
+          variant="outline"
+          title={`คืนศุกร์เสาร์ คนกางเต็นท์คนเดียวจองทั้งที่ได้ในราคา ${baht(Math.max(settings.campPrice, settings.campPeakMinimum))}`}
+        >
+          รับคืนละกลุ่มเดียว คืนนั้นจึงขายบ้านพัก {baht(settings.cabinPrice)} ไม่ได้ ถ้าไม่ต้องการ ให้เพิ่ม “
+          {SETTING_LABEL.campPeakMinimum}” ในหน้าราคา
+        </Alert>
+      )}
+    </SectionCard>
+  );
+}
+
 function Line({ settings }: { settings: Settings }) {
   const line = useLine();
   const test = useTestLine();
@@ -332,6 +404,11 @@ function Line({ settings }: { settings: Settings }) {
           {!line.data.ready && 'ใส่รหัสของ LINE ในไฟล์ .env ตามวิธีใน README ตัวเลือกข้างล่างตั้งไว้ก่อนได้'}
         </Alert>
       )}
+      {line.data?.quota && (
+        <Muted>
+          เดือนนี้ส่งไปแล้ว {line.data.quota.used} จาก {line.data.quota.limit} ข้อความ นับแยกตามจำนวนคนรับ
+        </Muted>
+      )}
       <Switch
         label={SETTING_LABEL.notifyMorning}
         description="ใครเข้า ใครออก เก็บเงินเท่าไร และสลิปที่รอตรวจ"
@@ -343,6 +420,12 @@ function Line({ settings }: { settings: Settings }) {
         description="ก่อนวันกลับมาว่าง 30 นาที"
         checked={settings.notifyHold}
         onCheckedChange={(notifyHold) => set({ notifyHold })}
+      />
+      <Switch
+        label={SETTING_LABEL.notifyEvening}
+        description="คืนไหนว่าง คืนไหนมีคนจอง ไว้รับสายตอนเน็ตหรือไฟที่บ้านดับ"
+        checked={settings.notifyEvening}
+        onCheckedChange={(notifyEvening) => set({ notifyEvening })}
       />
     </SectionCard>
   );
@@ -474,7 +557,10 @@ function RecentHistory() {
   return (
     <SectionCard title="ประวัติการแก้ล่าสุด">
       {activity.data ? (
-        <History activity={activity.data} limit={10} withBooking />
+        <>
+          <History activity={activity.data} limit={10} withBooking />
+          <TextLink href="/history">ล้างข้อความในประวัติ</TextLink>
+        </>
       ) : (
         <Waiting error={activity.error} retry={() => void activity.refetch()} />
       )}
@@ -514,6 +600,8 @@ const TABS: { id: string; label: string; content: (settings: Settings) => ReactN
             ใส่เบอร์โทรหรือลิงก์ LINE ปุ่มติดต่อจะขึ้นบนเว็บทันที
           </Alert>
         )}
+        <WebBooking settings={s} />
+        <Section settings={s} section={SECTIONS.webLimit} />
         <Section settings={s} section={SECTIONS.site} />
         <Photos />
       </>

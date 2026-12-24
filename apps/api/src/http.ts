@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { describeError } from '@rkn/db/errors';
 import type { ErrorHandler } from 'hono';
 import { type ZodType, z } from 'zod';
 import { th } from 'zod/locales';
@@ -6,7 +7,7 @@ import { th } from 'zod/locales';
 z.config(th());
 
 export type ErrorCode =
-  'invalid' | 'unauthorized' | 'not_found' | 'night_taken' | 'stale' | 'not_allowed';
+  'invalid' | 'unauthorized' | 'not_found' | 'night_taken' | 'stale' | 'not_allowed' | 'limited';
 
 const HTTP_STATUS = {
   invalid: 400,
@@ -15,6 +16,7 @@ const HTTP_STATUS = {
   night_taken: 409,
   stale: 409,
   not_allowed: 409,
+  limited: 429,
 } as const satisfies Record<ErrorCode, number>;
 
 /** ข้อผิดพลาดที่บอกผู้ใช้ได้ตรง ๆ */
@@ -34,7 +36,7 @@ export const onError: ErrorHandler = (err, c) => {
       { error: { code: err.code, message: err.message, ...err.detail } },
       HTTP_STATUS[err.code],
     );
-  console.error(err);
+  console.error(describeError(err));
   return c.json({ error: { code: 'internal', message: 'ระบบขัดข้อง ลองใหม่อีกครั้ง' } }, 500);
 };
 

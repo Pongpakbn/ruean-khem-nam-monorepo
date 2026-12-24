@@ -4,11 +4,14 @@ import type {
   BookingActionRequest,
   BookingDetail,
   BookingView,
+  BotCheckState,
   CheckInput,
+  ClearText,
   Customer,
   CustomerDetail,
   CustomerEdit,
   EditBooking,
+  EraseCustomer,
   ExpenseInput,
   Holiday,
   Item,
@@ -16,57 +19,19 @@ import type {
   ItemInput,
   MoneyView,
   NewBooking,
+  OldCustomer,
   Person,
   Repair,
   RepairInput,
   Settings,
   SitePhoto,
+  TextList,
   TodayView,
   WaterInput,
 } from '@rkn/shared';
+import { ApiError, messageOf, request } from '@rkn/shared/client';
+import { shrink } from '@rkn/shared/image';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { shrink } from './image';
-
-export class ApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly field?: string,
-    readonly bookings?: { id: string; guestName: string }[],
-  ) {
-    super(message);
-  }
-}
-
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, {
-      method,
-      ...(body === undefined
-        ? {}
-        : body instanceof Blob
-          ? { headers: { 'content-type': body.type }, body }
-          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-  } catch {
-    throw new ApiError(
-      'offline',
-      method === 'GET' ? 'ต่ออินเทอร์เน็ตไม่ได้' : 'ต่ออินเทอร์เน็ตไม่ได้ ยังไม่ได้บันทึก',
-    );
-  }
-  const data = (await res.json().catch(() => null)) as
-    | (T & { error?: { code: string; message: string; field?: string; bookings?: [] } })
-    | null;
-  if (res.ok && data) return data;
-  const e = data?.error;
-  throw new ApiError(
-    e?.code ?? 'internal',
-    e?.message ?? 'ระบบขัดข้อง ลองใหม่อีกครั้ง',
-    e?.field,
-    e?.bookings,
-  );
-}
 
 const query = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
@@ -95,6 +60,12 @@ export const useBooking = (id: string, { fresh = false } = {}) =>
 export const useSettings = () =>
   useQuery({ queryKey: ['settings'], queryFn: () => request<Settings>('GET', '/settings') });
 
+export const useBotCheck = () =>
+  useQuery({
+    queryKey: ['bot-check'],
+    queryFn: () => request<{ state: BotCheckState }>('GET', '/bot-check'),
+  });
+
 export const useHolidays = (from: string, to: string) =>
   useQuery({
     queryKey: ['holidays', from, to],
@@ -103,6 +74,14 @@ export const useHolidays = (from: string, to: string) =>
 
 export const useActivity = () =>
   useQuery({ queryKey: ['activity'], queryFn: () => request<Activity[]>('GET', '/activity') });
+
+/** ข้อความที่พิมพ์เองและไม่มีหน้าจอให้แก้แล้ว */
+export const useTexts = (q = '') =>
+  useQuery({
+    queryKey: ['texts', q],
+    queryFn: () => request<TextList>('GET', `/texts?${query(q ? { q } : {})}`),
+    placeholderData: (previous) => previous,
+  });
 
 /** ทุกการแก้กระทบหลายหน้า (ปฏิทิน รายการ ประวัติ) จึงโหลดใหม่ทั้งหมด ข้อมูลมีน้อย */
 const refresh = (client: QueryClient) => client.invalidateQueries();
@@ -122,6 +101,10 @@ export const useBookingAction = (id: string) =>
   useSave((input: BookingActionRequest) =>
     request<BookingDetail>('POST', `/bookings/${id}/actions`, input),
   );
+/** listed เป็น false คือลบแล้ว แต่ยังจดรายการไว้ลบซ้ำหลังกู้ไม่ได้ */
+type Listed = { listed: boolean };
+export const useClearText = () =>
+  useSave((input: ClearText) => request<Listed>('POST', '/texts/clear', input));
 export const useCloseDays = () =>
   useSave((input: { from: string; to: string; reason: string }) =>
     request('POST', '/closures', input),
@@ -166,6 +149,16 @@ export const useCustomer = (id: string) =>
   });
 export const useEditCustomer = (id: number) =>
   useSave((input: CustomerEdit) => request<CustomerDetail>('PUT', `/customers/${id}`, input));
+export const useEraseCustomer = (id: number) =>
+  useSave((input: EraseCustomer) => request<Listed>('POST', `/customers/${id}/erase`, input));
+/** รายชื่อเดิมที่ต้องเลือกก่อนลบ same คือที่เลือกแล้วว่าเป็นคนเดียวกัน อาจมีรายชื่อก่อนหน้านั้นเพิ่ม */
+export const useOldCustomers = (id: number, same: number[]) =>
+  useQuery({
+    queryKey: ['old-customers', id, ...same],
+    queryFn: () =>
+      request<OldCustomer[]>('GET', `/customers/${id}/old?${query({ same: String(same) })}`),
+    placeholderData: (previous) => previous,
+  });
 
 export const useMoney = (month: string) =>
   useQuery({
@@ -199,7 +192,11 @@ export const useCheckStay = (id: string) =>
   useSave((input: CheckInput) => request('POST', `/bookings/${id}/check`, input));
 
 export const useLine = () =>
-  useQuery({ queryKey: ['line'], queryFn: () => request<{ ready: boolean }>('GET', '/line') });
+  useQuery({
+    queryKey: ['line'],
+    queryFn: () =>
+      request<{ ready: boolean; quota: { limit: number; used: number } | null }>('GET', '/line'),
+  });
 export const useTestLine = () =>
   useMutation({ mutationFn: () => request('POST', '/line/test', {}) });
 export const usePeople = () =>
@@ -209,5 +206,4 @@ export const usePhotos = () =>
 export const useSavePhotos = () =>
   useSave((list: SitePhoto[]) => request<SitePhoto[]>('PUT', '/photos', list));
 
-export const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : 'ระบบขัดข้อง ลองใหม่อีกครั้ง';
+export { ApiError, messageOf };

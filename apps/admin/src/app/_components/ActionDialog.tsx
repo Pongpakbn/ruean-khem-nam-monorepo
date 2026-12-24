@@ -13,7 +13,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { useBooking, useBookingAction, useItems } from '../_lib/api';
-import { baht } from '../_lib/format';
+import { baht, dateTime } from '../_lib/format';
 import type { Asking } from '../_lib/nextStep';
 import { SlipButton } from './Slips';
 import { AmountField, Choices, done, FormDialog, Muted } from './ui';
@@ -95,12 +95,19 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       button: 'ยืนยันการจอง',
       body: (
         <>
-          <p>เช็กยอดเข้าบัญชีก่อนกด</p>
+          <p>
+            เช็กยอดเข้าบัญชีก่อนกด
+            {b.slipAt !== null && ` ลูกค้าแนบสลิปเมื่อ ${dateTime(b.slipAt)} เวลาโอนต้องใกล้กัน`}
+          </p>
           <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
           {methodField}
           <div className="flex flex-wrap items-center justify-between gap-inline-sm">
             <Muted>
-              {b.slips.length > 0 ? `แนบสลิปแล้ว ${b.slips.length} รูป` : 'เก็บรูปสลิปไว้ด้วยก็ได้ ไม่บังคับ'}
+              {b.slips.length > 0
+                ? `แนบสลิปแล้ว ${b.slips.length} รูป`
+                : b.source === 'web'
+                  ? 'ลูกค้ายังไม่ได้แนบสลิป'
+                  : 'เก็บรูปสลิปไว้ด้วยก็ได้ ไม่บังคับ'}
             </Muted>
             <SlipButton b={b} />
           </div>
@@ -114,7 +121,7 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       blocked: Number(amount) < 1,
     },
     receive_late: {
-      title: 'ลูกค้าโอนมาหลังหมดเวลา',
+      title: 'ลูกค้าโอนมาหลังวันหลุดไปแล้ว',
       button: 'บันทึกเงินที่โอนมา',
       body: (
         <>
@@ -201,6 +208,21 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       ),
       submit: () => send({ action: 'pay_refund', version, method }, 'บันทึกการคืนเงินแล้ว'),
     },
+    write_off: {
+      title: 'ยกยอดค้าง',
+      button: `ยกยอด ${baht(b.balance)}`,
+      body: (
+        <>
+          <p>
+            {b.guestName} จะไม่จ่ายส่วนที่เหลือ <b>{baht(b.balance)}</b>
+          </p>
+          <Muted>
+            ยอดนี้ไม่นับเป็นรายรับ และไม่ต้องตามเก็บอีก กดผิดหรือลูกค้ากลับมาจ่าย เปิดยอดค้างกลับมาได้จนกว่าจะลบข้อมูลลูกค้า
+          </Muted>
+        </>
+      ),
+      submit: () => send({ action: 'write_off', version, amount: b.balance }, 'ยกยอดค้างแล้ว'),
+    },
     no_show: {
       title: 'ลูกค้าไม่มา',
       button: 'บันทึกว่าไม่มา',
@@ -254,7 +276,7 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       submit={form.button}
       onSubmit={form.submit}
       onClose={onClose}
-      danger={asking === 'cancel' || asking === 'no_show'}
+      danger={['cancel', 'no_show', 'write_off'].includes(asking)}
       busy={act.isPending}
       blocked={form.blocked}
       error={act.error?.message}

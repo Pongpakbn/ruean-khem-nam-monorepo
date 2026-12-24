@@ -29,6 +29,8 @@ vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     }
     return Response.json({}, { status: line.status });
   }
+  if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify')
+    return Response.json({ success: JSON.parse(String(init?.body)).response === 'human' });
   throw new Error(`เทสต์เรียกออกเน็ต: ${url}`);
 });
 

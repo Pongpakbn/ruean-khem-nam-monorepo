@@ -1,5 +1,11 @@
-import { type BookingView, refundOwed, type TodayView } from '@rkn/shared';
-import { baht } from './format';
+import {
+  type BookingView,
+  isFirstWebHold,
+  refundOwed,
+  reviewUrgent,
+  type TodayView,
+} from '@rkn/shared';
+import { baht, dateTime } from './format';
 import { type Asking, nextStep } from './nextStep';
 
 /** ปุ่มของเรื่องนั้น กดแล้วเปิดหน้าต่างของการจอง หรือไปหน้าอื่น */
@@ -32,12 +38,24 @@ export function todosOf(t: TodayView, now: number): Todo[] {
       title: b.guestName,
       ...o(b),
     }));
-  return [
-    ...of(t.waiting, (b) => ({
-      detail: nextStep(b, now),
-      money: b.status === 'pending_review' ? 'รอตรวจสลิป' : 'รอมัดจำ',
+  const urgent = (b: BookingView) => reviewUrgent(b, now);
+  const attached = (b: BookingView) => (b.slipAt === null ? '' : ` แนบ ${dateTime(b.slipAt)}`);
+  const waiting = (list: BookingView[]) =>
+    of(list, (b) => ({
+      detail: `${nextStep(b, now)}${attached(b)}`,
+      money: b.status !== 'pending_review' ? 'รอมัดจำ' : urgent(b) ? 'ด่วน รอตรวจสลิป' : 'รอตรวจสลิป',
       action: { label: 'รับมัดจำแล้ว', ask: 'receive_deposit', bookingId: b.id },
+    }));
+  return [
+    ...waiting(t.waiting.filter(urgent)),
+    ...of(t.lateSlips, (b) => ({
+      key: `late:${b.id}`,
+      detail: `${nextStep(b, now)}${attached(b)}`,
+      money: 'แนบสลิปช้า วันไม่ว่างแล้ว',
+      action: { label: 'เลือกทาง', href: page(b) },
     })),
+    // ลูกค้าเพิ่งกดจองบนเว็บและกำลังโอนอยู่ ยังไม่มีอะไรให้ทำ
+    ...waiting(t.waiting.filter((b) => !urgent(b) && !isFirstWebHold(b))),
     // การจองที่รับเงินเกินอาจอยู่ในกลุ่มอื่นด้วย key จึงต้องไม่ซ้ำกัน
     ...of(t.refunds, (b) => ({
       key: `refund:${b.id}`,

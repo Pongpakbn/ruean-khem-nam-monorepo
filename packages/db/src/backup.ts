@@ -7,7 +7,9 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import pg from 'pg';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
-import { MIGRATIONS, migrateDatabase } from './migrate.ts';
+import { backupFolder } from './backup-files.ts';
+import { messageOf } from './errors.ts';
+import { appliedMigration, latestMigration, MIGRATIONS, migrateDatabase } from './migrate.ts';
 
 const HEADER = '-- rkn backup v1 migration ';
 const END = '-- end';
@@ -51,7 +53,11 @@ async function* dump(client: pg.Client): AsyncGenerator<Buffer | string> {
 }
 
 /** สำรองทั้งฐานข้อมูลเป็นไฟล์เดียว ถ้าไม่สำเร็จจะไม่มีไฟล์ค้างให้เข้าใจผิด */
-export async function backup(url: string, prefix = 'rkn', folder = 'backups'): Promise<string> {
+export async function backup(
+  url: string,
+  prefix = 'rkn',
+  folder = backupFolder(),
+): Promise<string> {
   await mkdir(folder, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const file = join(folder, `${prefix}-${stamp}.sql.gz`);
@@ -71,6 +77,18 @@ export async function backup(url: string, prefix = 'rkn', folder = 'backups'): P
   } finally {
     await client.end();
   }
+  return file;
+}
+
+/**
+ * ปรับตารางเป็นรุ่นปัจจุบัน ถ้ามีข้อมูลอยู่แล้วสำรองไว้ก่อน สำรองไม่ได้ก็ไม่ปรับ
+ * คืนชื่อไฟล์สำรอง หรือ null ถ้าไม่มีอะไรต้องสำรอง
+ */
+export async function upgradeDatabase(url: string, folder?: string): Promise<string | null> {
+  const applied = await appliedMigration(url);
+  const behind = applied !== null && applied < (await latestMigration());
+  const file = behind ? await backup(url, 'before-update', folder) : null;
+  await migrateDatabase(url);
   return file;
 }
 
@@ -96,7 +114,7 @@ function lines() {
 }
 
 /** ตารางของรุ่นที่สำรองไว้ แล้วค่อยปรับเป็นรุ่นปัจจุบันหลังใส่ข้อมูล */
-async function migrateTo(url: string, version: number) {
+export async function migrateTo(url: string, version: number) {
   const folder = await mkdtemp(join(tmpdir(), 'rkn-migrations-'));
   try {
     await cp(MIGRATIONS, folder, { recursive: true });
@@ -153,8 +171,15 @@ async function load(url: string, file: string) {
 }
 const STOP = Buffer.from('\\.\n');
 
-/** แทนข้อมูลทั้งหมดด้วยไฟล์สำรอง เตรียมให้เสร็จในฐานข้อมูลใหม่ก่อนแล้วค่อยสลับ ผิดตรงไหนข้อมูลเดิมยังอยู่ */
-export async function restore(url: string, file: string) {
+/**
+ * แทนข้อมูลทั้งหมดด้วยไฟล์สำรอง เตรียมให้เสร็จในฐานข้อมูลใหม่ก่อนแล้วค่อยสลับ ผิดตรงไหนข้อมูลเดิมยังอยู่
+ * prepare คืองานที่ต้องทำกับข้อมูลที่กู้มาก่อนเปิดให้ใช้ ได้ที่อยู่ของฐานข้อมูลใหม่ ทำไม่สำเร็จถือว่ากู้ไม่สำเร็จ
+ */
+export async function restore(
+  url: string,
+  file: string,
+  prepare: (draft: string) => Promise<void> = async () => {},
+) {
   const admin = new URL(url);
   const name = decodeURIComponent(admin.pathname.slice(1));
   admin.pathname = '/postgres';
@@ -168,9 +193,10 @@ export async function restore(url: string, file: string) {
     try {
       await load(draft.href, file);
       await migrateDatabase(draft.href);
+      await prepare(draft.href);
     } catch (error) {
       await client.query(`drop database if exists ${fresh} with (force)`);
-      throw new Error(`กู้ไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ: ${(error as Error).message}`, {
+      throw new Error(`กู้ไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ: ${messageOf(error)}`, {
         cause: error,
       });
     }

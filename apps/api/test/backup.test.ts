@@ -1,10 +1,16 @@
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { backup, restore } from '@rkn/db/backup';
+import { backup, migrateTo, restore, upgradeDatabase } from '@rkn/db/backup';
+import { removeOldBefore, whileInUse } from '@rkn/db/backup-files';
+import { appliedMigration } from '@rkn/db/migrate';
 import { sql } from 'drizzle-orm';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import pg from 'pg';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { getDb } from '../src/db.ts';
 import { admin, book, booking, mustAct, upload } from './client.ts';
 
@@ -82,4 +88,149 @@ test('ไฟล์เสีย ไฟล์ไม่ครบ หรือไม
   );
   expect(left.rows).toEqual([]);
   expect((await readdir(folder)).filter((f) => f.endsWith('.part'))).toEqual([]);
+});
+
+describe('ไฟล์ก่อนอัปเดตและก่อนกู้เก็บ 14 วัน', () => {
+  const now = Date.parse('2027-01-20T12:00:00Z');
+  const put = (...names: string[]) =>
+    Promise.all(names.map((name) => writeFile(join(folder, name), '')));
+  const OLD = 'before-update-2027-01-06-11-59-59.sql.gz';
+
+  test('ลบเฉพาะไฟล์แบบนี้ที่เกินกำหนด ไฟล์อื่นอยู่ครบ', async () => {
+    const old = [OLD, 'before-restore-2020-01-01-00-00-00.sql.gz'];
+    const kept = [
+      'before-update-2027-01-06-12-00-00.sql.gz',
+      'before-restore-2027-01-19-00-00-00.sql.gz',
+      'rkn-2020-01-01-00-00-00.sql.gz',
+      'daily-2020-01-01-00-00-00.sql.gz',
+      'before-update-2020-01-01.sql.gz',
+      'before-update-2020-99-01-00-00-00.sql.gz',
+      'before-update-2020-01-01-00-00-00.sql.gz.part',
+      'my-before-update-2020-01-01-00-00-00.sql.gz',
+      'before-update-2020-01-01-00-00-00 (1).sql.gz',
+    ];
+    await put(...old, ...kept);
+    const asFolder = 'before-restore-2020-01-02-00-00-00.sql.gz';
+    await mkdir(join(folder, asFolder));
+    expect((await removeOldBefore(folder, now)).sort()).toEqual([...old].sort());
+    expect((await readdir(folder)).sort()).toEqual([...kept, asFolder].sort());
+  });
+
+  test('ไฟล์ที่กำลังใช้กู้ไม่ถูกลบ กู้เสร็จแล้วจึงลบ', async () => {
+    const file = 'before-restore-2020-01-01-00-00-00.sql.gz';
+    await put(file);
+    await whileInUse(join(folder, file), async () => {
+      expect(await removeOldBefore(folder, Date.now())).toEqual([]);
+    });
+    expect(await removeOldBefore(folder, Date.now())).toEqual([file]);
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test('ป้ายที่ค้างหลังเครื่องดับหายไปพร้อมไฟล์', async () => {
+    const file = 'before-restore-2020-01-01-00-00-00.sql.gz';
+    await put(file);
+    await put(`${file}.in-use`);
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    await utimes(join(folder, `${file}.in-use`), old, old);
+    expect(await removeOldBefore(folder, Date.now())).toEqual([file]);
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test('ยังไม่มีโฟลเดอร์สำรองก็ไม่ผิด', async () => {
+    expect(await removeOldBefore(join(folder, 'none'), now)).toEqual([]);
+  });
+});
+
+describe('อัปเดตโปรแกรมที่ต้องปรับตาราง', () => {
+  /** รุ่นก่อนเปลี่ยนมัดจำเป็นยอดเดียว รุ่นถัดไปลบค่าตั้ง depositPercent */
+  const OLD = 1798021828995;
+  const oldUrl = new URL(url);
+  oldUrl.pathname = '/rkn_upgrade_test';
+  const old = oldUrl.href;
+
+  async function run(target: string, text: string) {
+    const client = new pg.Client({ connectionString: target });
+    await client.connect();
+    try {
+      return (await client.query(text)).rows;
+    } finally {
+      await client.end();
+    }
+  }
+  const drop = () => run(url, 'drop database if exists rkn_upgrade_test with (force)');
+  const percent = () => run(old, "select value from settings where key = 'depositPercent'");
+
+  beforeEach(async () => {
+    await drop();
+    await run(url, 'create database rkn_upgrade_test');
+  });
+  afterEach(async () => {
+    await drop();
+  });
+  const fillOld = async () => {
+    await migrateTo(old, OLD);
+    await run(old, "insert into settings (key, value) values ('depositPercent', '30')");
+  };
+
+  test('สำรองข้อมูลก่อนปรับตาราง และกู้ไฟล์นั้นกลับมาได้', async () => {
+    await fillOld();
+    const file = await upgradeDatabase(old, folder);
+    expect(await percent()).toEqual([]);
+    expect(gunzipSync(await readFile(String(file))).toString()).toContain('depositPercent\t30');
+    // รุ่นตรงกันแล้วไม่ต้องสำรองซ้ำทุกครั้งที่เปิด
+    expect(await upgradeDatabase(old, folder)).toBeNull();
+    await restore(old, String(file));
+    expect(await appliedMigration(old)).toBe(await appliedMigration(url));
+  });
+
+  test('กู้ไฟล์ก่อนมีการยกยอดค้าง การจองเดิมไม่เปลี่ยน และยังไม่มียอดที่ยก', async () => {
+    const BEFORE_WRITE_OFF = 1798087496868;
+    await migrateTo(old, BEFORE_WRITE_OFF);
+    await run(
+      old,
+      "insert into customers (name, phone, created_at) values ('เดิม', '0810000001', 1)",
+    );
+    await run(
+      old,
+      `insert into bookings (id, customer_id, guest_name, check_in, check_out, cabin, camp_guests,
+        extra_beds, status, source, rates, total, deposit, original_check_in, created_at, updated_at)
+      values ('K-OLD', 1, 'เดิม', '2026-01-01', '2026-01-02', true, 0,
+        0, 'checked_out', 'phone', '{}', 1000, 500, '2026-01-01', 1, 1)`,
+    );
+    const [{ row: before }] = await run(old, 'select to_jsonb(b) as row from bookings b');
+    const file = await backup(old, 'rkn', folder);
+    await run(old, 'delete from bookings');
+    await restore(old, file);
+    const [{ row: after }] = await run(old, 'select to_jsonb(b) as row from bookings b');
+    expect(after).toEqual({ ...before, written_off: 0 });
+  });
+
+  test('ฐานข้อมูลใหม่ที่ยังว่าง สร้างตารางได้โดยไม่มีไฟล์สำรองเปล่า', async () => {
+    expect(await appliedMigration(old)).toBeNull();
+    expect(await upgradeDatabase(old, folder)).toBeNull();
+    expect(await appliedMigration(old)).toBe(await appliedMigration(url));
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test('สำรองไม่สำเร็จ ต้องไม่ปรับตาราง', async () => {
+    await fillOld();
+    const notFolder = join(folder, 'file');
+    await writeFile(notFolder, '');
+    await expect(upgradeDatabase(old, notFolder)).rejects.toThrow();
+    expect(await appliedMigration(old)).toBe(OLD);
+    expect(await percent()).toEqual([{ value: 30 }]);
+  });
+
+  test('คำสั่ง pnpm db:backup สำรองอย่างเดียว ไม่ปรับตาราง', async () => {
+    await fillOld();
+    const script = fileURLToPath(
+      new URL('../../../packages/db/scripts/backup.ts', import.meta.url),
+    );
+    await promisify(execFile)(process.execPath, [script], {
+      cwd: folder,
+      env: { ...process.env, DATABASE_URL: old, BACKUP_DIR: join(folder, 'backups') },
+    });
+    expect(await readdir(join(folder, 'backups'))).toHaveLength(1);
+    expect(await appliedMigration(old)).toBe(OLD);
+  });
 });

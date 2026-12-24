@@ -60,6 +60,11 @@ export default function CheckPage() {
         />
       ) : b.check ? (
         <EmptyState variant="cleared" title="เช็กของการจองนี้ไปแล้ว" description="ดูผลได้ในหน้าการจอง" />
+      ) : b.erased ? (
+        <EmptyState
+          title="ลบข้อมูลลูกค้าแล้ว เช็กของไม่ได้"
+          description="ถ้ามีของหายหรือเสีย แก้ในหน้าทรัพย์สินแทน"
+        />
       ) : b.status !== 'checked_out' ? (
         <EmptyState title="เช็กของได้หลังกดว่าลูกค้าออกแล้ว" />
       ) : list.length === 0 ? (

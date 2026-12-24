@@ -7,13 +7,14 @@ import {
   addDays,
   addMonths,
   type CalendarNight,
+  type NightRange,
   nightsOf,
   STATUS_LABEL,
 } from '@rkn/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
 import Link from 'next/link';
 import { countPeople, describeStay, longDate, monthName } from '../_lib/format';
-import { monthRange, monthStart, type NightRange } from '../_lib/nights';
+import { monthRange, monthStart } from '../_lib/nights';
 
 const WEEKDAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 

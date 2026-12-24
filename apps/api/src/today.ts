@@ -7,11 +7,13 @@ import {
   type WaterInput,
   type WaterReport,
 } from '@rkn/shared';
-import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { listItems, listRepairs } from './assets.ts';
 import { present, selectBookings } from './bookings.ts';
 import type { Context } from './context.ts';
 import { type Db, expireHolds, loadSettings, logActivity, runBatch } from './db.ts';
+import { webFull } from './guest.ts';
+import { listProblems } from './health.ts';
 import { getMoney } from './money.ts';
 
 export async function latestWater(db: Db): Promise<WaterReport | null> {
@@ -50,34 +52,39 @@ export async function getToday(ctx: Context): Promise<TodayView> {
   const { db, now } = ctx;
   const today = todayInThailand(now);
   await expireHolds(db, now);
-  const [rows, settings, checks, items, repairs, water, missingBill, money] = await Promise.all([
-    selectBookings(db)
-      .where(
-        or(
-          inArray(bookings.status, [
-            'pending_deposit',
-            'pending_review',
-            'confirmed',
-            'checked_in',
-          ]),
-          and(sql`${bookings.refundDue} > 0`, isNull(bookings.refundedOn)),
-          eq(bookings.status, 'checked_out'),
-          // โอนมาหลังหมดเวลา ยังไม่ได้ย้ายวันหรือคืนเงิน
-          and(eq(bookings.status, 'expired'), gt(bookings.depositPaid, 0)),
-        ),
-      )
-      .orderBy(bookings.checkIn),
-    loadSettings(db),
-    db
-      .select({ id: itemChecks.bookingId })
-      .from(itemChecks)
-      .where(gte(itemChecks.at, now - 60 * 86_400_000)),
-    listItems(db),
-    listRepairs(db, true),
-    latestWater(db),
-    billOverdue(db, today),
-    getMoney(ctx, today.slice(0, 7)),
-  ]);
+  const [rows, settings, checks, items, repairs, water, missingBill, money, problems] =
+    await Promise.all([
+      selectBookings(db)
+        .where(
+          or(
+            inArray(bookings.status, [
+              'pending_deposit',
+              'pending_review',
+              'confirmed',
+              'checked_in',
+            ]),
+            and(sql`${bookings.refundDue} > 0`, isNull(bookings.refundedOn)),
+            eq(bookings.status, 'checked_out'),
+            // โอนหรือแนบสลิปมาหลังหมดเวลา ยังไม่ได้ย้ายวันหรือคืนเงิน
+            and(
+              eq(bookings.status, 'expired'),
+              or(gt(bookings.depositPaid, 0), isNotNull(bookings.slipAt)),
+            ),
+          ),
+        )
+        .orderBy(bookings.checkIn),
+      loadSettings(db),
+      db
+        .select({ id: itemChecks.bookingId })
+        .from(itemChecks)
+        .where(gte(itemChecks.at, now - 60 * 86_400_000)),
+      listItems(db),
+      listRepairs(db, true),
+      latestWater(db),
+      billOverdue(db, today),
+      getMoney(ctx, today.slice(0, 7)),
+      listProblems(db),
+    ]);
   return {
     date: today,
     water,
@@ -88,6 +95,8 @@ export async function getToday(ctx: Context): Promise<TodayView> {
     ),
     repairs,
     missingBill,
+    webFull: await webFull(db, settings),
+    problems,
     month: money.report,
   };
 }

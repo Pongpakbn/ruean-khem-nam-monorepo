@@ -2,20 +2,22 @@
 
 import { ChevronLeftIcon, ChevronRightIcon } from '@pongpakbn/icons';
 import { Alert, Button, IconButton, SectionCard } from '@pongpakbn/ui';
-import { addMonths, type PublicCalendar } from '@rkn/shared';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  addDays,
+  addMonths,
+  type NightRange,
+  type PublicCalendar,
+  pickNight,
+  WEB_MAX_NIGHTS,
+  webCheckInRange,
+} from '@rkn/shared';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { longDate, monthName } from '../_lib/dates';
 import { monthDaysOf, monthEnd, monthOf, type NightState, nightState } from '../_lib/month';
 
 const WEEKDAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 /** ดูล่วงหน้าได้กี่เดือน */
 const MONTHS_AHEAD = 11;
-
-const format = (o: Intl.DateTimeFormatOptions) => {
-  const f = new Intl.DateTimeFormat('th-TH', { ...o, timeZone: 'UTC' });
-  return (date: string) => f.format(new Date(`${date}T00:00:00Z`));
-};
-const monthName = format({ month: 'long', year: 'numeric' });
-const longDate = format({ weekday: 'long', day: 'numeric', month: 'long' });
 
 const TEXT: Record<NightState, string> = { past: '', unknown: '', full: 'เต็ม', free: 'ว่าง' };
 const SPOKEN: Record<NightState, string> = {
@@ -27,7 +29,20 @@ const SPOKEN: Record<NightState, string> = {
 
 type Full = ReadonlySet<string>;
 
-function Month({ month, today, full }: { month: string; today: string; full: Full | null }) {
+function Month({
+  month,
+  today,
+  full,
+  range,
+  press,
+}: {
+  month: string;
+  today: string;
+  full: Full | null;
+  range?: NightRange | null;
+  /** กดคืนนั้นแล้วทำอะไร undefined คือกดไม่ได้ */
+  press: (night: string) => (() => void) | undefined;
+}) {
   const { blanks, nights } = monthDaysOf(month);
   return (
     <div className="grid gap-stack-sm">
@@ -45,20 +60,39 @@ function Month({ month, today, full }: { month: string; today: string; full: Ful
       >
         {nights.map((night, i) => {
           const state = nightState(night, today, full);
-          return (
-            <li
-              key={night}
-              data-state={state}
-              data-today={night === today || undefined}
-              style={i === 0 ? { gridColumnStart: blanks + 1 } : undefined}
-            >
+          const picked = !!range && night >= range.from && night <= range.to;
+          const onClick = press(night);
+          const body = (
+            <>
               <span className="sr-only">{`${longDate(night)} ${SPOKEN[state]}`}</span>
               <b className="text-label-lg" aria-hidden="true">
                 {Number(night.slice(8))}
               </b>
               <small className="text-caption" aria-hidden="true">
-                {TEXT[state]}
+                {picked ? 'เลือก' : TEXT[state]}
               </small>
+            </>
+          );
+          return (
+            <li
+              key={night}
+              data-state={state}
+              data-today={night === today || undefined}
+              data-picked={picked || undefined}
+              style={i === 0 ? { gridColumnStart: blanks + 1 } : undefined}
+            >
+              {onClick ? (
+                <button
+                  type="button"
+                  aria-pressed={picked}
+                  className="wds-focus-ring"
+                  onClick={onClick}
+                >
+                  {body}
+                </button>
+              ) : (
+                body
+              )}
             </li>
           );
         })}
@@ -67,14 +101,20 @@ function Month({ month, today, full }: { month: string; today: string; full: Ful
   );
 }
 
-/** ปฏิทินบอกคืนว่างทีละเดือน ลูกค้าติดต่อแอดมินเพื่อจอง */
+/** ปฏิทินบอกคืนว่างทีละเดือน เปิดรับจองบนเว็บอยู่จะแตะเลือกคืนได้ด้วย */
 export function Availability({
   today,
   initial,
+  round,
+  picking,
 }: {
   today: string;
   /** สองเดือนแรกที่เซิร์ฟเวอร์อ่านมาให้แล้ว */
   initial: PublicCalendar | null;
+  /** เปลี่ยนเลขนี้เพื่อโหลดวันว่างใหม่ */
+  round: number;
+  /** ไม่ใส่คือเลือกคืนไม่ได้ */
+  picking?: { range: NightRange | null; onRange: (range: NightRange | null) => void };
 }) {
   const first = monthOf(today);
   const [month, setMonth] = useState(first);
@@ -96,6 +136,15 @@ export function Availability({
     setLoaded((all) => ({ ...all, [m]: result }));
   }, []);
 
+  const seen = useRef(round);
+  useEffect(() => {
+    if (seen.current === round) return;
+    seen.current = round;
+    // เดือนอื่นที่โหลดไว้แล้วอาจเก่าด้วย เลื่อนไปดูจะโหลดใหม่เอง
+    setLoaded({});
+    void load(month);
+  }, [round, load, month]);
+
   // เปิดค้างไว้แล้วกลับมาดู ต้องเห็นวันว่างล่าสุด
   useEffect(() => {
     const refresh = () => {
@@ -111,6 +160,17 @@ export function Availability({
     void load(m);
   };
   const full = loaded[month];
+
+  const { from, to } = webCheckInRange(today);
+  const lastNight = addDays(to, WEB_MAX_NIGHTS - 1);
+  const selectable = (night: string) => {
+    const known = loaded[monthOf(night)];
+    return known instanceof Set && night >= from && night <= lastNight && !known.has(night);
+  };
+  const press = (night: string) => {
+    if (!picking || !selectable(night)) return undefined;
+    return () => picking.onRange(pickNight(picking.range, night, selectable));
+  };
 
   return (
     <SectionCard
@@ -148,7 +208,13 @@ export function Availability({
           โทรถามเราได้เลย
         </Alert>
       )}
-      <Month month={month} today={today} full={full instanceof Set ? full : null} />
+      <Month
+        month={month}
+        today={today}
+        full={full instanceof Set ? full : null}
+        range={picking?.range}
+        press={press}
+      />
     </SectionCard>
   );
 }

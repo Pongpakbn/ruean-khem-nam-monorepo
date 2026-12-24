@@ -12,6 +12,7 @@ import {
   type Settings,
   STATUS_LABEL,
   shortDate,
+  TEXT_SOURCE_LABEL,
   TIME_ZONE,
   type TodayView,
   WATER_LABEL,
@@ -55,6 +56,18 @@ export function countPeople(list: People[]) {
 
 export const phoneText = (p: string) =>
   /^0\d{9}$/.test(p) ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p;
+
+/** ใส่เบอร์ที่มีลูกค้าใช้อยู่ การจองย้ายไปหาคนนั้น ส่วนข้อมูลของเขาไม่ถูกแก้ตามที่พิมพ์ */
+export const customerSaved = (
+  id: number,
+  saved: { id: number; name: string },
+): { title: string; description?: string } =>
+  saved.id === id
+    ? { title: 'บันทึกแล้ว' }
+    : {
+        title: `เบอร์นี้เป็นของ ${saved.name} ย้ายการจองไปรวมกับลูกค้าคนนี้แล้ว`,
+        description: 'ชื่อ โน้ต และช่องรู้จักเราจากที่พิมพ์ไม่ได้บันทึก ถ้าต้องการแก้ให้กดแก้ข้อมูลในหน้านี้',
+      };
 
 export function timeLeft(until: number, now: number): string {
   const m = Math.max(0, Math.ceil((until - now) / 60_000));
@@ -155,10 +168,16 @@ const ACTION_TEXT: Record<string, string> = {
   attach_slip: 'แนบสลิป',
   remove_slip: 'เอารูปสลิปออก',
   reject_slip: 'สลิปไม่ถูก ให้โอนใหม่',
+  dismiss_slip: 'ตรวจสลิปที่แนบช้าแล้ว ไม่พบเงิน',
   receive_payment: 'รับเงิน',
   pay_refund: 'คืนเงินแล้ว',
+  write_off: 'ยกยอดค้าง',
+  undo_write_off: 'เปิดยอดค้างที่ยกไว้',
+  reduce_write_off: 'ลดยอดที่ยกไว้ให้เท่ากับที่ขาดจริง',
   void_payment: 'เอารายการเงินออก',
   edit_customer: 'แก้ข้อมูลลูกค้า',
+  erase_customer: 'ลบข้อมูลลูกค้าตามที่ขอ',
+  clear_text: 'ล้างข้อความในประวัติ',
   add_expense: 'ลงรายจ่าย',
   edit_expense: 'แก้รายจ่าย',
   remove_expense: 'ลบรายจ่าย',
@@ -191,6 +210,9 @@ export const SETTING_LABEL: Record<keyof Settings, string> = {
   bankAccountNumber: 'เลขบัญชี',
   notifyMorning: 'สรุปทุกเช้า 7 โมง',
   notifyHold: 'เตือนใกล้หมดเวลาโอน',
+  notifyEvening: 'รายการจอง 14 คืนข้างหน้า ทุกเย็น 6 โมง',
+  webBooking: 'รับจองบนเว็บ',
+  webOpenMax: 'รายการที่ยังไม่จบได้ไม่เกิน',
   siteHeadline: 'ข้อความหลัก',
   siteIntro: 'แนะนำที่พัก',
   sitePhone: 'เบอร์โทร',
@@ -233,9 +255,11 @@ function valueText(v: unknown): string {
 const isChange = (v: unknown): v is { from: unknown; to: unknown } =>
   typeof v === 'object' && v !== null && 'from' in v && 'to' in v;
 
+export const actionTitle = (action: string) => ACTION_TEXT[action] ?? action;
+
 export function describeActivity(a: Activity): { title: string; detail: string } {
   const d = a.detail;
-  const title = ACTION_TEXT[a.action] ?? a.action;
+  const title = actionTitle(a.action);
   const changes = Object.entries(d)
     .filter(([, v]) => isChange(v))
     .map(([k, v]) => {
@@ -253,6 +277,7 @@ export function describeActivity(a: Activity): { title: string; detail: string }
     labelIn(WATER_LABEL, d.level),
     labelIn(EXPENSE_LABEL, d.category),
     labelIn(PAYMENT_LABEL, d.kind),
+    labelIn(TEXT_SOURCE_LABEL, d.source),
   ])
     if (text) parts.push(text);
   if (typeof d.amount === 'number') parts.push(baht(d.amount));
@@ -274,5 +299,5 @@ export function describeActivity(a: Activity): { title: string; detail: string }
   return { title, detail: parts.join(' · ') };
 }
 
-export const actorName = (actor: string) =>
-  actor === 'system' ? 'ระบบ' : (actor.split('@')[0] ?? actor);
+const ACTOR_NAME: Record<string, string> = { system: 'ระบบ', web: 'ลูกค้า (เว็บ)' };
+export const actorName = (actor: string) => ACTOR_NAME[actor] ?? actor.split('@')[0] ?? actor;

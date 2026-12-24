@@ -6,6 +6,7 @@ import {
   itemChecks,
   nights,
   payments,
+  slipRefs,
 } from '@rkn/db/schema';
 import {
   actionsFor,
@@ -17,11 +18,15 @@ import {
   cancellationPolicy,
   canDo,
   canEdit,
+  canReceiveLate,
   daysBetween,
   depositFor,
   type EditBooking,
   hasLateMoney,
+  hasLateSlip,
   holdUntil,
+  LATE_SLIP,
+  MAX_SLIPS,
   type NewBooking,
   nightsOf,
   type PaymentKind,
@@ -32,11 +37,13 @@ import {
   refundOnCancel,
   refundOwed,
   type Settings,
+  type SlipCheck,
   STATUS_LABEL,
   type Stay,
   signed,
   staySchema,
   todayInThailand,
+  WEB_HOLD,
 } from '@rkn/shared';
 import {
   and,
@@ -55,6 +62,7 @@ import type { Context } from './context.ts';
 import {
   type Db,
   expireHolds,
+  type Guard,
   loadHolidays,
   loadSettings,
   logActivity,
@@ -64,15 +72,21 @@ import {
 } from './db.ts';
 import { type Image, insertFile } from './files.ts';
 import { AppError, firstIssue } from './http.ts';
+import { webBusy } from './limits.ts';
+import { readSlipRef } from './slips.ts';
+import { shownPhone } from './unknown-phone.ts';
 
-type BookingRow = typeof bookings.$inferSelect;
-type BookingWithPhone = BookingRow & { phone: string; paid: number };
+// รหัสในลิงก์ของลูกค้าไม่ส่งไปที่หน้าจอหลังบ้าน ใช้แค่ค้นหาการจองจากลิงก์
+const { publicToken, requestKey, ...bookingColumns } = getTableColumns(bookings);
+type BookingRow = Omit<typeof bookings.$inferSelect, 'publicToken' | 'requestKey'>;
+type BookingWithPhone = BookingRow & { phone: string; erased: boolean; paid: number };
 
-export const selectBookings = (db: Db) =>
+export const selectBookings = (db: Pick<Db, 'select'>) =>
   db
     .select({
-      ...getTableColumns(bookings),
-      phone: customers.phone,
+      ...bookingColumns,
+      phone: sql<string>`case when ${customers.erasedAt} is null then ${shownPhone} else '' end`,
+      erased: sql<boolean>`${customers.erasedAt} is not null`,
       paid: sql<number>`coalesce((
         select sum(case when kind = 'refund' then -amount else amount end)
         from payments where booking_id = ${bookings.id} and kind <> 'damage'
@@ -81,14 +95,19 @@ export const selectBookings = (db: Db) =>
     .from(bookings)
     .innerJoin(customers, eq(customers.id, bookings.customerId));
 
+/** ยอดที่ยังต้องเก็บ ติดลบคือรับเกิน */
+export const balanceOf = (b: { total: number; paid: number; writtenOff: number }): number =>
+  b.total - b.paid - b.writtenOff;
+
 /** ข้อมูลที่หน้าจอต้องใช้ รวมปุ่มที่กดได้และผลของกติกายกเลิกวันนี้ */
 export function present(b: BookingWithPhone, settings: Settings, now: number): BookingView {
+  const balance = balanceOf(b);
   return {
     ...b,
-    balance: b.total - b.paid,
+    balance,
     extraBedPricePending: b.extraBeds > 0 && b.rates.extraBedPrice === null,
-    actions: actionsFor(b.status),
-    editable: canEdit(b.status) || hasLateMoney(b),
+    actions: b.erased ? [] : actionsFor({ ...b, balance }),
+    editable: !b.erased && (canEdit(b.status) || hasLateMoney(b)),
     policy: cancellationPolicy(b, todayInThailand(now), settings),
   };
 }
@@ -101,6 +120,23 @@ async function load(ctx: Context, id: string): Promise<BookingWithPhone> {
   return row;
 }
 
+const alreadyErased = () => new AppError('not_allowed', 'รายการนี้ลบข้อมูลลูกค้าไปแล้ว แก้ไม่ได้');
+
+/** โหลดเพื่อแก้ รายการที่ลบข้อมูลลูกค้าแล้วแก้ไม่ได้ ยอดเงินที่เก็บไว้จึงไม่เปลี่ยน และไม่มีข้อมูลใหม่เข้ามา */
+async function loadToChange(ctx: Context, id: string): Promise<BookingWithPhone> {
+  const row = await load(ctx, id);
+  if (row.erased) throw alreadyErased();
+  return row;
+}
+
+/** ใช้ใน runBatch กับคำสั่งที่ไม่ได้เช็ก version ของการจอง มีคนลบข้อมูลลูกค้าไปก่อนแล้วต้องไม่บันทึก */
+export const notErased =
+  (id: string): Guard =>
+  async (tx) => {
+    const [row] = await selectBookings(tx).where(eq(bookings.id, id));
+    if (row?.erased) throw alreadyErased();
+  };
+
 export async function getBooking(ctx: Context, id: string): Promise<BookingDetail> {
   const row = await load(ctx, id);
   const [settings, activity, paid, slips, checks, others] = await Promise.all([
@@ -112,7 +148,7 @@ export async function getBooking(ctx: Context, id: string): Promise<BookingDetai
       .orderBy(desc(activityLog.id)),
     ctx.db.select().from(payments).where(eq(payments.bookingId, id)).orderBy(payments.id),
     ctx.db
-      .select({ id: files.id, createdAt: files.createdAt })
+      .select({ id: files.id, createdAt: files.createdAt, check: files.slipCheck })
       .from(files)
       .where(eq(files.bookingId, id))
       .orderBy(files.createdAt),
@@ -166,7 +202,35 @@ const newId = () => {
   return `K-${Array.from(bytes, (n) => ID_CHARS[n % ID_CHARS.length]).join('')}`;
 };
 
-export async function createBooking(ctx: Context, input: NewBooking) {
+/** รายการที่ลูกค้าจองเอง */
+export interface FromWeb {
+  token: string;
+  requestKey: string;
+  /** ทั้งเว็บมีรายการที่ยังไม่จบได้กี่รายการ */
+  openMax: number;
+  /** ยอดที่ลูกค้าเห็นตอนกด */
+  seenTotal: number;
+}
+
+const OPEN: BookingRow['status'][] = ['pending_deposit', 'pending_review'];
+
+/** รายการจากเว็บที่ยังรอโอนหรือรอตรวจ */
+export const webOpen = (db: Pick<Db, 'select'>) =>
+  db
+    .select({ id: bookings.id, phone: customers.phone })
+    .from(bookings)
+    .innerJoin(customers, eq(customers.id, bookings.customerId))
+    .where(and(eq(bookings.source, 'web'), inArray(bookings.status, OPEN)));
+
+/** ไม่เกินเพดานทั้งต่อเบอร์และทั้งเว็บ */
+const webRoom =
+  (phone: string, max: number): Guard =>
+  async (tx) => {
+    const open = await webOpen(tx);
+    if (open.length >= max || open.some((b) => b.phone === phone)) throw webBusy();
+  };
+
+export async function createBooking(ctx: Context, input: NewBooking, web?: FromWeb) {
   const { db, user, now } = ctx;
   const today = todayInThailand(now);
   // ลงแขกที่พักอยู่แล้วหรือรายการเก่าจากสมุดได้ แต่กันวันรอโอนย้อนหลังไม่มีความหมาย
@@ -180,12 +244,17 @@ export async function createBooking(ctx: Context, input: NewBooking) {
   const rates = ratesOf(settings);
   const price = quote(input, rates, holidays, input.adjustment);
   checkTotal(price.total);
+  if (web && web.seenTotal !== price.total)
+    throw new AppError('stale', 'ราคาเพิ่งเปลี่ยน ดูยอดใหม่ก่อนกดจองอีกครั้ง');
   const id = newId();
   const list = nightsOf(input.checkIn, input.checkOut);
+  const adminHold = input.waiveDeposit ? null : holdUntil(input.checkIn, today, now, settings);
+  const hold = web ? now + WEB_HOLD : adminHold;
   await runBatch(
     db,
     [
       ...sweep(now),
+      ...(web ? [webRoom(input.phone, web.openMax)] : []),
       ensureCustomer(db, input.guestName, input.phone, now),
       db.insert(bookings).values({
         id,
@@ -199,7 +268,9 @@ export async function createBooking(ctx: Context, input: NewBooking) {
         extraBeds: input.extraBeds,
         adults: input.adults,
         children: input.children,
-        source: input.source,
+        source: web ? 'web' : input.source,
+        publicToken: web?.token,
+        requestKey: web?.requestKey,
         note: input.note,
         rates,
         adjustment: input.adjustment,
@@ -207,7 +278,7 @@ export async function createBooking(ctx: Context, input: NewBooking) {
         deposit: input.waiveDeposit ? 0 : price.deposit,
         depositWaived: input.waiveDeposit,
         status: input.waiveDeposit ? 'confirmed' : 'pending_deposit',
-        holdExpiresAt: input.waiveDeposit ? null : holdUntil(input.checkIn, today, now, settings),
+        holdExpiresAt: hold,
         createdAt: now,
         updatedAt: now,
       }),
@@ -259,7 +330,7 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
   const { db, user, now } = ctx;
   const { version, phone, ...changes } = input;
   const today = todayInThailand(now);
-  const b = await load(ctx, id);
+  const b = await loadToChange(ctx, id);
   const late = hasLateMoney(b);
   if (!canEdit(b.status) && !late)
     throw new AppError('not_allowed', `รายการนี้${STATUS_LABEL[b.status]}แล้ว แก้ไม่ได้`);
@@ -353,6 +424,8 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
         bookingId: id,
         detail: {
           ...Object.fromEntries(changed.map((f) => [f, { from: b[f], to: next[f] }])),
+          // รายชื่อเดิมอาจยังมีข้อมูลของคนนี้ ตอนลบข้อมูลต้องตามไปถึง
+          ...(changed.includes('phone') ? { fromCustomer: b.customerId } : {}),
           ...(values.total !== undefined && values.total !== b.total
             ? { total: { from: b.total, to: values.total } }
             : {}),
@@ -403,11 +476,17 @@ export async function fillExtraBedPrice(ctx: Context, extraBedPrice: number) {
   });
 }
 
+/** แนบใบเดิมกลับมาอีก ลูกค้าต้องไม่เห็นว่าจองสำเร็จ */
+const rejectSlips = (db: Db, id: string) => [
+  db.update(files).set({ slipCheck: 'rejected' }).where(eq(files.bookingId, id)),
+  db.update(slipRefs).set({ rejected: true }).where(eq(slipRefs.bookingId, id)),
+];
+
 export async function actOnBooking(ctx: Context, id: string, input: BookingActionInput) {
   const { db, user, now } = ctx;
   const today = todayInThailand(now);
-  const b = await load(ctx, id);
-  if (!canDo(input.action, b.status))
+  const b = await loadToChange(ctx, id);
+  if (!canDo(input.action, b.status) || (input.action === 'dismiss_slip' && !hasLateSlip(b)))
     throw new AppError('not_allowed', `รายการนี้สถานะ "${STATUS_LABEL[b.status]}" ทำแบบนี้ไม่ได้`);
 
   const settings = await loadSettings(db);
@@ -417,9 +496,10 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
   /** ปล่อยคืนตั้งแต่วันไหน all = ทุกคืน */
   let release: 'all' | 'from_today' | null = null;
   let retake: string[] = [];
-  const money: SQLWrapper[] = [];
+  /** คำสั่งอื่นที่ต้องสำเร็จไปพร้อมกัน เช่น บันทึกเงิน */
+  const extra: SQLWrapper[] = [];
   const pay = (kind: PaymentKind, amount: number, method: PaymentMethod) => {
-    money.push(
+    extra.push(
       db.insert(payments).values({
         bookingId: id,
         kind,
@@ -433,7 +513,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     Object.assign(detail, { amount, method });
   };
   const collect = (amount: number, method: PaymentMethod) => {
-    const left = b.total - b.paid;
+    const left = balanceOf(b);
     if (amount > left)
       throw new AppError(
         'invalid',
@@ -454,15 +534,34 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       break;
     }
     case 'receive_late': {
+      if (!canReceiveLate(b))
+        throw new AppError('not_allowed', 'รายการนี้คิดยอดคืนตอนยกเลิกไปแล้ว รับเงินเพิ่มไม่ได้');
       const depositPaid = b.paid + input.amount;
       if (depositPaid > b.total)
         throw new AppError('invalid', 'ยอดที่โอนเกินยอดรวม', { field: 'amount' });
-      values = { depositPaid };
+      // รายการที่ยกเลิกเปลี่ยนเป็น "หมดเวลา" จะได้ย้ายวันและคืนเงินด้วยทางเดียวกัน เหตุผลเดิมยังอยู่ในประวัติ
+      values = {
+        depositPaid,
+        status: 'expired',
+        // มีเงินแล้วที่บ้านเป็นคนเลือกวันให้ แนบสลิปเพิ่มจะไม่ได้วันคืนเอง
+        expiredAt: null,
+        cancelledBy: null,
+        cancelReason: null,
+        refundDue: null,
+        refundedOn: null,
+      };
+      if (b.status === 'cancelled') detail.from = b.status;
       pay('deposit', input.amount, input.method);
       break;
     }
     case 'reject_slip':
       values = { status: 'pending_deposit', holdExpiresAt: newHold() };
+      extra.push(...rejectSlips(db, id));
+      break;
+    case 'dismiss_slip':
+      // ตรวจแล้วไม่พบเงิน แนบมาอีกจะไม่ได้วันคืนเอง
+      values = { expiredAt: null };
+      extra.push(...rejectSlips(db, id));
       break;
     case 'waive_deposit':
       values = { status: 'confirmed', depositWaived: true, deposit: 0, holdExpiresAt: null };
@@ -512,6 +611,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         cancelledBy: null,
         cancelReason: null,
         refundDue: null,
+        writtenOff: 0,
       };
       detail.from = b.status;
       release = 'all';
@@ -523,8 +623,25 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       else pay('damage', input.amount, input.method);
       detail.kind = input.kind;
       break;
+    case 'write_off': {
+      const balance = balanceOf(b);
+      if (balance <= 0) throw new AppError('not_allowed', 'ไม่มียอดค้างให้ยก');
+      if (input.amount !== balance)
+        throw new AppError(
+          'stale',
+          `ยอดค้างตอนนี้คือ ${balance.toLocaleString('th-TH')} บาท ไม่ตรงกับยอดที่ยืนยัน ตรวจแล้วกดใหม่`,
+        );
+      values = { writtenOff: b.writtenOff + balance };
+      detail.amount = balance;
+      break;
+    }
+    case 'undo_write_off':
+      if (b.writtenOff === 0) throw new AppError('not_allowed', 'รายการนี้ไม่มียอดที่ยกไว้');
+      values = { writtenOff: 0 };
+      detail.amount = b.writtenOff;
+      break;
     case 'pay_refund': {
-      const owed = refundOwed({ ...b, balance: b.total - b.paid });
+      const owed = refundOwed({ ...b, balance: balanceOf(b) });
       if (owed === 0) throw new AppError('not_allowed', 'ไม่มียอดต้องคืน');
       // refundedOn ใช้กับยอดคืนตอนยกเลิกเท่านั้น คืนเงินที่รับเกินดูจากรายการเงิน
       if (b.refundDue) values = { refundedOn: today };
@@ -542,8 +659,22 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         .limit(1);
       if (last?.id !== input.paymentId)
         throw new AppError('not_allowed', 'เอาออกได้เฉพาะรายการเงินล่าสุด');
-      money.push(db.delete(payments).where(eq(payments.id, last.id)));
+      extra.push(db.delete(payments).where(eq(payments.id, last.id)));
       Object.assign(detail, { kind: last.kind, amount: last.amount });
+      // เอารายการคืนเงินออก เงินที่รับจริงกลับมามากขึ้น ยอดที่ยกไว้เดิมจะเกินส่วนที่ขาด แล้วกลายเป็นต้องคืนลูกค้า
+      const paid = last.kind === 'damage' ? b.paid : b.paid - signed(last);
+      const writtenOff = Math.min(b.writtenOff, Math.max(0, b.total - paid));
+      if (writtenOff < b.writtenOff)
+        extra.push(
+          db.update(bookings).set({ writtenOff }).where(eq(bookings.id, id)),
+          logActivity(db, {
+            at: now,
+            actor: user,
+            action: 'reduce_write_off',
+            bookingId: id,
+            detail: { amount: { from: b.writtenOff, to: writtenOff } },
+          }),
+        );
       if (b.status === 'expired') {
         // หมดเวลาแล้ว เงินทุกบาทที่ยังอยู่กับเรานับเป็นมัดจำ
         if (last.kind !== 'damage') values = { depositPaid: b.paid - signed(last) };
@@ -575,8 +706,9 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     db,
     [
       ...sweep(now),
-      updateBooking(ctx, id, input.version, values),
-      ...money,
+      // ที่บ้านกดอะไรก็ตามแปลว่าเห็นสลิปแล้ว ไม่ต้องเตือนให้ตรวจอีก
+      updateBooking(ctx, id, input.version, { ...values, slipAt: null }),
+      ...extra,
       ...(release ? [releaseNights(db, id, release === 'all' ? undefined : today)] : []),
       ...(retake.length > 0 ? [takeNights(id, retake)] : []),
       logActivity(db, { at: now, actor: user, action: input.action, bookingId: id, detail }),
@@ -589,32 +721,114 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
 /** ช่วงวันแบบรวมวันสุดท้าย */
 export const datesIn = (from: string, to: string) => nightsOf(from, addDays(to, 1));
 
-const MAX_SLIPS = 5;
+/** ตรวจรูปกับสลิปที่เคยใช้แล้ว */
+async function checkSlip(db: Db, bookingId: string, image: Image) {
+  const ref = await readSlipRef(image);
+  if (!ref) return { ref, check: 'not_found' as SlipCheck };
+  const [used] = await db.select().from(slipRefs).where(eq(slipRefs.ref, ref));
+  let check: SlipCheck = 'found';
+  if (used?.rejected) check = 'rejected';
+  if (used && used.bookingId !== bookingId) check = 'reused';
+  return { ref, check };
+}
 
-/** แนบสลิปแล้วหยุดนับเวลาโอน รอเราตรวจ */
-export async function attachSlip(ctx: Context, id: string, image: Image) {
+/** แนบสลิปตอนนี้แล้วยังมีสิทธิ์ได้วันเดิมคืน ส่วนวันว่างอยู่ไหมให้ฐานข้อมูลตัดสิน */
+export const canRetake = (
+  b: Pick<BookingView, 'status' | 'expiredAt' | 'checkIn' | 'paid'>,
+  now: number,
+): boolean =>
+  b.status === 'expired' &&
+  b.paid === 0 &&
+  b.expiredAt !== null &&
+  now <= b.expiredAt + LATE_SLIP &&
+  todayInThailand(now) < b.checkIn;
+
+/** ลูกค้าแนบสลิปได้ตอนรอโอน รอตรวจ หรือหมดเวลาแล้ว */
+export const guestCanAttach = (status: BookingRow['status'], slips: number): boolean =>
+  [...OPEN, 'expired'].includes(status) && slips < MAX_SLIPS;
+
+/** แนบสลิปแล้วหยุดนับเวลาโอน รอเราตรวจ byGuest คือลูกค้าแนบเองจากเว็บ */
+export async function attachSlip(ctx: Context, id: string, image: Image, byGuest = false) {
   const { db, user, now } = ctx;
-  const b = await load(ctx, id);
-  if (!canEdit(b.status) && !hasLateMoney(b))
+  const b = await loadToChange(ctx, id);
+  if (!byGuest && !canEdit(b.status) && !hasLateMoney(b))
     throw new AppError(
       'not_allowed',
       `รายการนี้${STATUS_LABEL[b.status]}แล้ว ${b.status === 'expired' ? 'กดนำกลับมาหรือบันทึกว่าโอนช้าก่อนแนบสลิป' : 'แนบสลิปไม่ได้'}`,
     );
   const slips = await db.select({ id: files.id }).from(files).where(eq(files.bookingId, id));
   if (slips.length >= MAX_SLIPS) throw new AppError('not_allowed', `แนบสลิปได้ไม่เกิน ${MAX_SLIPS} รูป`);
-  await runBatch(db, [
-    ...sweep(now),
-    updateBooking(
-      ctx,
-      id,
-      b.version,
-      b.status === 'pending_deposit' ? { status: 'pending_review', holdExpiresAt: null } : {},
-    ),
-    insertFile(ctx, { id: crypto.randomUUID(), kind: 'slip', bookingId: id, ...image }),
-    logActivity(db, { at: now, actor: user, action: 'attach_slip', bookingId: id }),
-  ]);
+  if (byGuest && !guestCanAttach(b.status, slips.length))
+    throw new AppError('not_allowed', 'การจองนี้ไม่ต้องแนบสลิปแล้ว');
+  const { ref, check } = await checkSlip(db, id, image);
+  // แอดมินเห็นเงินเข้าเองจึงยังแนบได้ แค่เตือนว่าซ้ำ
+  if (byGuest && check === 'reused')
+    throw new AppError('not_allowed', 'สลิปนี้ใช้กับการจองอื่นแล้ว แนบใบอื่นหรือโทรหาเรา');
+
+  const save = (values: Parameters<typeof updateBooking>[3], retake: string[] = [], room?: Guard) =>
+    runBatch(
+      db,
+      [
+        ...sweep(now),
+        ...(room ? [room] : []),
+        updateBooking(ctx, id, b.version, values),
+        ...(retake.length > 0 ? [takeNights(id, retake)] : []),
+        insertFile(ctx, {
+          id: crypto.randomUUID(),
+          kind: 'slip',
+          bookingId: id,
+          slipCheck: check,
+          ...image,
+        }),
+        ...(ref
+          ? [
+              db
+                .insert(slipRefs)
+                .values({ ref, bookingId: id, createdAt: now })
+                .onConflictDoNothing(),
+            ]
+          : []),
+        // สองการจองส่งใบเดียวกันมาพร้อมกัน ตรวจข้างบนยังไม่เห็นกัน ต้องตรวจอีกครั้งตอนได้คิวเขียน
+        ...(ref && byGuest ? [ownRef(ref, id)] : []),
+        logActivity(db, {
+          at: now,
+          actor: user,
+          action: 'attach_slip',
+          bookingId: id,
+          detail: retake.length > 0 ? { late: true } : {},
+        }),
+      ],
+      retake,
+    );
+
+  const waiting = { status: 'pending_review', holdExpiresAt: null, slipAt: now } as const;
+  /** หมดเวลาแล้ว ได้วันเดิมคืนถ้ายังว่างและไม่ช้าเกินไป ไม่ได้ก็เก็บสลิปไว้ให้ที่บ้านติดต่อกลับ */
+  const saveLate = async () => {
+    const keep = { slipAt: b.slipAt ?? now };
+    if (!canRetake(b, now)) return save(keep);
+    const { webOpenMax } = await loadSettings(db);
+    try {
+      await save(waiting, nightsOf(b.checkIn, b.checkOut), webRoom(b.phone, webOpenMax));
+    } catch (error) {
+      const lost = error instanceof AppError && ['night_taken', 'limited'].includes(error.code);
+      if (!lost) throw error;
+      await save(keep);
+    }
+  };
+
+  if (b.status === 'pending_deposit') await save(waiting);
+  else if (byGuest && b.status === 'expired') await saveLate();
+  else await save({});
   return getBooking(ctx, id);
 }
+
+const ownRef =
+  (ref: string, bookingId: string): Guard =>
+  async (tx) => {
+    const [used] = await tx.select().from(slipRefs).where(eq(slipRefs.ref, ref));
+    if (used?.bookingId !== bookingId)
+      throw new AppError('not_allowed', 'สลิปนี้ใช้กับการจองอื่นแล้ว แนบใบอื่นหรือโทรหาเรา');
+  };
 
 export async function removeSlip(ctx: Context, id: string, fileId: string) {
   const { db, user, now } = ctx;
@@ -636,6 +850,7 @@ export async function removeSlip(ctx: Context, id: string, fileId: string) {
         ? {
             status: 'pending_deposit',
             holdExpiresAt: holdUntil(b.checkIn, todayInThailand(now), now, settings),
+            slipAt: null,
           }
         : {},
     ),
