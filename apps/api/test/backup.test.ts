@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { backup, migrateTo, restore, upgradeDatabase } from '@rkn/db/backup';
+import { removeOldBefore, whileInUse } from '@rkn/db/backup-files';
 import { appliedMigration } from '@rkn/db/migrate';
 import { sql } from 'drizzle-orm';
 import pg from 'pg';
@@ -89,6 +90,47 @@ test('ไฟล์เสีย ไฟล์ไม่ครบ หรือไม
   expect((await readdir(folder)).filter((f) => f.endsWith('.part'))).toEqual([]);
 });
 
+describe('ไฟล์ก่อนอัปเดตและก่อนกู้เก็บ 14 วัน', () => {
+  const now = Date.parse('2027-01-20T12:00:00Z');
+  const put = (...names: string[]) =>
+    Promise.all(names.map((name) => writeFile(join(folder, name), '')));
+  const OLD = 'before-update-2027-01-06-11-59-59.sql.gz';
+
+  test('ลบเฉพาะไฟล์แบบนี้ที่เกินกำหนด ไฟล์อื่นอยู่ครบ', async () => {
+    const old = [OLD, 'before-restore-2020-01-01-00-00-00.sql.gz'];
+    const kept = [
+      'before-update-2027-01-06-12-00-00.sql.gz',
+      'before-restore-2027-01-19-00-00-00.sql.gz',
+      'rkn-2020-01-01-00-00-00.sql.gz',
+      'daily-2020-01-01-00-00-00.sql.gz',
+      'before-update-2020-01-01.sql.gz',
+      'before-update-2020-99-01-00-00-00.sql.gz',
+      'before-update-2020-01-01-00-00-00.sql.gz.part',
+      'my-before-update-2020-01-01-00-00-00.sql.gz',
+      'before-update-2020-01-01-00-00-00 (1).sql.gz',
+    ];
+    await put(...old, ...kept);
+    const asFolder = 'before-restore-2020-01-02-00-00-00.sql.gz';
+    await mkdir(join(folder, asFolder));
+    expect((await removeOldBefore(folder, now)).sort()).toEqual([...old].sort());
+    expect((await readdir(folder)).sort()).toEqual([...kept, asFolder].sort());
+  });
+
+  test('ไฟล์ที่กำลังใช้กู้ไม่ถูกลบ กู้เสร็จแล้วจึงลบ', async () => {
+    const file = 'before-restore-2020-01-01-00-00-00.sql.gz';
+    await put(file);
+    await whileInUse(join(folder, file), async () => {
+      expect(await removeOldBefore(folder, Date.now())).toEqual([]);
+    });
+    expect(await removeOldBefore(folder, Date.now())).toEqual([file]);
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test('ยังไม่มีโฟลเดอร์สำรองก็ไม่ผิด', async () => {
+    expect(await removeOldBefore(join(folder, 'none'), now)).toEqual([]);
+  });
+});
+
 describe('อัปเดตโปรแกรมที่ต้องปรับตาราง', () => {
   /** รุ่นก่อนเปลี่ยนมัดจำเป็นยอดเดียว รุ่นถัดไปลบค่าตั้ง depositPercent */
   const OLD = 1798021828995;
@@ -154,7 +196,7 @@ describe('อัปเดตโปรแกรมที่ต้องปรั�
     );
     await promisify(execFile)(process.execPath, [script], {
       cwd: folder,
-      env: { ...process.env, DATABASE_URL: old },
+      env: { ...process.env, DATABASE_URL: old, BACKUP_DIR: join(folder, 'backups') },
     });
     expect(await readdir(join(folder, 'backups'))).toHaveLength(1);
     expect(await appliedMigration(old)).toBe(OLD);

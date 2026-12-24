@@ -3,6 +3,7 @@ import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { backup } from '@rkn/db/backup';
+import { backupFolder } from '@rkn/db/backup-files';
 import { systemHealth } from '@rkn/db/schema';
 import { databaseUrl } from '@rkn/db/url';
 import { todayInThailand } from '@rkn/shared';
@@ -46,8 +47,9 @@ async function copyAway(file: string, remote: string) {
  * เปิดใช้เมื่อตั้ง BACKUP_DIR ไว้เท่านั้น
  */
 export async function backupDaily(db: Db, now: number) {
-  const { BACKUP_DIR: folder, BACKUP_REMOTE: remote } = process.env;
-  if (!folder) return;
+  const { BACKUP_DIR, BACKUP_REMOTE: remote } = process.env;
+  if (!BACKUP_DIR) return;
+  const folder = backupFolder();
   const today = todayInThailand(now);
   const [last] = await db.select().from(systemHealth).where(eq(systemHealth.key, 'backup'));
   const done = last?.okAt && last.failedAt === null && todayInThailand(last.okAt) === today;

@@ -6,6 +6,7 @@
   "exports": {
     "./schema": "./src/schema.ts",
     "./backup": "./src/backup.ts",
+    "./backup-files": "./src/backup-files.ts",
     "./local": "./src/local.ts",
     "./migrate": "./src/migrate.ts",
     "./url": "./src/url.ts"

@@ -1,3 +1,4 @@
+import { backupFolder, removeOldBefore } from '@rkn/db/backup-files';
 import {
   addDays,
   type BookingView,
@@ -139,9 +140,13 @@ const quietly = (job: Promise<unknown>) =>
   job.catch((error) => console.error('งานตามเวลาไม่สำเร็จ', error));
 
 export function startJobs() {
+  // ทำทั้งตอนใช้ในเครื่องและใน Docker ไฟล์ก่อนอัปเดตกับก่อนกู้มีทั้งสองที่
+  const removeOldFiles = () => removeOldBefore(backupFolder(), Date.now());
+  void quietly(removeOldFiles());
   void quietly(cleanUp(getDb(), Date.now()));
   void quietly(backupDaily(getDb(), Date.now()));
   setInterval(() => void quietly(runJobs(Date.now())), 60_000);
   setInterval(() => void quietly(backupDaily(getDb(), Date.now())), 3_600_000);
+  setInterval(() => void quietly(removeOldFiles()), 3_600_000);
   setInterval(() => void quietly(cleanUp(getDb(), Date.now())), 3_600_000);
 }

@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import pg from 'pg';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
+import { backupFolder } from './backup-files.ts';
 import { appliedMigration, latestMigration, MIGRATIONS, migrateDatabase } from './migrate.ts';
 
 const HEADER = '-- rkn backup v1 migration ';
@@ -51,7 +52,11 @@ async function* dump(client: pg.Client): AsyncGenerator<Buffer | string> {
 }
 
 /** สำรองทั้งฐานข้อมูลเป็นไฟล์เดียว ถ้าไม่สำเร็จจะไม่มีไฟล์ค้างให้เข้าใจผิด */
-export async function backup(url: string, prefix = 'rkn', folder = 'backups'): Promise<string> {
+export async function backup(
+  url: string,
+  prefix = 'rkn',
+  folder = backupFolder(),
+): Promise<string> {
   await mkdir(folder, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const file = join(folder, `${prefix}-${stamp}.sql.gz`);
