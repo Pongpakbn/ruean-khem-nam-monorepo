@@ -74,6 +74,7 @@ import { type Image, insertFile } from './files.ts';
 import { AppError, firstIssue } from './http.ts';
 import { webBusy } from './limits.ts';
 import { readSlipRef } from './slips.ts';
+import { shownPhone } from './unknown-phone.ts';
 
 // รหัสในลิงก์ของลูกค้าไม่ส่งไปที่หน้าจอหลังบ้าน ใช้แค่ค้นหาการจองจากลิงก์
 const { publicToken, requestKey, ...bookingColumns } = getTableColumns(bookings);
@@ -84,7 +85,7 @@ export const selectBookings = (db: Pick<Db, 'select'>) =>
   db
     .select({
       ...bookingColumns,
-      phone: sql<string>`case when ${customers.erasedAt} is null then ${customers.phone} else '' end`,
+      phone: sql<string>`case when ${customers.erasedAt} is null then ${shownPhone} else '' end`,
       erased: sql<boolean>`${customers.erasedAt} is not null`,
       paid: sql<number>`coalesce((
         select sum(case when kind = 'refund' then -amount else amount end)

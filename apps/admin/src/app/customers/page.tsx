@@ -37,7 +37,7 @@ const COLUMNS: ListColumn<Customer>[] = [
     header: 'เบอร์',
     value: (c) => c.phone,
     text: (c) => phoneText(c.phone),
-    cell: (c) => <span className="whitespace-nowrap">{phoneText(c.phone)}</span>,
+    cell: (c) => <span className="whitespace-nowrap">{phoneText(c.phone) || 'ยังไม่รู้เบอร์'}</span>,
   },
   { id: 'visits', header: 'ประวัติ', value: (c) => c.visits, text: visitText },
   {

@@ -63,6 +63,7 @@ function EditDialog({ customer: c, onClose }: { customer: CustomerDetail; onClos
   const [d, setD] = useState(start);
   const [error, setError] = useState('');
   const save = useEditCustomer(c.id);
+  const router = useRouter();
   const up = (o: Partial<CustomerEdit>) => {
     setError('');
     setD((p) => ({ ...p, ...o }));
@@ -72,9 +73,11 @@ function EditDialog({ customer: c, onClose }: { customer: CustomerDetail; onClos
     const checked = customerEditSchema.safeParse(d);
     if (!checked.success) return setError(checked.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง');
     save.mutate(checked.data, {
-      onSuccess: () => {
+      onSuccess: (saved) => {
         done('บันทึกแล้ว');
         onClose();
+        // เบอร์ที่ใส่เป็นของลูกค้าที่มีอยู่แล้ว การจองย้ายไปรวมกับคนนั้น
+        if (saved.id !== c.id) router.replace(`/customers/${saved.id}`);
       },
       onError: (e) => setError(messageOf(e)),
     });
@@ -343,14 +346,17 @@ export default function CustomerPage() {
         back={{ href: '/customers', label: 'ลูกค้า', as: RouterLink }}
         title={c?.name ?? 'ลูกค้า'}
         description={
-          c && (
+          c &&
+          (c.phone ? (
             <a
               href={`tel:${c.phone}`}
               className="wds-focus-ring rounded-control-sm text-text-link underline underline-offset-2"
             >
               โทร {phoneText(c.phone)}
             </a>
-          )
+          ) : (
+            'ยังไม่รู้เบอร์ กดแก้ข้อมูลเพื่อใส่เบอร์'
+          ))
         }
         action={
           c && (

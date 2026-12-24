@@ -10,6 +10,7 @@ import pg from 'pg';
 import type { Db } from './db.ts';
 import { eraseAgain } from './erase-again.ts';
 import { loggedErasures } from './erased-list.ts';
+import { unknownPhones } from './unknown-phone.ts';
 
 export const WITHOUT_LIST = '--no-erased-list';
 
@@ -68,8 +69,10 @@ export const restoreBackup = (url: string, file: string, withoutList = false) =>
           throw new Error(
             `รายการลบข้อมูลลูกค้าไม่ครบ ไฟล์สำรองมีรายการที่ ${ERASED_LIST} ไม่มี\n${howToGoOn}`,
           );
-        const { count, warnings } = await eraseAgain(db, entries, logged);
-        notes.push(`ลบข้อมูลที่เคยลบไปแล้วซ้ำ ${count} รายการ`, ...warnings);
+        const count = await eraseAgain(db, entries, logged);
+        notes.push(`ลบข้อมูลที่เคยลบไปแล้วซ้ำ ${count} รายการ`);
+        const unknown = await unknownPhones(db);
+        if (unknown) notes.push(unknown.message);
         entries = mergeErased(entries, logged);
       }),
     );

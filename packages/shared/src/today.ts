@@ -24,9 +24,9 @@ export interface WaterReport extends WaterInput {
   actor: string;
 }
 
-/** งานเบื้องหลังที่ทำไม่สำเร็จครั้งล่าสุด */
+/** งานเบื้องหลังที่ทำไม่สำเร็จครั้งล่าสุด ส่วน phone คือการจองที่แยกออกมาตอนลบซ้ำและยังไม่รู้เบอร์ */
 export interface SystemProblem {
-  key: 'line' | 'backup' | 'erase';
+  key: 'line' | 'backup' | 'erase' | 'phone';
   at: number;
   message: string;
 }

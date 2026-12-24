@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { backup } from '@rkn/db/backup';
+import { backup, restore } from '@rkn/db/backup';
 import { backupFolder } from '@rkn/db/backup-files';
 import { ERASED_LIST, readErasedList } from '@rkn/db/erased-list';
 import { sql } from 'drizzle-orm';
@@ -170,6 +170,91 @@ describe('เบอร์เดิมมีคนอื่นใช้ต่อ'
     const left = await everything();
     for (const secret of [NAME, 'บี มาใหม่', OLD, PHONE, 'บีมาค่ำ']) expect(left).not.toContain(secret);
     expect(await unavailable()).toEqual([]);
+  });
+});
+
+describe('ในไฟล์มีการจองของคนอื่นอยู่ในรายชื่อที่ลบ', () => {
+  const C_PHONE = '0830000003';
+  const FEB = { checkIn: '2027-02-01', checkOut: '2027-02-03' };
+  /** ลงการจองของซีด้วยเบอร์ของเอโดยพิมพ์ผิด สำรอง แล้วแก้เบอร์ซีและลบเอ */
+  async function typo(finish?: (c: { id: string; version: number }) => Promise<unknown>) {
+    const a = await mine();
+    const c = await book({ ...FEB, guestName: 'ซี พิมพ์ผิด', phone: PHONE, note: 'ซีมาดึก' });
+    if (finish) await finish(c);
+    const file = await backup(url, 'typo', folder);
+    at('12:01');
+    if (!finish) await ok('PATCH', `/bookings/${c.id}`, { version: c.version, phone: C_PHONE });
+    await cancel(a);
+    return { a, c, file };
+  }
+  const problems = async () => (await ok('GET', '/today')).problems;
+
+  test('ของซีอยู่ครบและยังกันวันไว้ ของเอหาย และเตือนให้ตรวจเบอร์จนกว่าจะแก้', async () => {
+    const { a, c, file } = await typo();
+    await erase(a.customerId);
+    const notes = await restoreBackup(url, file);
+    expect(notes.join()).toContain(`ต้องตรวจเบอร์ของการจอง ${c.id}`);
+    const kept = await ok('GET', `/bookings/${c.id}`);
+    expect(kept).toMatchObject({
+      ...{ guestName: 'ซี พิมพ์ผิด', note: 'ซีมาดึก', status: c.status, erased: false },
+      ...{ phone: '', ...FEB },
+    });
+    expect(kept.customerId).not.toBe(a.customerId);
+    expect(await unavailable()).toEqual(['2027-02-01', '2027-02-02']);
+    const left = await everything();
+    for (const secret of [NAME, 'สมมติ', PHONE, 'แพ้ถั่ว']) expect(left).not.toContain(secret);
+
+    expect(await problems()).toMatchObject([{ key: 'phone' }]);
+    // งานทุกชั่วโมงต้องไม่ทำให้คำเตือนหายไปเอง
+    await (await syncErasedList(getDb(), Date.now())).sent;
+    expect((await problems())[0].message).toContain(c.id);
+    await ok('PATCH', `/bookings/${c.id}`, { version: kept.version, phone: C_PHONE });
+    expect(await problems()).toEqual([]);
+  });
+
+  test('ฐานข้อมูลถูกกู้ด้วยวิธีอื่น ลบซ้ำตอนเปิดระบบแล้วเตือนบนแดชบอร์ดเหมือนกัน', async () => {
+    const { a, c, file } = await typo();
+    await erase(a.customerId);
+    await restore(url, file);
+    await (await syncErasedList(getDb(), Date.now())).sent;
+    expect(await ok('GET', `/bookings/${a.id}`)).toMatchObject({ erased: true });
+    expect(await ok('GET', `/bookings/${c.id}`)).toMatchObject({ status: c.status, erased: false });
+    expect((await problems())[0].message).toContain(c.id);
+  });
+
+  test('ที่จริงเป็นของคนที่ลบ ใส่เบอร์ในหน้าลูกค้าแล้วลบได้', async () => {
+    const { a, c, file } = await typo(cancel);
+    // การจองนี้ไม่อยู่ในรายการที่จดไว้ เหมือนลงไว้หลังแยกไปใช้ฐานข้อมูลอีกชุด
+    await erase(a.customerId);
+    const saved = JSON.parse(await readFile(list, 'utf8'));
+    const { detail } = saved.entries[0];
+    detail.bookings = detail.bookings.filter((b: { id: string }) => b.id !== c.id);
+    await writeFile(list, JSON.stringify(saved));
+    await getDb().execute(sql`delete from activity_log where action = 'erase_customer'`);
+
+    expect((await restoreBackup(url, file)).join()).toContain(c.id);
+    const { customerId } = await ok('GET', `/bookings/${c.id}`);
+    const customer = { name: 'ซี พิมพ์ผิด', note: '', heardFrom: null };
+    await ok('PUT', `/customers/${customerId}`, { ...customer, phone: PHONE });
+    expect(await problems()).toEqual([]);
+    await erase(customerId);
+    expect(await everything()).not.toMatch(/ซี พิมพ์ผิด|ซีมาดึก|0810000001/);
+  });
+
+  test('ใส่เบอร์ที่มีลูกค้าใช้อยู่แล้ว การจองย้ายไปอยู่กับลูกค้าคนนั้น', async () => {
+    const c0 = await book({
+      ...{ checkIn: '2027-03-01', checkOut: '2027-03-02' },
+      ...{ guestName: 'ซี ตัวจริง', phone: C_PHONE },
+    });
+    const { a, c, file } = await typo();
+    await erase(a.customerId);
+    await restoreBackup(url, file);
+    const { customerId } = await ok('GET', `/bookings/${c.id}`);
+    const typed = { name: 'ซี พิมพ์ผิด', phone: C_PHONE, note: '', heardFrom: null };
+    const merged = await ok('PUT', `/customers/${customerId}`, typed);
+    expect(merged).toMatchObject({ id: c0.customerId, name: 'ซี ตัวจริง' });
+    expect(merged.bookings.map((b: { id: string }) => b.id).sort()).toEqual([c.id, c0.id].sort());
+    expect(await problems()).toEqual([]);
   });
 });
 

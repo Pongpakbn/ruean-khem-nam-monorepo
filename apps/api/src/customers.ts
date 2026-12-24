@@ -5,11 +5,12 @@ import { present, selectBookings } from './bookings.ts';
 import type { Context } from './context.ts';
 import { type Db, expireHolds, type Guard, loadSettings, logActivity, runBatch } from './db.ts';
 import { AppError } from './http.ts';
+import { shownPhone } from './unknown-phone.ts';
 
 const columns = {
   id: customers.id,
   name: customers.name,
-  phone: customers.phone,
+  phone: shownPhone,
   note: customers.note,
   heardFrom: customers.heardFrom,
 };
@@ -69,9 +70,43 @@ export async function getCustomer({ db, now }: Context, id: number): Promise<Cus
   };
 }
 
+/** รายชื่อที่ยังไม่รู้เบอร์ ใส่เบอร์แล้วพบว่าเป็นลูกค้าที่มีอยู่แล้ว ย้ายการจองไปหาคนนั้น */
+async function joinCustomer(
+  ctx: Context,
+  id: number,
+  holder: { id: number; phone: string },
+): Promise<CustomerDetail> {
+  const { db, user, now } = ctx;
+  await runBatch(db, [
+    async (tx) => {
+      const moved = await tx
+        .update(bookings)
+        .set({ customerId: holder.id, version: sql`${bookings.version} + 1` })
+        .where(eq(bookings.customerId, id))
+        .returning({ id: bookings.id });
+      for (const b of moved)
+        await logActivity(tx, {
+          at: now,
+          actor: user,
+          action: 'edit',
+          bookingId: b.id,
+          detail: { phone: { from: '', to: holder.phone }, fromCustomer: id },
+        });
+    },
+  ]);
+  return getCustomer(ctx, holder.id);
+}
+
 export async function editCustomer(ctx: Context, id: number, input: CustomerEdit) {
   const { db, user, now } = ctx;
   const before = await findCustomer(db, id);
+  if (before.phone === '') {
+    const [holder] = await db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.phone, input.phone));
+    if (holder) return joinCustomer(ctx, id, { ...holder, phone: input.phone });
+  }
   const changed = (['name', 'phone', 'note', 'heardFrom'] as const).filter(
     (k) => before[k] !== input[k],
   );

@@ -12,19 +12,19 @@ import { clearRow } from './clear-text.ts';
 import { handover, loadPast, type Person } from './customer-history.ts';
 import { type Db, logActivity, runBatch, type Transaction } from './db.ts';
 import { applyErasure, type BookingRow, bookingsOf } from './erase.ts';
+import { moveToUnknown } from './unknown-phone.ts';
 
 type Ended = ErasedCustomer['detail']['bookings'];
 
-/** ลบซ้ำทุกรายการที่ฐานข้อมูลนี้ยังไม่ได้ลบ คืนจำนวนที่ลบซ้ำ และเรื่องที่ต้องให้คนดูต่อ */
+/** ลบซ้ำทุกรายการที่ฐานข้อมูลนี้ยังไม่ได้ลบ คืนจำนวนที่ลบซ้ำ */
 export async function eraseAgain(db: Db, entries: ErasedEntry[], logged: ErasedEntry[]) {
   const known = new Set(logged.map((e) => e.key));
   const missing = entries.filter((e) => !known.has(e.key));
-  const warnings: string[] = [];
   for (const entry of missing)
     await runBatch(db, [
       async (tx) => {
         if (entry.action === 'clear_text') await clearRow(tx, entry.detail);
-        else warnings.push(...(await eraseCustomerAgain(tx, entry)));
+        else await eraseCustomerAgain(tx, entry);
       },
       logActivity(db, {
         at: entry.at,
@@ -33,8 +33,7 @@ export async function eraseAgain(db: Db, entries: ErasedEntry[], logged: ErasedE
         detail: { key: entry.key, ...entry.detail },
       }),
     ]);
-  for (const warning of warnings) console.warn(warning);
-  return { count: missing.length, warnings };
+  return missing.length;
 }
 
 /**
@@ -59,7 +58,7 @@ async function eraseCustomerAgain(tx: Transaction, { at, detail }: ErasedCustome
   const others = (await bookingsOf(tx, [...elsewhere])).filter((b) => !endedIds.includes(b.id));
   const shared = [...elsewhere].filter((id) => others.some((b) => b.customerId === id));
   const ids = [...own, ...[...elsewhere].filter((id) => !shared.includes(id))];
-  if (ids.length === 0 && ended.length === 0) return [];
+  if (ids.length === 0 && ended.length === 0) return;
 
   await finish(tx, ended, detail.bookings, at);
   const holder = ids[0] ?? (await addErased(tx, at));
@@ -68,14 +67,10 @@ async function eraseCustomerAgain(tx: Transaction, { at, detail }: ErasedCustome
     .set({ customerId: holder })
     .where(and(inArray(bookings.id, endedIds), inArray(bookings.customerId, shared)));
 
-  // การจองอื่นที่ยังไม่จบในรายชื่อที่ลบ ไม่มีชื่อและเบอร์ให้ติดต่อแล้ว ปล่อยไว้จะกันวันโดยไม่มีใครแก้ได้
-  const stuck = (await bookingsOf(tx, ids)).filter((b) => canEdit(b.status));
-  await finish(
-    tx,
-    stuck,
-    stuck.map((b) => ({ id: b.id, status: 'cancelled' })),
-    at,
-  );
+  // คนที่ลบจองไว้ก่อนลบมีจดไว้หมดแล้ว ที่เหลือจึงมักเป็นของคนอื่นที่ลงเบอร์ผิดแล้วแก้ทีหลัง
+  // แต่แน่ใจไม่ได้ จึงเก็บไว้ครบแล้วเตือนให้คนตรวจ ห้ามลบหรือยกเลิกเอง
+  const unlisted = (await bookingsOf(tx, ids)).filter((b) => !endedIds.includes(b.id) && !b.erased);
+  await moveToUnknown(tx, unlisted, Date.now());
 
   const past = await loadPast(tx);
   const kept = shared.flatMap((id) => {
@@ -91,10 +86,6 @@ async function eraseCustomerAgain(tx: Transaction, { at, detail }: ErasedCustome
     };
   });
   await applyErasure(tx, past, { ids: [holder, ...ids.slice(1)], kept }, at);
-  return stuck.map(
-    (b) =>
-      `การจอง ${b.id} เข้าพัก ${b.checkIn} ยังไม่จบในไฟล์ที่กู้ แต่อยู่ในรายชื่อที่ลบข้อมูลไปแล้ว ระบบยกเลิกและเปิดวันว่างให้ ถ้ายังมีคนมาพักต้องลงการจองใหม่`,
-  );
 }
 
 const newestName = (rows: BookingRow[], person: Person) => rows.at(-1)?.guestName ?? person.name;
