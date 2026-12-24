@@ -420,6 +420,45 @@ describe('ลบแล้วไม่กระทบข้อความขอ�
     },
   );
 
+  const TITLES = [
+    'ป้า',
+    'ลุง',
+    'น้า',
+    'เจ๊',
+    'เฮีย',
+    'หมอ',
+    'น.ส.',
+    'ด.ช.',
+    'ดร.',
+    'Mr.',
+    'mrs',
+    'Miss',
+  ];
+  test.each([...TITLES, 'ช่าง', 'กำนัน'])(
+    'ลบ "%s แดง" แล้วข้อความถึงลูกค้าอีกคนที่ชื่อแดงไม่ถูกแทน',
+    async (title) => {
+      const text = `${title} แดง ฝากของไว้`;
+      const other = await book({ ...OTHER, guestName: 'คุณแดง', phone: '0820000001', note: text });
+      const b = await cancelled({ guestName: `${title} แดง` });
+      expect((await erase(b.customerId)).status).toBe(200);
+      expect((await ok('GET', `/bookings/${other.id}`)).note).toBe(text);
+    },
+  );
+
+  test.each(TITLES)('"%s แดง" เป็นชื่อเล่น ไม่มีลูกค้าอีกคนก็ไม่แทน', async (title) => {
+    const notes = [`${title} แดง ฝากของไว้`];
+    expect(await notesAfterErasing(`${title} แดง`, notes)).toEqual(notes);
+  });
+
+  test.each(['ป้า สมชาย ใจดี', 'น.ส.สมชาย ใจดี', 'Mr. สมชาย ใจดี'])(
+    'ชื่อเต็มที่กรอกว่า "%s" ยังถูกแทน',
+    async (guestName) => {
+      const notes = [guestName, 'สมชาย ใจดี', 'น.ส.สมชาย ใจดี'];
+      const after = await notesAfterErasing(guestName, notes);
+      expect(after.join()).not.toMatch(/สมชาย|ใจดี/);
+    },
+  );
+
   /** ลบลูกค้าชื่อนี้ แล้วคืนโน้ตรายจ่ายที่พิมพ์ไว้ก่อนลบ */
   async function notesAfterErasing(guestName: string, notes: string[]): Promise<string[]> {
     const b = await cancelled({ guestName });
@@ -448,6 +487,8 @@ describe('ลบแล้วไม่กระทบข้อความขอ�
     ['น้องนุช ใจดี', 'นุช ใจดี'],
     ['คุณากร ใจดี', 'ากร ใจดี'],
     ['นางสาวิตรี ใจดี', 'สาวิตรี ใจดี'],
+    ['อารี ใจดี', 'รี ใจดี'],
+    ['Mrinal ใจดี', 'inal ใจดี'],
   ])('ลบ "%s" แล้วไม่แตะ "%s" เพราะอาจเป็นคนละคน', async (guestName, kept) => {
     expect(await notesAfterErasing(guestName, [guestName, `คุณ${guestName}`, kept])).toEqual([
       'ลบข้อมูลแล้ว',

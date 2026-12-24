@@ -28,12 +28,15 @@ const FREE_TEXT = [
 // ใช้ทั้งใน PostgreSQL (หาแถว) และ JavaScript (แทนข้อความในประวัติ) จึงเขียนเฉพาะแบบที่สองฝั่งเข้าใจตรงกัน
 const LETTER = '[a-zA-Z0-9ก-๙]';
 /** คำนำหน้าที่พิมพ์ติดกับชื่อแล้วยังถือว่าเป็นคำนำหน้า */
-const CLEAR_TITLE = '(?:คุณ|นางสาว|นาย|พี่)';
-/** ถ้าพิมพ์ติดกับชื่อจะแยกไม่ออกจากชื่อจริง เช่น "นางฟ้า" "น้องนุช" */
-const UNCLEAR_TITLE = '(?:นาง|น้อง)';
+const CLEAR_TITLE =
+  '(?:คุณ|นางสาว|นาย|พี่|น\\.ส\\.|ด\\.ช\\.|ด\\.ญ\\.|ดร\\.|[Mm][Rr][Ss]?\\.|[Mm][Ss]\\.)';
+/** ถ้าพิมพ์ติดกับชื่อจะแยกไม่ออกจากชื่อจริง เช่น "นางฟ้า" "น้องนุช" "อารี" */
+const UNCLEAR_TITLE = '(?:นาง|น้อง|ป้า|ลุง|น้า|อา|ยาย|เจ๊|เจ้|เฮีย|เสี่ย|หมอ|ครู|อาจารย์)';
+/** พิมพ์ไม่มีจุด ต้องเว้นวรรคก่อนชื่อจึงจะรู้ว่าเป็นคำนำหน้า */
+const TITLE_WITHOUT_DOT = '(?:นส|ดช|ดญ|ดร|[Mm][Rr][Ss]?|[Mm][Ss]|[Mm]iss)';
 /** ตัวที่ขึ้นต้นคำได้ กัน "คุณากร" กับ "นายิกา" ถูกมองว่ามีคำนำหน้า */
 const WORD_START = '(?=[a-zA-Zก-ฮเ-ไ])';
-const SPACED_TITLE = `(?:${CLEAR_TITLE}|${UNCLEAR_TITLE})\\s+`;
+const SPACED_TITLE = `(?:${CLEAR_TITLE}|${UNCLEAR_TITLE}|${TITLE_WITHOUT_DOT})\\s+`;
 const CLEAR_TITLES = new RegExp(`^(?:${SPACED_TITLE}|${CLEAR_TITLE}${WORD_START})+`);
 const ALL_TITLES = new RegExp(
   `^(?:${SPACED_TITLE}|(?:${CLEAR_TITLE}|${UNCLEAR_TITLE})${WORD_START})+`,
@@ -44,6 +47,8 @@ const tidy = (name: string) => name.trim().replace(/\s+/g, ' ');
 const withoutTitle = (name: string) => tidy(name).replace(CLEAR_TITLES, '');
 /** ชื่อที่ใช้เทียบว่าอาจเป็นคนเดียวกับลูกค้าอีกคน ตัดทุกคำที่อาจเป็นคำนำหน้า สงสัยไว้ก่อนจะได้ไม่แก้ข้อความของเขา */
 const comparable = (name: string) => tidy(name).replace(ALL_TITLES, '');
+
+const lastWord = (name: string) => name.slice(name.lastIndexOf(' ') + 1);
 
 /** เบอร์เดียวกันแม้เว้นวรรค มีขีด หรือขึ้นต้นด้วย +66 */
 function phonePattern(phone: string): string {
@@ -76,7 +81,7 @@ async function notUsedByOthers(
   { names, phones }: { names: string[]; phones: string[] },
 ): Promise<string> {
   // ให้ฐานข้อมูลคัดเฉพาะชื่อที่ลงท้ายเหมือนกันมาก่อน แล้วค่อยตัดคำนำหน้าเทียบกัน
-  const endings = sql.param(names.map((name) => `${wordsPattern(comparable(name))}\\s*$`));
+  const endings = sql.param(names.map((name) => `${wordsPattern(lastWord(name))}\\s*$`));
   const others = await tx
     .select({ name: customers.name, phone: customers.phone })
     .from(customers)
@@ -88,7 +93,10 @@ async function notUsedByOthers(
   const takenPhones = new Set(others.map((c) => c.phone));
   const takenNames = new Set([...others, ...guests].map((c) => comparable(c.name)));
   const freePhones = phones.filter((phone) => !takenPhones.has(phone));
-  const freeNames = names.filter((name) => !takenNames.has(comparable(name)));
+  // คำเรียกมีไม่รู้จบ เช่น "ช่าง แดง" ถ้ามีลูกค้าอีกคนชื่อ "แดง" คำหน้าอาจเป็นแค่คำเรียกเขา
+  const freeNames = names.filter(
+    (name) => !takenNames.has(comparable(name)) && !takenNames.has(lastWord(name)),
+  );
   return [...new Set([...freePhones.map(phonePattern), ...freeNames.map(namePattern)])].join('|');
 }
 
