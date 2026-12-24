@@ -69,8 +69,10 @@ export const restoreBackup = (url: string, file: string, withoutList = false) =>
           throw new Error(
             `รายการลบข้อมูลลูกค้าไม่ครบ ไฟล์สำรองมีรายการที่ ${ERASED_LIST} ไม่มี\n${howToGoOn}`,
           );
-        const count = await eraseAgain(db, entries, logged);
-        notes.push(`ลบข้อมูลที่เคยลบไปแล้วซ้ำ ${count} รายการ`);
+        const { erased, notFound } = await eraseAgain(db, entries, logged);
+        notes.push(`ลบข้อมูลที่เคยลบไปแล้วซ้ำ ${erased} รายการ`);
+        if (notFound > 0)
+          notes.push(`อีก ${notFound} รายการไม่พบในไฟล์นี้ จึงไม่มีอะไรให้ลบ มักเป็นรายการที่เพิ่งมีหลังวันที่สำรอง`);
         const unknown = await unknownPhones(db);
         if (unknown) notes.push(unknown.message);
         entries = mergeErased(entries, logged);

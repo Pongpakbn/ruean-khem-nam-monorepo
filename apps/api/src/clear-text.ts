@@ -9,7 +9,7 @@ import {
   type TextRow,
   type TextSource,
 } from '@rkn/shared';
-import { and, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { Context } from './context.ts';
 import { type Db, logActivity, runBatch, type Transaction } from './db.ts';
 import { AppError } from './http.ts';
@@ -104,7 +104,7 @@ async function clearActivity(tx: Transaction, where: SQL | undefined): Promise<u
   return rows;
 }
 
-/** ล้างเฉพาะข้อความ วันที่ ยอดเงิน และชนิดรายการอยู่เหมือนเดิม คืนแถวที่ล้าง */
+/** ล้างเฉพาะข้อความ วันที่ ยอดเงิน และชนิดรายการอยู่เหมือนเดิม คืนแถวที่ล้าง ไม่ดูว่ารายการจบแล้วหรือยัง */
 const CLEAR: Record<
   TextSource,
   (tx: Transaction, id: string, stamp: number) => Promise<unknown[]>
@@ -125,17 +125,13 @@ const CLEAR: Record<
       .update(bookings)
       // หน้าจอที่เปิดรายการนี้ค้างไว้จะได้ไม่บันทึกข้อความเดิมทับ
       .set({ note: '', cancelReason: null, version: sql`${bookings.version} + 1` })
-      .where(
-        and(eq(bookings.id, id), eq(bookings.createdAt, stamp), inArray(bookings.status, FINISHED)),
-      )
+      .where(and(eq(bookings.id, id), eq(bookings.createdAt, stamp)))
       .returning({ id: bookings.id }),
   repair: (tx, id, stamp) =>
     tx
       .update(repairs)
       .set({ title: CLEARED_TEXT, note: '' })
-      .where(
-        and(eq(repairs.id, Number(id)), sql`${reportedAt} = ${stamp}`, isNotNull(repairs.doneOn)),
-      )
+      .where(and(eq(repairs.id, Number(id)), sql`${reportedAt} = ${stamp}`))
       .returning({ id: repairs.id }),
   check: (tx, id, stamp) =>
     tx
@@ -147,7 +143,7 @@ const CLEAR: Record<
     tx
       .update(items)
       .set({ note: '' })
-      .where(and(eq(items.id, Number(id)), eq(items.createdAt, stamp), isNotNull(items.archivedAt)))
+      .where(and(eq(items.id, Number(id)), eq(items.createdAt, stamp)))
       .returning({ id: items.id }),
 };
 
@@ -155,7 +151,24 @@ const CLEAR: Record<
 export const withoutNotes = sql`coalesce((select jsonb_agg(issue || '{"note": ""}')
   from jsonb_array_elements(${itemChecks.issues}) issue), '[]')`;
 
-/** คืน false ถ้าไม่มีรายการนี้แล้ว */
+/** รายการที่ยังมีหน้าจอให้แก้ ห้ามล้างจากหน้านี้ */
+async function isOpen(tx: Transaction, { source, id }: ClearText): Promise<boolean> {
+  if (source === 'booking')
+    return (
+      (await tx.$count(bookings, and(eq(bookings.id, id), notInArray(bookings.status, FINISHED)))) >
+      0
+    );
+  if (source === 'repair')
+    return (await tx.$count(repairs, and(eq(repairs.id, Number(id)), isNull(repairs.doneOn)))) > 0;
+  if (source === 'item')
+    return (await tx.$count(items, and(eq(items.id, Number(id)), isNull(items.archivedAt)))) > 0;
+  return false;
+}
+
+/**
+ * คืน false ถ้าไม่มีรายการนี้แล้ว ตอนลบซ้ำหลังกู้เรียกตรงนี้เลย
+ * เพราะข้อมูลที่กู้มาเก่ากว่าตอนล้าง รายการเดียวกันอาจยังไม่จบ
+ */
 export const clearRow = async (tx: Transaction, { source, id, stamp }: ClearText) =>
   (await CLEAR[source](tx, id, Number(stamp))).length > 0;
 
@@ -163,7 +176,7 @@ export const clearRow = async (tx: Transaction, { source, id, stamp }: ClearText
 export const clearText = ({ db, user, now }: Context, input: ClearText) =>
   runBatch(db, [
     async (tx) => {
-      if (!(await clearRow(tx, input)))
+      if ((await isOpen(tx, input)) || !(await clearRow(tx, input)))
         throw new AppError('not_found', 'ไม่พบรายการนี้แล้ว เปิดหน้านี้ใหม่');
     },
     logActivity(db, {

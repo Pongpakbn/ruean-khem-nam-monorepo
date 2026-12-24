@@ -73,6 +73,32 @@ test('กู้ไฟล์ที่เก่ากว่าตอนลบ ข�
   expect(again).toContain('ลบข้อมูลที่เคยลบไปแล้วซ้ำ 0 รายการ');
 });
 
+test('ล้างข้อความไปแล้ว กู้ไฟล์ที่ตอนนั้นยังไม่จบ ยังไม่เสร็จ หรือยังไม่ได้เอาออก ข้อความไม่กลับมา', async () => {
+  const b = await mine({ note: 'มากับแดง' });
+  await ok('POST', '/repairs', { title: 'ซ่อมของแดง', note: 'แดงทำตก', itemId: null });
+  await ok('POST', '/items', { name: 'พัดลม', quantity: 1, note: 'แดงให้มา' });
+  const file = await backup(url, 'rkn', folder);
+  at('12:01');
+  await mustAct(b, 'cancel', { by: 'guest', reason: 'แดงป่วย' });
+  const [repair] = await ok('GET', '/repairs');
+  await ok('POST', `/repairs/${repair.id}/done`, { cost: null });
+  const [fan] = await ok('GET', '/items');
+  await ok('DELETE', `/items/${fan.id}`);
+  const { rows } = await ok('GET', '/texts?q=แดง');
+  for (const { source, id, stamp } of rows) await ok('POST', '/texts/clear', { source, id, stamp });
+  const late = rows.filter((r: { action: string | null }) => r.action === 'cancel').length;
+  expect(late).toBe(1);
+
+  const notes = await restoreBackup(url, file);
+  expect(await everything()).not.toContain('แดง');
+  // ประวัติการยกเลิกเกิดหลังสำรอง ในไฟล์จึงไม่มีให้ล้าง
+  expect(notes).toContain(`ลบข้อมูลที่เคยลบไปแล้วซ้ำ ${rows.length - late} รายการ`);
+  expect(notes.join()).toContain(`อีก ${late} รายการไม่พบในไฟล์นี้`);
+  expect(await ok('GET', `/bookings/${b.id}`)).toMatchObject({ status: b.status, guestName: NAME });
+  expect((await ok('GET', '/repairs'))[0]).toMatchObject({ doneOn: null });
+  expect(await ok('GET', '/items')).toHaveLength(1);
+});
+
 test('รายการที่จดไว้ไม่มีชื่อ เบอร์ หรือข้อความ และเปิดได้เฉพาะเจ้าของเครื่อง', async () => {
   const b = await cancel(await mine());
   await erase(b.customerId);

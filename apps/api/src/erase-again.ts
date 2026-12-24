@@ -16,15 +16,19 @@ import { moveToUnknown } from './unknown-phone.ts';
 
 type Ended = ErasedCustomer['detail']['bookings'];
 
-/** ลบซ้ำทุกรายการที่ฐานข้อมูลนี้ยังไม่ได้ลบ คืนจำนวนที่ลบซ้ำ */
+/** ลบซ้ำทุกรายการที่ฐานข้อมูลนี้ยังไม่ได้ลบ notFound คือรายการที่ฐานข้อมูลนี้ไม่มี จึงไม่มีอะไรให้ลบ */
 export async function eraseAgain(db: Db, entries: ErasedEntry[], logged: ErasedEntry[]) {
   const known = new Set(logged.map((e) => e.key));
   const missing = entries.filter((e) => !known.has(e.key));
+  let notFound = 0;
   for (const entry of missing)
     await runBatch(db, [
       async (tx) => {
-        if (entry.action === 'clear_text') await clearRow(tx, entry.detail);
-        else await eraseCustomerAgain(tx, entry);
+        const found =
+          entry.action === 'clear_text'
+            ? await clearRow(tx, entry.detail)
+            : await eraseCustomerAgain(tx, entry);
+        if (!found) notFound++;
       },
       logActivity(db, {
         at: entry.at,
@@ -33,12 +37,13 @@ export async function eraseAgain(db: Db, entries: ErasedEntry[], logged: ErasedE
         detail: { key: entry.key, ...entry.detail },
       }),
     ]);
-  return missing.length;
+  return { erased: missing.length - notFound, notFound };
 }
 
 /**
  * ข้อมูลที่กู้มาเก่ากว่าตอนลบ การจองจึงอาจยังอยู่กับรายชื่อเดิม ยังไม่จบ หรือคนใหม่ยังไม่มาจอง
  * ดูจากการจองที่จดไว้ว่าลบ รายชื่อที่มีแต่การจองพวกนี้เป็นของคนที่ขอลบ ถ้ามีการจองอื่นด้วยเป็นของคนอื่น
+ * คืน false ถ้าไม่พบทั้งรายชื่อและการจอง
  */
 async function eraseCustomerAgain(tx: Transaction, { at, detail }: ErasedCustomer) {
   const { people } = await loadPast(tx);
@@ -58,7 +63,7 @@ async function eraseCustomerAgain(tx: Transaction, { at, detail }: ErasedCustome
   const others = (await bookingsOf(tx, [...elsewhere])).filter((b) => !endedIds.includes(b.id));
   const shared = [...elsewhere].filter((id) => others.some((b) => b.customerId === id));
   const ids = [...own, ...[...elsewhere].filter((id) => !shared.includes(id))];
-  if (ids.length === 0 && ended.length === 0) return;
+  if (ids.length === 0 && ended.length === 0) return false;
 
   await finish(tx, ended, detail.bookings, at);
   const holder = ids[0] ?? (await addErased(tx, at));
@@ -86,6 +91,7 @@ async function eraseCustomerAgain(tx: Transaction, { at, detail }: ErasedCustome
     };
   });
   await applyErasure(tx, past, { ids: [holder, ...ids.slice(1)], kept }, at);
+  return true;
 }
 
 const newestName = (rows: BookingRow[], person: Person) => rows.at(-1)?.guestName ?? person.name;
