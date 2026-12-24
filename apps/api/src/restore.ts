@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { backup, restore } from '@rkn/db/backup';
 import { backupFolder, whileInUse } from '@rkn/db/backup-files';
 import { ERASED_LIST, readErasedList, writeErasedList } from '@rkn/db/erased-list';
+import { describeError, messageOf } from '@rkn/db/errors';
 import { appliedMigration } from '@rkn/db/migrate';
 import { type ErasedEntry, mergeErased, TIME_ZONE } from '@rkn/shared';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -38,7 +39,7 @@ async function findLists(file: string, withoutList: boolean) {
       const list = await readErasedList(folder);
       if (list) lists.push(list);
     } catch (error) {
-      if (!withoutList) throw new Error(`${(error as Error).message}\n${howToGoOn}`);
+      if (!withoutList) throw new Error(`${messageOf(error)}\n${howToGoOn}`);
       damaged.push(join(folder, ERASED_LIST));
     }
   return { lists, damaged };
@@ -63,7 +64,7 @@ export const restoreBackup = (url: string, file: string, withoutList = false) =>
         const away = await fetchAway(remote);
         if (away.length > 0) lists.push(away);
       } catch (error) {
-        console.error('ดึงรายการลบจากนอกบ้านไม่ได้', error);
+        console.error('ดึงรายการลบจากนอกบ้านไม่ได้', describeError(error));
         notes.push(
           `เตือน: ดึงรายการลบจากนอกบ้านไม่ได้ จึงใช้เฉพาะที่มีในเครื่องนี้ ซึ่งอาจเก่าหรือไม่ครบ คนที่ลบไปแล้วอาจกลับมา ดูวันที่ของรายการล่าสุดข้างล่าง แก้การต่อกับที่เก็บนอกบ้านแล้วกู้ใหม่ก่อนเปิดใช้งาน`,
         );

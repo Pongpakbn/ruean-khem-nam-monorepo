@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backupFolder } from '@rkn/db/backup-files';
 import { ERASED_LIST, readErasedList, writeErasedList } from '@rkn/db/erased-list';
+import { describeError } from '@rkn/db/errors';
 import { activityLog, systemHealth } from '@rkn/db/schema';
 import { type ErasedEntry, erasedEntrySchema, mergeErased } from '@rkn/shared';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
@@ -99,7 +100,7 @@ export async function sendErasedList(db: Db, remote: string) {
 
 /** ข้อความบนแดชบอร์ด รายละเอียดจริงอยู่ใน log ของเครื่อง */
 function problem(message: string, error: unknown) {
-  console.error(message, error);
+  console.error(message, describeError(error));
   return new AppError('not_allowed', message);
 }
 
@@ -132,15 +133,18 @@ export async function syncErasedList(
     .where(and(eq(systemHealth.key, 'erase'), isNotNull(systemHealth.failedAt)));
   if (!changed && !failing) return { listed: true, sent: Promise.resolve() };
   const remote = process.env.BACKUP_REMOTE;
-  const sent = (remote ? sendErasedList(db, remote) : Promise.resolve()).then(
-    () => reportHealth(db, 'erase', now),
-    (error) =>
-      reportHealth(
-        db,
-        'erase',
-        now,
-        problem('จดรายการลบในเครื่องแล้ว แต่ส่งไปเก็บนอกบ้านไม่ได้ ระบบจะลองใหม่ทุกชั่วโมง', error),
-      ),
-  );
+  // ไม่มีใครรอ sent ถ้าจดผลไม่ได้แล้วปล่อย error หลุดไป API จะดับทั้งตัว
+  const sent = (remote ? sendErasedList(db, remote) : Promise.resolve())
+    .then(
+      () => reportHealth(db, 'erase', now),
+      (error) =>
+        reportHealth(
+          db,
+          'erase',
+          now,
+          problem('จดรายการลบในเครื่องแล้ว แต่ส่งไปเก็บนอกบ้านไม่ได้ ระบบจะลองใหม่ทุกชั่วโมง', error),
+        ),
+    )
+    .catch((error) => console.error('จดผลการส่งรายการลบไม่ได้', describeError(error)));
   return { listed: true, sent };
 }

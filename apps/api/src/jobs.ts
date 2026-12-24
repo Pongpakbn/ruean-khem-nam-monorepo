@@ -1,4 +1,5 @@
 import { backupFolder, removeOldBefore } from '@rkn/db/backup-files';
+import { describeError } from '@rkn/db/errors';
 import {
   addDays,
   type BookingView,
@@ -138,7 +139,7 @@ export async function runJobs(now: number) {
 }
 
 const quietly = (job: Promise<unknown>) =>
-  job.catch((error) => console.error('งานตามเวลาไม่สำเร็จ', error));
+  job.catch((error) => console.error('งานตามเวลาไม่สำเร็จ', describeError(error)));
 
 export function startJobs() {
   // ทำทั้งตอนใช้ในเครื่องและใน Docker ไฟล์ก่อนอัปเดตกับก่อนกู้มีทั้งสองที่

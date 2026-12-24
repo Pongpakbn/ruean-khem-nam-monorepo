@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { backup } from '@rkn/db/backup';
 import { backupFolder, removeUnused } from '@rkn/db/backup-files';
+import { describeError } from '@rkn/db/errors';
 import { systemHealth } from '@rkn/db/schema';
 import { databaseUrl } from '@rkn/db/url';
 import { todayInThailand } from '@rkn/shared';
@@ -42,7 +43,7 @@ async function copyAway(db: Db, file: string, remote: string) {
     await sendErasedList(db, remote);
     await rclone('delete', remote, '--include', `${PREFIX}-*`, '--min-age', KEEP_REMOTE);
   } catch (error) {
-    console.error('ส่งไฟล์สำรองออกนอกบ้านไม่ได้', error);
+    console.error('ส่งไฟล์สำรองออกนอกบ้านไม่ได้', describeError(error));
     throw new AppError('not_allowed', 'สำรองในเครื่องได้ แต่ส่งไปเก็บนอกบ้านไม่ได้');
   }
 }

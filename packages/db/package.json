@@ -9,6 +9,7 @@
     "./backup": "./src/backup.ts",
     "./backup-files": "./src/backup-files.ts",
     "./erased-list": "./src/erased-list.ts",
+    "./errors": "./src/errors.ts",
     "./local": "./src/local.ts",
     "./migrate": "./src/migrate.ts",
     "./url": "./src/url.ts"

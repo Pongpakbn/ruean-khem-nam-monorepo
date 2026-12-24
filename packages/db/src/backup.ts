@@ -8,6 +8,7 @@ import { createGunzip, createGzip } from 'node:zlib';
 import pg from 'pg';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
 import { backupFolder } from './backup-files.ts';
+import { messageOf } from './errors.ts';
 import { appliedMigration, latestMigration, MIGRATIONS, migrateDatabase } from './migrate.ts';
 
 const HEADER = '-- rkn backup v1 migration ';
@@ -195,7 +196,7 @@ export async function restore(
       await prepare(draft.href);
     } catch (error) {
       await client.query(`drop database if exists ${fresh} with (force)`);
-      throw new Error(`กู้ไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ: ${(error as Error).message}`, {
+      throw new Error(`กู้ไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ: ${messageOf(error)}`, {
         cause: error,
       });
     }
