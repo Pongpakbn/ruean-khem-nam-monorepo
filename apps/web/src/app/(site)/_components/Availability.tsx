@@ -2,101 +2,17 @@
 
 import { ChevronLeftIcon, ChevronRightIcon } from '@pongpakbn/icons';
 import { Alert, Button, IconButton, SectionCard } from '@pongpakbn/ui';
-import {
-  addDays,
-  addMonths,
-  type PublicCalendar,
-  type PublicSite,
-  WEB_MAX_NIGHTS,
-  webCheckInRange,
-} from '@rkn/shared';
+import { addMonths, type PublicCalendar, type PublicSite, webCheckInRange } from '@rkn/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { longDate, monthName } from '../_lib/dates';
-import { monthDaysOf, monthEnd, monthOf, type NightState, nightState } from '../_lib/month';
-import { nightsFrom } from '../_lib/stay';
+import { monthName } from '../_lib/dates';
+import { monthEnd, monthOf } from '../_lib/month';
+import { Month } from './Month';
 import { NightDialog } from './NightDialog';
 
-const WEEKDAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 /** ดูล่วงหน้าได้กี่เดือน */
 const MONTHS_AHEAD = 11;
 
-const TEXT: Record<NightState, string> = { past: '', unknown: '', full: 'เต็ม', free: 'ว่าง' };
-const SPOKEN: Record<NightState, string> = {
-  past: 'ผ่านไปแล้ว',
-  unknown: 'ยังไม่มีข้อมูล',
-  full: 'เต็ม',
-  free: 'ว่าง',
-};
-
 type Full = ReadonlySet<string>;
-
-function Month({
-  month,
-  today,
-  full,
-  press,
-}: {
-  month: string;
-  today: string;
-  full: Full | null;
-  /** กดคืนนั้นแล้วทำอะไร undefined คือกดไม่ได้ */
-  press: (night: string) => ((button: HTMLButtonElement) => void) | undefined;
-}) {
-  const { blanks, nights } = monthDaysOf(month);
-  return (
-    <div className="grid gap-stack-sm">
-      <div
-        className="grid grid-cols-7 gap-inline-sm text-center text-body-sm text-text-secondary"
-        aria-hidden="true"
-      >
-        {WEEKDAYS.map((d) => (
-          <span key={d}>{d}</span>
-        ))}
-      </div>
-      <ul
-        className="nights grid grid-cols-7 gap-inline-sm text-center tabular-nums"
-        aria-busy={!full}
-      >
-        {nights.map((night, i) => {
-          const state = nightState(night, today, full);
-          const onClick = press(night);
-          const body = (
-            <>
-              <span className="sr-only">{`${longDate(night)} ${SPOKEN[state]}`}</span>
-              <b className="text-label-lg" aria-hidden="true">
-                {Number(night.slice(8))}
-              </b>
-              <small className="text-caption" aria-hidden="true">
-                {TEXT[state]}
-              </small>
-            </>
-          );
-          return (
-            <li
-              key={night}
-              data-state={state}
-              data-today={night === today || undefined}
-              style={i === 0 ? { gridColumnStart: blanks + 1 } : undefined}
-            >
-              {onClick ? (
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  className="wds-focus-ring"
-                  onClick={(e) => onClick(e.currentTarget)}
-                >
-                  {body}
-                </button>
-              ) : (
-                body
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
 
 /** ปฏิทินบอกคืนว่างทีละเดือน เปิดรับจองบนเว็บอยู่จะแตะคืนว่างเพื่อจองได้ด้วย */
 export function Availability({
@@ -161,14 +77,10 @@ export function Availability({
     const known = loaded[monthOf(night)];
     return known instanceof Set && !known.has(night);
   };
-  /** เดือนของคืนสุดท้ายที่อาจพักต่อถึง คืนปลายเดือนจะเป็นเดือนถัดไป */
-  const farMonth = (night: string) => monthOf(addDays(night, WEB_MAX_NIGHTS - 1));
   const press = (night: string) => {
-    // เข้าพักได้ถึง to เท่านั้น ส่วนคืนที่พักต่อเลยไปได้อีก จึงไม่ใช้เงื่อนไขนี้นับจำนวนคืน
     if (!prices || night < from || night > to || !free(night)) return undefined;
     return (button: HTMLButtonElement) => {
       opener.current = button;
-      if (!(loaded[farMonth(night)] instanceof Set)) void load(farMonth(night));
       setPicked(night);
     };
   };
@@ -215,8 +127,9 @@ export function Availability({
         <NightDialog
           key={picked}
           night={picked}
-          max={Math.max(1, nightsFrom(picked, free))}
-          checking={loaded[farMonth(picked)] === undefined}
+          today={today}
+          monthData={(m) => loaded[m]}
+          load={load}
           prices={prices}
           onClose={() => setPicked(null)}
           onCloseAutoFocus={(e) => {

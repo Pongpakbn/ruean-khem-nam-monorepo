@@ -1,10 +1,29 @@
-import { addDays, isDate, WEB_MAX_NIGHTS, webCheckInRange } from '@rkn/shared';
+import {
+  addDays,
+  isDate,
+  type NightRange,
+  nightsOf,
+  pickNight,
+  WEB_MAX_NIGHTS,
+  webCheckInRange,
+} from '@rkn/shared';
 
-/** พักต่อกันได้กี่คืนนับจากคืนนั้น คืนนั้นไม่ว่างได้ 0 */
-export function nightsFrom(night: string, free: (night: string) => boolean): number {
-  let nights = 0;
-  while (nights < WEB_MAX_NIGHTS && free(addDays(night, nights))) nights += 1;
-  return nights;
+type Free = (night: string) => boolean;
+/** 'long' คือยาวเกินที่จองบนเว็บได้ null คือไม่มีคืนที่เลือก */
+type Chosen = NightRange | 'long' | null;
+
+/** แตะคืนหนึ่งแล้วช่วงที่เลือกเป็นอะไร กติกาเดียวกับปฏิทินหลังบ้าน */
+export function tapNight(range: NightRange | null, night: string, free: Free): Chosen {
+  const next = pickNight(range, night, free);
+  return next && nightsOf(next.from, addDays(next.to, 1)).length > WEB_MAX_NIGHTS ? 'long' : next;
+}
+
+/** ลากจากคืนหนึ่งไปอีกคืน ย้อนหลังก็ได้ มีคืนเต็มคั่นได้ null คือคงช่วงเดิมไว้ */
+export function dragNights(anchor: string, night: string, free: Free): Chosen {
+  const [first, end] = anchor < night ? [anchor, night] : [night, anchor];
+  if (first === end) return { from: first, to: first };
+  const next = tapNight({ from: first, to: first }, end, free);
+  return next && next !== 'long' && next.from !== first ? null : next;
 }
 
 export const bookingHref = (checkIn: string, nights: number) =>

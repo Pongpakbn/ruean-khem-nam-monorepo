@@ -1,23 +1,39 @@
 import { expect, test } from 'vitest';
-import { bookingHref, nightsFrom, readStay } from './stay.ts';
+import { bookingHref, dragNights, readStay, tapNight } from './stay.ts';
 
 const freeExcept =
   (...full: string[]) =>
   (night: string) =>
     !full.includes(night);
 
-test('นับคืนว่างต่อกัน ไม่เกิน 3 คืน', () => {
-  expect(nightsFrom('2027-01-10', freeExcept())).toBe(3);
-  expect(nightsFrom('2027-01-10', freeExcept('2027-01-12'))).toBe(2);
-  // คืนถัดไปเต็ม คืนต่อจากนั้นว่างก็พักข้ามไม่ได้
-  expect(nightsFrom('2027-01-10', freeExcept('2027-01-11'))).toBe(1);
-  expect(nightsFrom('2027-01-10', freeExcept('2027-01-10'))).toBe(0);
+test('แตะคืนแรกแล้วแตะคืนสุดท้าย ได้ไม่เกิน 3 คืน', () => {
+  const one = { from: '2027-01-10', to: '2027-01-10' };
+  expect(tapNight(one, '2027-01-12', freeExcept())).toEqual({
+    from: '2027-01-10',
+    to: '2027-01-12',
+  });
+  expect(tapNight(one, '2027-01-13', freeExcept())).toBe('long');
+  // แตะคืนเดิมอีกครั้งคือเลิกเลือก
+  expect(tapNight(one, '2027-01-10', freeExcept())).toBeNull();
+  // คืนเต็มเลือกคร่อมไม่ได้ เริ่มใหม่จากคืนที่แตะ
+  expect(tapNight(one, '2027-01-12', freeExcept('2027-01-11'))).toEqual({
+    from: '2027-01-12',
+    to: '2027-01-12',
+  });
 });
 
-test('นับข้ามเดือนและข้ามปี', () => {
-  expect(nightsFrom('2027-01-31', freeExcept('2027-02-02'))).toBe(2);
-  expect(nightsFrom('2027-12-31', freeExcept())).toBe(3);
-  expect(nightsFrom('2027-12-31', freeExcept('2028-01-01'))).toBe(1);
+test('ลากย้อนหลังและข้ามปีได้ มีคืนเต็มคั่นคงช่วงเดิม', () => {
+  expect(dragNights('2028-01-01', '2027-12-31', freeExcept())).toEqual({
+    from: '2027-12-31',
+    to: '2028-01-01',
+  });
+  expect(dragNights('2027-01-10', '2027-01-10', freeExcept())).toEqual({
+    from: '2027-01-10',
+    to: '2027-01-10',
+  });
+  expect(dragNights('2027-01-10', '2027-01-12', freeExcept('2027-01-11'))).toBeNull();
+  expect(dragNights('2027-01-12', '2027-01-10', freeExcept('2027-01-11'))).toBeNull();
+  expect(dragNights('2027-01-10', '2027-01-15', freeExcept())).toBe('long');
 });
 
 const today = '2027-01-10';
