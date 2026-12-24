@@ -15,7 +15,7 @@
     "db:migrate": "node packages/db/scripts/migrate.ts",
     "db:seed": "node apps/api/scripts/seed.ts",
     "db:backup": "node packages/db/scripts/backup.ts",
-    "db:restore": "node packages/db/scripts/restore.ts"
+    "db:restore": "node apps/api/scripts/restore.ts"
   },
   "packageManager": "pnpm@10.28.0",
   "engines": {

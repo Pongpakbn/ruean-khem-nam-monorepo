@@ -170,8 +170,15 @@ async function load(url: string, file: string) {
 }
 const STOP = Buffer.from('\\.\n');
 
-/** แทนข้อมูลทั้งหมดด้วยไฟล์สำรอง เตรียมให้เสร็จในฐานข้อมูลใหม่ก่อนแล้วค่อยสลับ ผิดตรงไหนข้อมูลเดิมยังอยู่ */
-export async function restore(url: string, file: string) {
+/**
+ * แทนข้อมูลทั้งหมดด้วยไฟล์สำรอง เตรียมให้เสร็จในฐานข้อมูลใหม่ก่อนแล้วค่อยสลับ ผิดตรงไหนข้อมูลเดิมยังอยู่
+ * prepare คืองานที่ต้องทำกับข้อมูลที่กู้มาก่อนเปิดให้ใช้ ได้ที่อยู่ของฐานข้อมูลใหม่ ทำไม่สำเร็จถือว่ากู้ไม่สำเร็จ
+ */
+export async function restore(
+  url: string,
+  file: string,
+  prepare: (draft: string) => Promise<void> = async () => {},
+) {
   const admin = new URL(url);
   const name = decodeURIComponent(admin.pathname.slice(1));
   admin.pathname = '/postgres';
@@ -185,6 +192,7 @@ export async function restore(url: string, file: string) {
     try {
       await load(draft.href, file);
       await migrateDatabase(draft.href);
+      await prepare(draft.href);
     } catch (error) {
       await client.query(`drop database if exists ${fresh} with (force)`);
       throw new Error(`กู้ไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ: ${(error as Error).message}`, {

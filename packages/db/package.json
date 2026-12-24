@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./run": "./scripts/run.ts",
     "./schema": "./src/schema.ts",
     "./backup": "./src/backup.ts",
     "./backup-files": "./src/backup-files.ts",
+    "./erased-list": "./src/erased-list.ts",
     "./local": "./src/local.ts",
     "./migrate": "./src/migrate.ts",
     "./url": "./src/url.ts"

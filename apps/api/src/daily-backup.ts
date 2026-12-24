@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process';
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { backup } from '@rkn/db/backup';
 import { backupFolder } from '@rkn/db/backup-files';
 import { systemHealth } from '@rkn/db/schema';
@@ -9,11 +7,12 @@ import { databaseUrl } from '@rkn/db/url';
 import { todayInThailand } from '@rkn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from './db.ts';
+import { sendErasedList } from './erased-list.ts';
 import { reportHealth } from './health.ts';
 import { AppError } from './http.ts';
 import { lineReady, sendOnce } from './line.ts';
+import { rclone } from './rclone.ts';
 
-const run = promisify(execFile);
 const PREFIX = 'daily';
 /** ไฟล์ในเครื่องเก็บไว้กี่วันล่าสุด */
 const KEEP_DAYS = 14;
@@ -31,10 +30,11 @@ async function removeOld(folder: string) {
 }
 
 /** ส่งไปเก็บนอกบ้านด้วย rclone ปลายทางต้องเป็นแบบเข้ารหัส (crypt) เพราะในไฟล์มีชื่อและเบอร์ลูกค้า */
-async function copyAway(file: string, remote: string) {
-  const rclone = (...args: string[]) => run('rclone', args, { timeout: 10 * 60_000 });
+async function copyAway(db: Db, file: string, remote: string) {
   try {
     await rclone('copy', file, remote);
+    // เครื่องพังแล้วกู้บนเครื่องใหม่ ต้องรู้ว่าเคยลบใครไปแล้ว
+    await sendErasedList(db, remote);
     await rclone('delete', remote, '--include', `${PREFIX}-*`, '--min-age', KEEP_REMOTE);
   } catch (error) {
     console.error('ส่งไฟล์สำรองออกนอกบ้านไม่ได้', error);
@@ -57,7 +57,7 @@ export async function backupDaily(db: Db, now: number) {
   try {
     const file = await backup(databaseUrl(), PREFIX, folder);
     await removeOld(folder);
-    if (remote) await copyAway(file, remote);
+    if (remote) await copyAway(db, file, remote);
     await reportHealth(db, 'backup', now);
   } catch (error) {
     await reportHealth(db, 'backup', now, error);

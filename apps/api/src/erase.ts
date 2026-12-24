@@ -7,7 +7,13 @@ import {
   repairs,
   slipRefs,
 } from '@rkn/db/schema';
-import { ERASED_NAME, eraseBlocker, type eraseCustomerSchema, type OldCustomer } from '@rkn/shared';
+import {
+  ERASED_NAME,
+  type ErasedCustomer,
+  eraseBlocker,
+  type eraseCustomerSchema,
+  type OldCustomer,
+} from '@rkn/shared';
 import { and, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { selectBookings } from './bookings.ts';
@@ -20,6 +26,7 @@ import {
   leftBehind,
   loadPast,
   type Past,
+  type Person,
 } from './customer-history.ts';
 import { findCustomer } from './customers.ts';
 import { type Db, logActivity, runBatch, sweep, type Transaction } from './db.ts';
@@ -32,9 +39,9 @@ const textsIn = (value: unknown): string[] =>
     (v): v is string => typeof v === 'string' && v !== '',
   );
 
-type BookingRow = Awaited<ReturnType<typeof selectBookings>>[number];
+export type BookingRow = Awaited<ReturnType<typeof selectBookings>>[number];
 
-const bookingsOf = (db: Pick<Db, 'select'>, customerIds: number[]): Promise<BookingRow[]> =>
+export const bookingsOf = (db: Pick<Db, 'select'>, customerIds: number[]): Promise<BookingRow[]> =>
   selectBookings(db).where(inArray(bookings.customerId, customerIds)).orderBy(bookings.createdAt);
 
 /** เรื่องที่ต้องจัดการให้จบก่อนลบ */
@@ -106,19 +113,20 @@ export async function eraseCustomer(
       const idsOf = (list: { id: number }[]) => String(list.map((o) => o.id).sort((a, b) => a - b));
       if (idsOf(asked) !== idsOf(others))
         throw new AppError('stale', 'รายชื่อเดิมที่เกี่ยวข้องไม่ตรงกับที่เลือกไว้ เปิดหน้าต่างลบใหม่แล้วเลือกอีกครั้ง');
-      const ids = [id, ...same];
+      const ids: [number, ...number[]] = [id, ...same];
       const blocked = blockersOf(await bookingsOf(tx, ids));
       if (blocked.length > 0)
         throw new AppError('not_allowed', `ยังลบไม่ได้ จัดการให้จบก่อน: ${blocked.join(', ')}`);
       const kept = others.flatMap((o) =>
         o.same ? [] : [{ id: o.id, name: o.name, note: o.note }],
       );
-      await applyErasure(tx, past, { ids, kept }, now);
+      const erased = await applyErasure(tx, past, { ids, kept }, now);
       await logActivity(tx, {
         at: now,
         actor: user,
         action: 'erase_customer',
-        detail: { customerId: id },
+        // ใช้ลบซ้ำหลังกู้ไฟล์สำรองเก่า จึงจดเฉพาะเลข ไม่มีชื่อหรือเบอร์
+        detail: { key: crypto.randomUUID(), ...erased },
       });
     },
   ]);
@@ -131,27 +139,28 @@ interface Kept {
 }
 
 /** ids คือรายชื่อของคนที่ขอลบ kept คือรายชื่อเดิมที่คนใหม่ใช้ต่อ เอาออกเฉพาะของคนที่ขอลบ */
-async function applyErasure(
+export async function applyErasure(
   tx: Transaction,
   past: Past,
-  { ids, kept }: { ids: number[]; kept: Kept[] },
+  { ids, kept }: { ids: [number, ...number[]]; kept: Kept[] },
   now: number,
-) {
+): Promise<ErasedCustomer['detail']> {
   const rows = await bookingsOf(tx, [...ids, ...kept.map((k) => k.id)]);
-  const bookingIds = rows.filter((b) => ids.includes(b.customerId)).map((b) => b.id);
-  const guestNames = rows.filter((b) => ids.includes(b.customerId)).map((b) => b.guestName);
+  const own = rows.filter((b) => ids.includes(b.customerId));
+  const bookingIds = own.map((b) => b.id);
   const logs = await tx
     .select({ detail: activityLog.detail })
     .from(activityLog)
     .where(inArray(activityLog.bookingId, bookingIds));
-  const gone = [...ids, ...(await removeUnused(tx, leftBehind(past, ids)))];
+  const unused = await removeUnused(tx, leftBehind(past, ids));
+  const gone = [...ids, ...unused];
   const erased = past.people.filter((p) => gone.includes(p.id));
 
   // ชื่อซ้ำกันหลายคน ลบรายละเอียดเพราะดีกว่าลบไม่หมด แต่ไม่เอาชื่อในนั้นไปค้นที่อื่นต่อ เพราะอาจเป็นของอีกคน
   const edits = past.edits.filter((e) => e.owners.some((owner) => gone.includes(owner)));
   const sure = edits.filter((e) => e.owners.length === 1);
   const cleaned: { id: number; detail: unknown }[] = [];
-  const names = [...erased.map((p) => p.name), ...guestNames];
+  const names = [...erased.map((p) => p.name), ...own.map((b) => b.guestName)];
   for (const { id, name } of kept) {
     const person = past.people.find((p) => p.id === id);
     if (!person) continue;
@@ -199,6 +208,22 @@ async function applyErasure(
       ...sure.flatMap((e) => textsIn(e.detail.phone)),
     ],
   });
+
+  const rowOf = ({ id, createdAt }: Person) => ({ id, createdAt });
+  return {
+    customerId: ids[0],
+    customers: past.people.filter((p) => ids.includes(p.id)).map(rowOf),
+    left: past.people.flatMap((p) => {
+      const keep = kept.find((k) => k.id === p.id);
+      if (!keep && !unused.includes(p.id)) return [];
+      return {
+        ...rowOf(p),
+        keepName: !keep || keep.name === p.name,
+        keepNote: !keep || keep.note === p.note,
+      };
+    }),
+    bookings: own.map(({ id, status }) => ({ id, status })),
+  };
 }
 
 /** แก้เบอร์ในการจองแล้วเบอร์เก่ายังค้างเป็นลูกค้าที่ไม่มีการจอง หน้ารายชื่อไม่แสดงแต่ข้อมูลยังอยู่ */

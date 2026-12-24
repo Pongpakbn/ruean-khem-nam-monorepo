@@ -101,8 +101,10 @@ export const useBookingAction = (id: string) =>
   useSave((input: BookingActionRequest) =>
     request<BookingDetail>('POST', `/bookings/${id}/actions`, input),
   );
+/** listed เป็น false คือลบแล้ว แต่ยังจดรายการไว้ลบซ้ำหลังกู้ไม่ได้ */
+type Listed = { listed: boolean };
 export const useClearText = () =>
-  useSave((input: ClearText) => request('POST', '/texts/clear', input));
+  useSave((input: ClearText) => request<Listed>('POST', '/texts/clear', input));
 export const useCloseDays = () =>
   useSave((input: { from: string; to: string; reason: string }) =>
     request('POST', '/closures', input),
@@ -148,7 +150,7 @@ export const useCustomer = (id: string) =>
 export const useEditCustomer = (id: number) =>
   useSave((input: CustomerEdit) => request<CustomerDetail>('PUT', `/customers/${id}`, input));
 export const useEraseCustomer = (id: number) =>
-  useSave((input: EraseCustomer) => request('POST', `/customers/${id}/erase`, input));
+  useSave((input: EraseCustomer) => request<Listed>('POST', `/customers/${id}/erase`, input));
 /** รายชื่อเดิมที่ต้องเลือกก่อนลบ same คือที่เลือกแล้วว่าเป็นคนเดียวกัน อาจมีรายชื่อก่อนหน้านั้นเพิ่ม */
 export const useOldCustomers = (id: number, same: number[]) =>
   useQuery({

@@ -1,0 +1,87 @@
+import { rename } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { backup, restore } from '@rkn/db/backup';
+import { backupFolder, whileInUse } from '@rkn/db/backup-files';
+import { ERASED_LIST, readErasedList, writeErasedList } from '@rkn/db/erased-list';
+import { appliedMigration } from '@rkn/db/migrate';
+import { type ErasedEntry, mergeErased } from '@rkn/shared';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
+import type { Db } from './db.ts';
+import { eraseAgain } from './erase-again.ts';
+import { loggedErasures } from './erased-list.ts';
+
+export const WITHOUT_LIST = '--no-erased-list';
+
+async function withDb<T>(url: string, work: (db: Db) => Promise<T>): Promise<T> {
+  const pool = new pg.Pool({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  try {
+    return await work(drizzle(pool));
+  } finally {
+    await pool.end();
+  }
+}
+
+/** รายการข้างไฟล์ที่กู้ (คัดลอกมาจากนอกบ้าน) และในโฟลเดอร์สำรองของเครื่องนี้ */
+async function findLists(file: string, withoutList: boolean) {
+  const lists: ErasedEntry[][] = [];
+  const damaged: string[] = [];
+  for (const folder of new Set([resolve(dirname(file)), backupFolder()]))
+    try {
+      const list = await readErasedList(folder);
+      if (list) lists.push(list);
+    } catch (error) {
+      if (!withoutList) throw new Error(`${(error as Error).message}\n${howToGoOn}`);
+      damaged.push(join(folder, ERASED_LIST));
+    }
+  return { lists, damaged };
+}
+
+const howToGoOn = `ยังไม่ได้กู้ ข้อมูลเดิมยังอยู่ครบ เพราะคนที่ขอให้ลบข้อมูลไปแล้วอาจกลับมา
+เอาไฟล์ ${ERASED_LIST} จากที่เก็บนอกบ้านหรือเครื่องเดิมมาไว้ในโฟลเดอร์เดียวกับไฟล์สำรอง แล้วรันใหม่
+ถ้าไม่เคยลบข้อมูลใครเลย หรือหาไฟล์นี้ไม่ได้แล้ว รันคำสั่งเดิมโดยเติม ${WITHOUT_LIST} ต่อท้าย แล้วลบคนที่เคยขอไว้ซ้ำเอง`;
+
+/**
+ * กู้ แล้วลบข้อมูลที่เคยลบไปแล้วซ้ำก่อนเปิดให้ใช้งาน ลบซ้ำไม่สำเร็จถือว่ากู้ไม่สำเร็จ ข้อมูลเดิมยังอยู่
+ * คืนข้อความที่ต้องบอกคนที่กู้
+ */
+export const restoreBackup = (url: string, file: string, withoutList = false) =>
+  whileInUse(file, async (): Promise<string[]> => {
+    const { lists, damaged } = await findLists(file, withoutList);
+    const notes: string[] = [];
+    // เครื่องใหม่ที่ยังว่างไม่มีอะไรให้สำรอง
+    const inUse = (await appliedMigration(url)) !== null;
+    const current = inUse ? await withDb(url, loggedErasures) : [];
+    if (lists.length === 0 && !withoutList) {
+      if (current.length === 0) throw new Error(`ไม่พบรายการลบข้อมูลลูกค้า\n${howToGoOn}`);
+      notes.push(`ไม่พบไฟล์ ${ERASED_LIST} ใช้รายการที่จดไว้ในฐานข้อมูลปัจจุบันแทน และสร้างไฟล์ให้ใหม่แล้ว`);
+    }
+    let entries = mergeErased(...lists, current);
+
+    // เลือกไฟล์ผิดยังกลับมาได้
+    if (inUse) notes.push(`สำรองข้อมูลปัจจุบันไว้ก่อน: ${await backup(url, 'before-restore')}`);
+    await restore(url, file, (draft) =>
+      withDb(draft, async (db) => {
+        const logged = await loggedErasures(db);
+        const known = new Set(entries.map((e) => e.key));
+        if (!withoutList && logged.some((e) => !known.has(e.key)))
+          throw new Error(
+            `รายการลบข้อมูลลูกค้าไม่ครบ ไฟล์สำรองมีรายการที่ ${ERASED_LIST} ไม่มี\n${howToGoOn}`,
+          );
+        const { count, warnings } = await eraseAgain(db, entries, logged);
+        notes.push(`ลบข้อมูลที่เคยลบไปแล้วซ้ำ ${count} รายการ`, ...warnings);
+        entries = mergeErased(entries, logged);
+      }),
+    );
+    for (const path of damaged) {
+      const aside = `${path}.damaged-${Date.now()}`;
+      await rename(path, aside);
+      notes.push(`ไฟล์รายการที่เสียย้ายไปที่ ${aside}`);
+    }
+    if (withoutList) notes.push('กู้โดยไม่มีรายการลบที่ครบ ถ้าเคยมีคนขอให้ลบข้อมูล ให้ลบซ้ำในหลังบ้านก่อนเปิดใช้งาน');
+    // อ่านใหม่ก่อนเขียน API ที่เปิดอยู่อาจจดเพิ่มระหว่างกู้
+    const folder = backupFolder();
+    entries = mergeErased(entries, (await readErasedList(folder)) ?? []);
+    if (entries.length > 0) await writeErasedList(folder, entries);
+    return notes;
+  });

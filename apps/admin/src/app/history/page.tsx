@@ -4,7 +4,15 @@ import { EmptyState, PageHeader } from '@pongpakbn/ui';
 import { TEXT_SOURCE_LABEL, type TextRow } from '@rkn/shared';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { type ListColumn, ListTable } from '../_components/ListTable';
-import { ConfirmButton, done, Muted, Page, RouterLink, TextLink, Waiting } from '../_components/ui';
+import {
+  ConfirmButton,
+  doneErasing,
+  Muted,
+  Page,
+  RouterLink,
+  TextLink,
+  Waiting,
+} from '../_components/ui';
 import { useClearText, useTexts } from '../_lib/api';
 import { actionTitle, actorName, dateTime } from '../_lib/format';
 
@@ -23,8 +31,7 @@ function ClearButton({ row }: { row: TextRow }) {
       description={`"${row.text}" จะหายไปและเอากลับมาไม่ได้ วันที่ ยอดเงิน และชนิดรายการยังอยู่`}
       confirm="ล้างข้อความ"
       onConfirm={async () => {
-        await clear.mutateAsync({ source, id, stamp });
-        done('ล้างข้อความแล้ว');
+        doneErasing('ล้างข้อความแล้ว', await clear.mutateAsync({ source, id, stamp }));
       }}
     >
       ล้าง

@@ -65,6 +65,7 @@ import { context } from './context.ts';
 import { editCustomer, getCustomer, listCustomers } from './customers.ts';
 import { expireHolds, getDb, loadSettings, logActivity, runBatch } from './db.ts';
 import { eraseCustomer, oldCustomers } from './erase.ts';
+import { syncErasedList } from './erased-list.ts';
 import { readImage, saveFile, sendFile } from './files.ts';
 import { botCheckState } from './guest.ts';
 import { AppError, onError, valid } from './http.ts';
@@ -278,8 +279,10 @@ export const adminApi = new Hono<AdminEnv>()
     valid('param', idParam),
     valid('json', eraseCustomerSchema),
     async (c) => {
-      await eraseCustomer(context(c), c.req.valid('param').id, c.req.valid('json'));
-      return c.json({ ok: true });
+      const ctx = context(c);
+      await eraseCustomer(ctx, c.req.valid('param').id, c.req.valid('json'));
+      const { listed } = await syncErasedList(ctx.db, ctx.now);
+      return c.json({ ok: true, listed });
     },
   )
 
@@ -289,8 +292,10 @@ export const adminApi = new Hono<AdminEnv>()
     async (c) => c.json(await listTexts(getDb(), c.req.valid('query').q)),
   )
   .post('/texts/clear', valid('json', clearTextSchema), async (c) => {
-    await clearText(context(c), c.req.valid('json'));
-    return c.json({ ok: true });
+    const ctx = context(c);
+    await clearText(ctx, c.req.valid('json'));
+    const { listed } = await syncErasedList(ctx.db, ctx.now);
+    return c.json({ ok: true, listed });
   })
 
   .get('/money', valid('query', z.object({ month: monthSchema })), async (c) =>

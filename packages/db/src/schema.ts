@@ -286,7 +286,7 @@ export const notices = pgTable('notices', {
 
 /** ผลล่าสุดของงานเบื้องหลัง ทำไม่สำเร็จจะขึ้นเตือนบนแดชบอร์ด */
 export const systemHealth = pgTable('system_health', {
-  key: text('key', { enum: ['line', 'backup'] }).primaryKey(),
+  key: text('key', { enum: ['line', 'backup', 'erase'] }).primaryKey(),
   okAt: time('ok_at'),
   /** null คือครั้งล่าสุดสำเร็จ */
   failedAt: time('failed_at'),

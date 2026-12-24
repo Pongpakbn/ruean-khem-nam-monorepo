@@ -166,5 +166,10 @@ export const clearText = ({ db, user, now }: Context, input: ClearText) =>
       if (!(await clearRow(tx, input)))
         throw new AppError('not_found', 'ไม่พบรายการนี้แล้ว เปิดหน้านี้ใหม่');
     },
-    logActivity(db, { at: now, actor: user, action: 'clear_text', detail: input }),
+    logActivity(db, {
+      at: now,
+      actor: user,
+      action: 'clear_text',
+      detail: { key: crypto.randomUUID(), ...input },
+    }),
   ]);

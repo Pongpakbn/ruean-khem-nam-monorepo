@@ -26,7 +26,7 @@ export interface WaterReport extends WaterInput {
 
 /** งานเบื้องหลังที่ทำไม่สำเร็จครั้งล่าสุด */
 export interface SystemProblem {
-  key: 'line' | 'backup';
+  key: 'line' | 'backup' | 'erase';
   at: number;
   message: string;
 }
@@ -83,7 +83,8 @@ export function sortToday(
     staying: of('checked_in', (b) => b.checkOut > today),
     leaving: of('checked_in', (b) => b.checkOut <= today),
     overdue: of('confirmed', (b) => b.checkIn < today),
-    refunds: bookings.filter(needsRefund),
+    // ลบซ้ำหลังกู้แล้วยอดคืนเดิมอาจกลับมา แต่ไม่รู้แล้วว่าต้องคืนใคร
+    refunds: bookings.filter((b) => needsRefund(b) && !b.erased),
     lateSlips: bookings.filter(hasLateSlip),
     unpaid: of('checked_out', (b) => b.balance > 0 && !b.erased),
     unchecked: o.hasChecklist

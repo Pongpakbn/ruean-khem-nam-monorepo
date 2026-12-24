@@ -20,6 +20,7 @@ import { adminCalendar } from './calendar.ts';
 import type { Context } from './context.ts';
 import { backupDaily } from './daily-backup.ts';
 import { getDb, loadSettings } from './db.ts';
+import { syncErasedList } from './erased-list.ts';
 import { cleanUp } from './files.ts';
 import { lineReady, sendOnce, tryEach } from './line.ts';
 import { getToday } from './today.ts';
@@ -148,5 +149,6 @@ export function startJobs() {
   setInterval(() => void quietly(runJobs(Date.now())), 60_000);
   setInterval(() => void quietly(backupDaily(getDb(), Date.now())), 3_600_000);
   setInterval(() => void quietly(removeOldFiles()), 3_600_000);
+  setInterval(() => void quietly(syncErasedList(getDb(), Date.now())), 3_600_000);
   setInterval(() => void quietly(cleanUp(getDb(), Date.now())), 3_600_000);
 }

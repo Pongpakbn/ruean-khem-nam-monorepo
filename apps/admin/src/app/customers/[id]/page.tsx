@@ -28,6 +28,7 @@ import {
   Choices,
   Column,
   done,
+  doneErasing,
   Facts,
   FormDialog,
   Muted,
@@ -223,8 +224,8 @@ function EraseDialog({ customer: c, onClose }: { customer: CustomerDetail; onClo
     erase.mutate(
       { phone, others },
       {
-        onSuccess: () => {
-          done('ลบข้อมูลลูกค้าแล้ว');
+        onSuccess: (result) => {
+          doneErasing('ลบข้อมูลลูกค้าแล้ว', result);
           router.replace('/customers');
         },
       },

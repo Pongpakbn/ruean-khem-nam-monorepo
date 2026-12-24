@@ -44,6 +44,16 @@ export const done = (title: string) => {
 export const failed = (error: unknown) =>
   toast({ tone: 'danger', title: 'ทำไม่สำเร็จ', description: messageOf(error) });
 
+/** ลบแล้วแต่จดรายการไม่ได้ ต้องบอกทันที เพราะกู้ไฟล์สำรองเก่าแล้วข้อมูลจะกลับมา */
+export const doneErasing = (title: string, { listed }: { listed: boolean }) =>
+  listed
+    ? done(title)
+    : toast({
+        tone: 'warning',
+        title: `${title} แต่จดรายการลบไม่ได้`,
+        description: 'ถ้ากู้ไฟล์สำรองตอนนี้ ข้อมูลนี้อาจกลับมา ดูวิธีแก้ที่แดชบอร์ด',
+      });
+
 /** คัดลอกข้อความไปวางในแชตของลูกค้า */
 export async function copyForGuest(text: string) {
   try {
