@@ -62,6 +62,8 @@ beforeEach(async () => {
   line.sent = [];
   line.status = 200;
   line.broken = '';
+  // ลองจองโดยไม่มีกุญแจกันบอตได้เฉพาะตอนพัฒนา
+  vi.stubEnv('NODE_ENV', 'development');
   await setSettings({ ...BANK, campMaxGuests: 20, webBooking: true });
 });
 afterEach(() => {
@@ -421,6 +423,72 @@ describe('กันคนป่วน', () => {
     expect(JSON.stringify((await guest('/site')).body)).not.toContain('secret');
     expect((await post('/bookings', form())).status).toBe(409);
     expect((await post('/bookings', form({ botCheck: 'human' }))).status).toBe(201);
+  });
+});
+
+describe('ไม่มีกุญแจกันบอต', () => {
+  const on = () => setSettings({ webBooking: true });
+  const setKeys = (key: string, secret: string) => {
+    vi.stubEnv('TURNSTILE_SITE_KEY', key);
+    vi.stubEnv('TURNSTILE_SECRET_KEY', secret);
+  };
+  const state = async () => (await admin('GET', '/bot-check')).body.state;
+
+  test.each([
+    ['production', 'production'],
+    ['ไม่ได้ตั้ง', undefined],
+    ['ค่าว่าง', ''],
+    ['ค่าที่ไม่รู้จัก', 'staging'],
+    ['สะกดไม่ตรง', 'Development'],
+  ])('NODE_ENV เป็น %s เปิดสวิตช์ไม่ได้ และสวิตช์ที่เปิดค้างอยู่ก็จองไม่ได้', async (_, env) => {
+    vi.stubEnv('NODE_ENV', env);
+    expect(await state()).toBe('missing');
+    expect((await guest('/site')).body.webBooking).toBeNull();
+    for (const botCheck of [undefined, 'human'])
+      expect(await post('/bookings', form({ botCheck }))).toMatchObject({
+        status: 429,
+        body: { error: { code: 'limited' } },
+      });
+    expect((await admin('GET', '/bookings')).body).toEqual([]);
+    // เปิดค้างอยู่ยังแก้ค่าอื่นและปิดได้ แต่ปิดแล้วเปิดใหม่ไม่ได้
+    expect((await setSettings({ cabinPrice: 1100 })).status).toBe(200);
+    expect((await setSettings({ webBooking: false })).status).toBe(200);
+    const res = await on();
+    expect(res).toMatchObject({ status: 400, body: { error: { field: 'webBooking' } } });
+    expect(res.body.error.message).toContain('Turnstile');
+    expect((await admin('GET', '/settings')).body.webBooking).toBe(false);
+  });
+
+  test('production ต้องมีกุญแจจริงครบทั้งคู่ กุญแจทดสอบของ Cloudflare ไม่นับ', async () => {
+    await setSettings({ webBooking: false });
+    vi.stubEnv('NODE_ENV', 'production');
+    for (const [key, secret] of [
+      ['site', ''],
+      ['', 'secret'],
+      ['1x00000000000000000000AA', '1x0000000000000000000000000000000AA'],
+      ['site', '1x0000000000000000000000000000000AA'],
+    ] as const) {
+      setKeys(key, secret);
+      expect((await on()).status).toBe(400);
+    }
+    setKeys('site', 'secret');
+    expect(await state()).toBe('on');
+    expect((await on()).status).toBe(200);
+    expect((await post('/bookings', form())).status).toBe(409);
+    expect((await post('/bookings', form({ botCheck: 'human' }))).status).toBe(201);
+  });
+
+  test('ตอนพัฒนาเปิดและจองได้โดยไม่มีกุญแจ', async () => {
+    await setSettings({ webBooking: false });
+    expect(await state()).toBe('dev');
+    expect((await on()).status).toBe(200);
+    await reserve();
+  });
+
+  test('กุญแจหายหลังลูกค้าจองแล้ว ยังเปิดลิงก์และแนบสลิปได้', async () => {
+    const token = await reserve();
+    vi.stubEnv('NODE_ENV', 'production');
+    expect((await attach(token, await slipImage('REF0000000000001'))).body.state).toBe('booked');
   });
 });
 

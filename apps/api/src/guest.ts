@@ -1,5 +1,6 @@
 import { bookings } from '@rkn/db/schema';
 import {
+  type BotCheckState,
   type GuestBooking,
   type GuestState,
   missingForWeb,
@@ -29,13 +30,27 @@ import type { Image } from './files.ts';
 import { AppError } from './http.ts';
 import { webBusy } from './limits.ts';
 
+// เช็กแบบนี้เท่านั้น ไม่ได้ตั้ง NODE_ENV หรือตั้งเป็นค่าอื่นถือว่าใช้จริง มีแค่ pnpm dev ที่ตั้งเป็น development
+const isDev = () => process.env.NODE_ENV === 'development';
+
+/** กุญแจทดสอบที่ Cloudflare แจกให้ทุกคน เช่น 1x0000 ใช้แล้วผ่านหมดแม้เป็นบอต */
+const TEST_KEY = /^[123]x0{10}/;
+
 /** รหัสของระบบกันบอต (Cloudflare Turnstile) ใส่ครบทั้งคู่จึงเปิดใช้ */
 const botCheck = () => {
   const { TURNSTILE_SITE_KEY: key = '', TURNSTILE_SECRET_KEY: secret = '' } = process.env;
-  return key && secret ? { key, secret } : null;
+  const fake = TEST_KEY.test(key) || TEST_KEY.test(secret);
+  return key && secret && (!fake || isDev()) ? { key, secret } : null;
 };
 
-const isOpen = (s: Settings) => s.webBooking && missingForWeb(s).length === 0;
+export function botCheckState(): BotCheckState {
+  if (botCheck()) return 'on';
+  return isDev() ? 'dev' : 'missing';
+}
+
+/** สวิตช์เปิดค้างอยู่แต่กุญแจกันบอตหาย ถือว่าปิด */
+const isOpen = (s: Settings) =>
+  s.webBooking && missingForWeb(s).length === 0 && botCheckState() !== 'missing';
 
 /** เว็บหยุดรับจองเองเมื่อรายการที่ยังไม่จบเต็มเพดาน */
 export async function webFull(db: Db, s: Settings): Promise<boolean> {
@@ -74,7 +89,10 @@ export async function quoteStay({ db, now }: Context, stay: WebStay): Promise<We
 
 async function passBotCheck(answer: string | undefined) {
   const check = botCheck();
-  if (!check) return;
+  if (!check) {
+    if (botCheckState() === 'dev') return;
+    throw webBusy();
+  }
   const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

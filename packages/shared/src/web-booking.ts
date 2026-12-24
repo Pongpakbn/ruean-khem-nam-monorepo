@@ -89,6 +89,11 @@ export const missingForWeb = (s: Settings): (keyof Settings)[] =>
     (key) => s[key] === '' || s[key] === null,
   );
 
+/**
+ * on ใส่กุญแจกันบอตครบ, dev ไม่มีกุญแจแต่รันตอนพัฒนาจึงข้ามให้, missing ไม่มีกุญแจ รับจองบนเว็บไม่ได้
+ */
+export type BotCheckState = 'on' | 'dev' | 'missing';
+
 /** ช่วง 15 นาทีแรกที่ลูกค้ากำลังโอนเอง ที่บ้านยังไม่ต้องทำอะไร */
 export const isFirstWebHold = (
   b: Pick<BookingView, 'source' | 'status' | 'holdExpiresAt' | 'createdAt'>,

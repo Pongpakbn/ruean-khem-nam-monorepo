@@ -46,6 +46,7 @@ import {
 import {
   messageOf,
   useActivity,
+  useBotCheck,
   useHolidays,
   useLine,
   usePeople,
@@ -304,14 +305,18 @@ function Holidays() {
 function WebBooking({ settings }: { settings: Settings }) {
   const save = useSaveSettings();
   const missing = missingForWeb(settings);
+  const botCheck = useBotCheck();
+  const bot = botCheck.data?.state;
   const { webBooking } = settings;
+  // ยังไม่รู้ผลก็ยังไม่ให้เปิด ส่วนปิดทำได้เสมอ
+  const ready = missing.length === 0 && (bot === 'on' || bot === 'dev');
   return (
     <SectionCard title="จองบนเว็บ">
       <Switch
         label={SETTING_LABEL.webBooking}
         description="ลูกค้าเลือกวัน โอนมัดจำ และแนบสลิปเอง ปิดแล้วเว็บเป็นแบบโทรจอง คนที่จองไว้แล้วยังแนบสลิปได้"
         checked={webBooking}
-        disabled={save.isPending || (!webBooking && missing.length > 0)}
+        disabled={save.isPending || (!webBooking && !ready)}
         onCheckedChange={(on) =>
           save.mutate(
             { webBooking: on },
@@ -327,6 +332,23 @@ function WebBooking({ settings }: { settings: Settings }) {
           ใส่ {missing.map((key) => SETTING_LABEL[key]).join(', ')} ใน{' '}
           <TextLink href="/settings?tab=bank">รับโอน</TextLink> และ{' '}
           <TextLink href="/settings?tab=rates">ราคา</TextLink> ก่อน
+        </Alert>
+      )}
+      {botCheck.error && <Waiting error={botCheck.error} retry={() => void botCheck.refetch()} />}
+      {bot === 'missing' && (
+        <Alert
+          tone={webBooking ? 'danger' : 'warning'}
+          title={
+            webBooking ? 'เว็บหยุดรับจองอยู่ เพราะไม่พบกุญแจของตัวกันบอต' : 'ยังเปิดไม่ได้ ยังไม่ได้ตั้งค่าตัวกันบอต'
+          }
+        >
+          ไม่มีตัวกันบอต โปรแกรมอัตโนมัติจะจองจนวันเต็มได้ ใส่ TURNSTILE_SITE_KEY และ TURNSTILE_SECRET_KEY
+          ของจริงในไฟล์ .env แล้วเปิดระบบใหม่ วิธีทำอยู่ใน README
+        </Alert>
+      )}
+      {bot === 'dev' && (
+        <Alert tone="info" variant="outline" title="ตอนนี้ไม่มีตัวกันบอต ลองจองในเครื่องนี้ได้">
+          ข้ามให้เฉพาะตอนรัน pnpm dev ตัวที่ใช้จริงต้องใส่กุญแจ Turnstile ก่อนจึงเปิดรับจองได้
         </Alert>
       )}
       {settings.campPeakMinimum < settings.cabinPrice && (

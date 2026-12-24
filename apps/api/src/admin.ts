@@ -64,6 +64,7 @@ import { editCustomer, getCustomer, listCustomers } from './customers.ts';
 import { expireHolds, getDb, loadSettings, logActivity, runBatch } from './db.ts';
 import { eraseCustomer } from './erase.ts';
 import { readImage, saveFile, sendFile } from './files.ts';
+import { botCheckState } from './guest.ts';
 import { AppError, onError, valid } from './http.ts';
 import { lineQuota, lineReady, sendLine } from './line.ts';
 import { addExpense, editExpense, getMoney, removeExpense } from './money.ts';
@@ -193,6 +194,11 @@ export const adminApi = new Hono<AdminEnv>()
           : 'ใส่บัญชีรับโอนและจำนวนคนสูงสุดของลานก่อนเปิดรับจองบนเว็บ',
         { field: missing },
       );
+    // ดูเฉพาะตอนสั่งเปิด เปิดค้างอยู่แล้วกุญแจหายต้องยังแก้ราคาหรือปิดสวิตช์ได้ ส่วนการจองจริงกันไว้อีกชั้น
+    if (input.webBooking && botCheckState() === 'missing')
+      throw new AppError('invalid', 'ตั้งค่าตัวกันบอต (Turnstile) ในไฟล์ .env ก่อนเปิดรับจองบนเว็บ', {
+        field: 'webBooking',
+      });
     const changed = (Object.keys(input) as (keyof Settings)[]).filter(
       (k) => input[k] !== undefined && input[k] !== before[k],
     );
@@ -217,6 +223,7 @@ export const adminApi = new Hono<AdminEnv>()
       ]);
     return c.json(await loadSettings(db));
   })
+  .get('/bot-check', (c) => c.json({ state: botCheckState() }))
 
   .get('/today', async (c) => c.json(await getToday(context(c))))
   .post('/water', valid('json', waterSchema), async (c) => {

@@ -4,6 +4,7 @@ import type {
   BookingActionRequest,
   BookingDetail,
   BookingView,
+  BotCheckState,
   CheckInput,
   Customer,
   CustomerDetail,
@@ -54,6 +55,12 @@ export const useBooking = (id: string, { fresh = false } = {}) =>
 
 export const useSettings = () =>
   useQuery({ queryKey: ['settings'], queryFn: () => request<Settings>('GET', '/settings') });
+
+export const useBotCheck = () =>
+  useQuery({
+    queryKey: ['bot-check'],
+    queryFn: () => request<{ state: BotCheckState }>('GET', '/bot-check'),
+  });
 
 export const useHolidays = (from: string, to: string) =>
   useQuery({
