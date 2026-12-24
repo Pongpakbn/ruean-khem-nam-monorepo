@@ -452,7 +452,6 @@ export default async function HomePage() {
           <Reveal delay={80}>
             <Kinds prices={site.prices} />
           </Reveal>
-          <PendingBooking />
           <Booking today={today} calendar={calendar} prices={site.prices} options={site.webBooking}>
             <Contact site={site} />
           </Booking>
