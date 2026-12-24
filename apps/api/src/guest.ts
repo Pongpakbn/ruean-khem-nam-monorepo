@@ -29,6 +29,7 @@ import { type Db, expireHolds, loadHolidays, loadSettings, takenAmong } from './
 import type { Image } from './files.ts';
 import { AppError } from './http.ts';
 import { webBusy } from './limits.ts';
+import { promptPayQr } from './promptpay-qr.ts';
 
 // เช็กแบบนี้เท่านั้น ไม่ได้ตั้ง NODE_ENV หรือตั้งเป็นค่าอื่นถือว่าใช้จริง มีแค่ pnpm dev ที่ตั้งเป็น development
 const isDev = () => process.env.NODE_ENV === 'development';
@@ -115,7 +116,7 @@ export async function bookedWith(db: Db, requestKey: string): Promise<{ token: s
 
 export async function bookFromWeb(ctx: Context, input: WebBooking): Promise<{ token: string }> {
   const { db, now } = ctx;
-  const { total, requestKey, botCheck: answer, guestName, phone, ...stay } = input;
+  const { total, requestKey, botCheck: answer, guestName, phone, heardFrom, ...stay } = input;
   const settings = await loadSettings(db);
   if (!isOpen(settings)) throw webBusy();
   checkStay(stay, now, settings);
@@ -125,7 +126,7 @@ export async function bookFromWeb(ctx: Context, input: WebBooking): Promise<{ to
     await createBooking(
       ctx,
       { ...stay, guestName, phone, note: '', adjustment: 0, source: 'other', waiveDeposit: false },
-      { token, requestKey, openMax: settings.webOpenMax, seenTotal: total },
+      { token, requestKey, openMax: settings.webOpenMax, seenTotal: total, heardFrom },
     );
     return { token };
   } catch (error) {
@@ -176,6 +177,14 @@ export async function viewBooking(ctx: Context, token: string): Promise<GuestBoo
     !lateSlip &&
     canRetake(b, now) &&
     (await takenAmong(db, nightsOf(b.checkIn, b.checkOut))).length === 0;
+  const bank = toPay
+    ? {
+        name: settings.bankName,
+        accountName: settings.bankAccountName,
+        accountNumber: settings.bankAccountNumber,
+        qr: settings.promptPayId ? await promptPayQr(settings.promptPayId, b.deposit) : null,
+      }
+    : null;
   return {
     id,
     state,
@@ -190,13 +199,7 @@ export async function viewBooking(ctx: Context, token: string): Promise<GuestBoo
     deposit: b.deposit,
     dueAtCheckIn: b.total - b.writtenOff - (b.paid || b.deposit),
     holdLeft: b.holdExpiresAt === null ? null : Math.max(0, b.holdExpiresAt - now),
-    bank: toPay
-      ? {
-          name: settings.bankName,
-          accountName: settings.bankAccountName,
-          accountNumber: settings.bankAccountNumber,
-        }
-      : null,
+    bank,
     canAttach: guestCanAttach(b.status, b.slips.length),
     datesStillFree,
     lateSlip,

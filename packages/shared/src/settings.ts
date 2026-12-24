@@ -29,6 +29,11 @@ export const settingsSchema = z.strictObject({
   bankName: z.string().trim().max(100),
   bankAccountName: z.string().trim().max(100),
   bankAccountNumber: z.string().trim().max(50),
+  /** ใช้วาด QR ในหน้าโอน เก็บเป็นตัวเลขล้วน ว่างคือไม่มี QR */
+  promptPayId: z
+    .string()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .pipe(z.string().regex(/^(0\d{9}|\d{13})?$/, 'พร้อมเพย์ใส่เบอร์มือถือ 10 หลักหรือเลข 13 หลัก')),
   /** แจ้งเตือนทาง LINE */
   notifyMorning: z.boolean(),
   notifyHold: z.boolean(),
@@ -68,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bankName: '',
   bankAccountName: '',
   bankAccountNumber: '',
+  promptPayId: '',
   notifyMorning: true,
   notifyHold: true,
   notifyEvening: true,

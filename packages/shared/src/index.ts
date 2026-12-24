@@ -8,6 +8,7 @@ export * from './erased-list.ts';
 export * from './money.ts';
 export * from './nights.ts';
 export * from './pricing.ts';
+export * from './promptpay.ts';
 export * from './schemas.ts';
 export * from './settings.ts';
 export * from './slip.ts';

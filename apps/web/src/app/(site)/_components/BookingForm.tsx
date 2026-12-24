@@ -10,11 +10,12 @@ import {
   Radio,
   RadioGroup,
   SectionCard,
+  Select,
 } from '@pongpakbn/ui';
 import {
-  addDays,
   baht,
-  type NightRange,
+  HEARD_LABEL,
+  type HeardFrom,
   type PublicSite,
   WEB_HOLD,
   type WebBookingRequest,
@@ -30,8 +31,18 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { longDate, nightsText } from '../_lib/dates';
 import { saveBooking } from '../_lib/saved';
 import { BotCheck } from './BotCheck';
+import { NoStay, TAKEN } from './NoStay';
 
 type Kind = 'cabin' | 'camp' | 'both';
+
+const SKIP = 'skip';
+const HEARD = [
+  { value: SKIP, label: 'ไม่ระบุ' },
+  ...Object.entries(HEARD_LABEL).map(([value, label]) => ({ value, label })),
+];
+
+/** อยู่นอกคอมโพเนนต์ จะได้โฟกัสครั้งเดียวตอนหัวเรื่องขึ้นมา */
+const focusOnShow = (el: HTMLElement | null) => el?.focus();
 
 function Count({
   label,
@@ -111,17 +122,19 @@ function useQuote(stay: WebStay | null, round: number): Priced | undefined {
 
 export function BookingForm({
   today,
-  range,
+  checkIn,
+  checkOut,
   prices,
   options,
-  onTaken,
+  phone: sitePhone,
 }: {
   today: string;
-  range: NightRange | null;
+  checkIn: string;
+  checkOut: string;
   prices: PublicSite['prices'];
   options: NonNullable<PublicSite['webBooking']>;
-  /** วันที่เลือกมีคนจองไปแล้ว ต้องโหลดปฏิทินใหม่และให้เลือกใหม่ */
-  onTaken: () => void;
+  /** เบอร์ของที่พัก */
+  phone: string;
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<Kind>('cabin');
@@ -131,27 +144,30 @@ export function BookingForm({
   const [extraBeds, setExtraBeds] = useState(0);
   const [guestName, setGuestName] = useState('');
   const [phone, setPhone] = useState('');
+  const [heardFrom, setHeardFrom] = useState<HeardFrom>();
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [bot, setBot] = useState<string>();
   const [botRound, setBotRound] = useState(0);
   const [priceRound, setPriceRound] = useState(0);
+  /** มีคนจองวันนี้ไปก่อนตอนกดส่ง */
+  const [taken, setTaken] = useState(false);
   /** รหัสของการกดครั้งนี้ ข้อมูลเดิมส่งซ้ำใช้รหัสเดิม เน็ตหลุดแล้วกดใหม่จึงไม่จองซ้ำ */
   const attempt = useRef({ of: '', key: '' });
   const form = useRef<HTMLFormElement>(null);
 
   const people = adults + children;
   const bedMax = options.extraBedCount ?? 0;
-  const stay: WebStay | null = range && {
-    checkIn: range.from,
-    checkOut: addDays(range.to, 1),
+  const stay: WebStay = {
+    checkIn,
+    checkOut,
     cabin: kind !== 'camp',
     campGuests: { cabin: 0, camp: people, both: Math.min(campers, people) }[kind],
     extraBeds: kind === 'camp' ? 0 : extraBeds,
     adults,
     children,
   };
-  const problem = stay && webStayProblem(stay, today, { ...options, ...prices });
+  const problem = webStayProblem(stay, today, { ...options, ...prices });
   const priced = useQuote(problem ? null : stay, priceRound);
   const quote = priced?.quote;
 
@@ -165,14 +181,13 @@ export function BookingForm({
     setBotRound((n) => n + 1);
     setError({ message: messageOf(e), field: e instanceof ApiError ? e.field : undefined });
     if (!(e instanceof ApiError)) return;
-    if (e.code === 'night_taken') onTaken();
+    if (e.code === 'night_taken') setTaken(true);
     if (e.code === 'stale') setPriceRound((n) => n + 1);
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (saving) return;
-    if (!stay) return setError({ message: 'เลือกคืนที่จะพักในปฏิทินก่อน' });
     if (problem) return setError(problem);
     if (!quote) return setError({ message: 'รอราคาสักครู่ แล้วกดอีกครั้ง' });
     const fields = { ...stay, guestName, phone, total: quote.total };
@@ -181,6 +196,7 @@ export function BookingForm({
     const input: WebBookingRequest = {
       ...fields,
       requestKey: attempt.current.key,
+      heardFrom,
       botCheck: bot,
     };
     // ตรวจด้วยกติกาชุดเดียวกับ api จะได้รู้ก่อนส่ง
@@ -192,7 +208,8 @@ export function BookingForm({
     try {
       const { token } = await request<{ token: string }>('POST', '/bookings', input);
       saveBooking(token);
-      router.push(`/booking/${token}`);
+      // แทนที่หน้าฟอร์ม กดย้อนกลับจากหน้าโอนจะได้ไม่เจอฟอร์มของวันที่เพิ่งจอง
+      router.replace(`/booking/${token}`);
     } catch (e) {
       failed(e);
     }
@@ -200,23 +217,27 @@ export function BookingForm({
 
   const wrong = (field: string) => (error?.field === field ? error.message : undefined);
   const general = error && !['guestName', 'phone'].includes(error.field ?? '') && error.message;
+  if (taken) return <NoStay {...TAKEN} phone={sitePhone} titleRef={focusOnShow} />;
   return (
-    <form ref={form} onSubmit={submit} noValidate>
-      <SectionCard title="จองบนเว็บ" titleAs="h3">
-        <div aria-live="polite">
-          {stay ? (
-            <p className="text-body-md">
-              เข้า <b className="text-label-lg">{longDate(stay.checkIn)}</b>
-              <br />
-              ออก <b className="text-label-lg">{longDate(stay.checkOut)}</b> (
-              {nightsText(stay.checkIn, stay.checkOut)})
-            </p>
-          ) : (
-            <p className="text-text-secondary">
-              แตะคืนที่ว่างในปฏิทินเพื่อเลือกวัน ถ้าพักหลายคืนให้แตะคืนสุดท้ายด้วย
-            </p>
-          )}
-        </div>
+    <form ref={form} onSubmit={submit} noValidate className="grid gap-stack-lg">
+      <h1 className="wabi-title">จองที่พัก</h1>
+      <SectionCard
+        title="รายละเอียดการจอง"
+        action={
+          <Link
+            href="/#dates"
+            className="wds-focus-ring inline-flex min-h-touch-target items-center rounded-control-sm underline"
+          >
+            เปลี่ยนวัน
+          </Link>
+        }
+      >
+        <p className="text-body-md">
+          เข้า <b className="text-label-lg">{longDate(checkIn)}</b>
+          <br />
+          ออก <b className="text-label-lg">{longDate(checkOut)}</b> ({nightsText(checkIn, checkOut)}
+          )
+        </p>
         <RadioGroup
           legend="พักแบบไหน"
           variant="card"
@@ -268,6 +289,13 @@ export function BookingForm({
             onChange={(e) => setPhone(e.target.value)}
           />
         </Field>
+        <Field label="รู้จักเราจากไหน" hint="ไม่บังคับ">
+          <Select
+            options={HEARD}
+            value={heardFrom ?? SKIP}
+            onValueChange={(v) => setHeardFrom(v === SKIP ? undefined : (v as HeardFrom))}
+          />
+        </Field>
         <dl
           aria-live="polite"
           className="grid gap-stack-xs border-t border-border-subtle pt-inset-md"
@@ -286,7 +314,7 @@ export function BookingForm({
           ) : (
             <div className="text-text-secondary">
               <dt className="sr-only">ราคา</dt>
-              <dd>{priced?.error ?? (stay && !problem ? 'กำลังคิดราคา' : 'เลือกวันแล้วจะเห็นราคา')}</dd>
+              <dd>{priced?.error ?? (problem ? 'ยังคิดราคาไม่ได้' : 'กำลังคิดราคา')}</dd>
             </div>
           )}
         </dl>

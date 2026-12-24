@@ -15,13 +15,15 @@ import { ApiError, messageOf, request } from '@rkn/shared/client';
 import { shrink } from '@rkn/shared/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Phones } from '../../_components/Phones';
+import { PhoneLine, Phones } from '../../_components/Phones';
 import { longDate, nightsText } from '../../_lib/dates';
 import { forgetBooking, saveBooking } from '../../_lib/saved';
 
 /** ใหญ่กว่ารูปทั่วไป เพราะย่อเล็กไปแล้วอ่าน QR บนสลิปไม่ออก */
 const SLIP_SIZE = 2400;
 const SLIP_QUALITY = 0.9;
+/** API รับรูปได้ไม่เกินนี้ */
+const SLIP_BYTES = 4 * 1024 * 1024;
 /** ที่บ้านกดยืนยันหรือให้แนบใหม่ได้ตลอด หน้าที่เปิดค้างไว้ต้องเปลี่ยนตาม */
 const REFRESH_EVERY = 15_000;
 
@@ -37,7 +39,7 @@ function messageFor(b: GuestBooking): Message {
       return {
         tone: 'info',
         title: 'กันวันไว้ให้แล้ว โอนมัดจำและแนบสลิป',
-        text: 'แนบสลิปก่อนหมดเวลา ไม่อย่างนั้นวันจะกลับมาว่างให้คนอื่นจอง',
+        text: 'เลือกรูปสลิปแล้วกด "ส่งสลิป" ก่อนหมดเวลา ไม่อย่างนั้นวันจะกลับมาว่างให้คนอื่นจอง',
       };
     case 'slip_rejected':
       return {
@@ -48,14 +50,14 @@ function messageFor(b: GuestBooking): Message {
     case 'awaiting_confirmation':
       return {
         tone: 'warning',
-        title: 'ได้รับสลิปแล้ว รอที่บ้านยืนยัน',
-        text: 'ระบบอ่าน QR บนสลิปจากรูปนี้ไม่ได้ เรากันวันไว้ให้และจะตรวจเอง ถ้ามีรูปสลิปที่ชัดกว่านี้ แนบเพิ่มได้',
+        title: 'ส่งสลิปแล้ว รอที่บ้านยืนยัน',
+        text: 'คุณไม่ต้องทำอะไรต่อ เรากันวันไว้ให้แล้ว ที่บ้านจะเช็กเงินเข้าแล้วยืนยันเอง ถ้ามีปัญหาจะโทรหา',
       };
     case 'booked':
       return {
         tone: 'success',
         title: 'จองสำเร็จ',
-        text: 'ที่บ้านจะตรวจยอดโอนภายหลัง ถ้าไม่พบเงินจะโทรหา และอาจต้องยกเลิกการจอง',
+        text: 'คุณไม่ต้องทำอะไรต่อ มาตามวันเข้าพักได้เลย ที่บ้านจะตรวจยอดโอนภายหลัง ถ้าไม่พบเงินจะโทรหา และอาจต้องยกเลิกการจอง',
       };
     case 'cancelled':
       return {
@@ -142,12 +144,37 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+/** พื้นขาวทั้งธีมสว่างและมืด แอปธนาคารจึงสแกนได้ */
+function PromptPay({ qr, deposit }: { qr: string; deposit: number }) {
+  return (
+    <div className="grid justify-items-center gap-stack-sm">
+      <div className="rounded-container-sm bg-white p-inset-sm">
+        {/* รูปวาดมาจาก API เป็น data URL อยู่แล้ว จึงใช้ img ธรรมดา */}
+        <img
+          src={qr}
+          alt={`QR พร้อมเพย์ ยอด ${baht(deposit)}`}
+          className="w-full max-w-[14rem] [image-rendering:pixelated]"
+        />
+      </div>
+      <p className="text-center text-body-sm text-text-secondary">
+        สแกนด้วยแอปธนาคาร ยอด {baht(deposit)} ขึ้นให้เอง มีมือถือเครื่องเดียว ให้บันทึกรูปแล้วเลือกรูปนี้ในแอปธนาคาร
+      </p>
+      <Button asChild variant="secondary" size="sm">
+        <a href={qr} download={`promptpay-${deposit}.png`}>
+          บันทึกรูป QR
+        </a>
+      </Button>
+    </div>
+  );
+}
+
 function Transfer({ booking, onEnd }: { booking: GuestBooking; onEnd: () => void }) {
   const { bank, deposit, holdLeft } = booking;
   if (!bank) return null;
   return (
     <SectionCard title={`โอนมัดจำ ${baht(deposit)}`}>
       {holdLeft !== null && <TimeLeft left={holdLeft} onEnd={onEnd} />}
+      {bank.qr && <PromptPay qr={bank.qr} deposit={deposit} />}
       <dl className="grid gap-stack-sm">
         <div>
           <dt className="text-body-sm text-text-secondary">ธนาคาร</dt>
@@ -169,68 +196,185 @@ function Transfer({ booking, onEnd }: { booking: GuestBooking; onEnd: () => void
   );
 }
 
+/** ย่อรูปให้ไม่เกินขนาดที่ API รับ รูปจากกล้องที่ละเอียดมากต้องย่อแรงขึ้น */
+async function prepare(file: File): Promise<Blob> {
+  const tries = [
+    [SLIP_SIZE, SLIP_QUALITY],
+    [SLIP_SIZE, 0.75],
+    [1600, 0.75],
+  ] as const;
+  for (const [size, quality] of tries) {
+    const image = await shrink(file, size, quality);
+    if (image.size <= SLIP_BYTES) return image;
+  }
+  throw new Error('รูปใหญ่เกินไป ให้แคปหน้าจอสลิปแล้วเลือกรูปที่แคปแทน');
+}
+
+/** บอกว่าทำไมไฟล์นี้ส่งไม่ได้ และต้องทำอะไรต่อ */
+function whyNot(file: File, error: unknown): string {
+  if (/\.hei[cf]$/i.test(file.name) || /hei[cf]/.test(file.type))
+    return 'เปิดรูป HEIC ไม่ได้ ให้แคปหน้าจอสลิปแล้วเลือกรูปที่แคปแทน';
+  if (file.type && !file.type.startsWith('image/')) return 'ไฟล์นี้ไม่ใช่รูป ให้แคปหน้าจอสลิปแล้วเลือกรูปที่แคป';
+  return messageOf(error);
+}
+
+const show = (el: HTMLElement) => {
+  el.scrollIntoView({ block: 'nearest' });
+  el.querySelector('button')?.focus({ preventScroll: true });
+};
+
+interface Picked {
+  image: Blob;
+  url: string;
+}
+
 function AttachSlip({
   token,
+  counting,
+  sentBefore,
   onAttached,
 }: {
   token: string;
+  /** กำลังนับเวลาโอนอยู่ */
+  counting: boolean;
+  /** ส่งมาแล้วอย่างน้อยใบหนึ่ง ส่งเพิ่มหรือไม่ก็ได้ */
+  sentBefore: boolean;
   onAttached: (b: GuestBooking) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<{ message: string; retry?: File } | null>(null);
-  const send = async (file: File) => {
-    setBusy(true);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [busy, setBusy] = useState<'opening' | 'sending' | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  /** เลือกรูปใหม่ระหว่างที่รูปเก่ายังเปิดไม่เสร็จ ต้องได้รูปล่าสุด */
+  const latest = useRef(0);
+  const sending = useRef(false);
+
+  useEffect(() => {
+    if (!picked) return;
+    return () => URL.revokeObjectURL(picked.url);
+  }, [picked]);
+
+  const choose = useCallback(async (file: File) => {
+    if (sending.current) return;
+    latest.current += 1;
+    const mine = latest.current;
+    setFailed(null);
+    setPicked(null);
+    setBusy('opening');
+    try {
+      const image = await prepare(file);
+      if (mine !== latest.current) return;
+      setPicked({ image, url: URL.createObjectURL(image) });
+    } catch (error) {
+      if (mine !== latest.current) return;
+      setFailed(whyNot(file, error));
+    }
+    setBusy(null);
+  }, []);
+
+  // วางรูปพลาดช่องไป เบราว์เซอร์จะเปิดรูปนั้นแทนหน้านี้ ดูเหมือนส่งแล้วทั้งที่ยังไม่ได้ส่ง จึงรับไว้ทั้งหน้า
+  useEffect(() => {
+    const carries = (e: DragEvent) =>
+      ['Files', 'text/uri-list'].some((type) => e.dataTransfer?.types.includes(type));
+    const over = (e: DragEvent) => {
+      if (carries(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!carries(e)) return;
+      const file = e.dataTransfer?.files[0];
+      // วางในช่องเลือกไฟล์ ช่องรับไฟล์ไปแล้ว
+      if (e.defaultPrevented && file) return;
+      e.preventDefault();
+      if (sending.current) return;
+      if (file) void choose(file);
+      else setFailed('ลากรูปจากแอปนั้นมาไม่ได้ บันทึกรูปลงเครื่องก่อน แล้วกดช่องเพื่อเลือกไฟล์');
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, [choose]);
+
+  async function send() {
+    if (!picked || sending.current) return;
+    sending.current = true;
+    setBusy('sending');
     setFailed(null);
     try {
-      const image = await shrink(file, SLIP_SIZE, SLIP_QUALITY);
-      onAttached(
-        await request<GuestBooking>('POST', `/bookings/${encodeURIComponent(token)}/slips`, image),
+      const booking = await request<GuestBooking>(
+        'POST',
+        `/bookings/${encodeURIComponent(token)}/slips`,
+        picked.image,
       );
+      setPicked(null);
+      onAttached(booking);
     } catch (error) {
-      // สลิปซ้ำหรือรูปใช้ไม่ได้ ส่งใบเดิมอีกกี่ครั้งก็ไม่ผ่าน จึงไม่มีปุ่มส่งซ้ำ
-      const canRetry =
+      // สลิปซ้ำหรือรูปใช้ไม่ได้ ส่งใบเดิมอีกกี่ครั้งก็ไม่ผ่าน จึงให้เลือกใบใหม่
+      const again =
         error instanceof ApiError && ['offline', 'internal', 'limited'].includes(error.code);
-      setFailed({ message: messageOf(error), retry: canRetry ? file : undefined });
+      if (!again) setPicked(null);
+      setFailed(`ยังไม่ได้ส่ง ${messageOf(error)}`);
     }
-    setBusy(false);
-  };
+    sending.current = false;
+    setBusy(null);
+  }
+
   return (
-    <SectionCard title="แนบสลิป">
+    <SectionCard title={sentBefore ? 'ส่งรูปเพิ่ม (ไม่บังคับ)' : 'แนบสลิป'}>
+      {sentBefore && (
+        <p className="text-body-sm text-text-secondary">
+          ส่งมาแล้วไม่ต้องส่งซ้ำ ถ้ามีรูปที่เห็น QR บนสลิปชัดกว่าเดิม ส่งเพิ่มได้
+        </p>
+      )}
+      {counting && !sentBefore && (
+        <p className="text-body-sm text-text-secondary">
+          ส่งสลิปแล้วเวลาจะหยุดนับ จองได้แม้กลางคืน ที่บ้านตรวจเงินทีหลัง
+        </p>
+      )}
+      {picked && (
+        <div className="grid gap-stack-sm">
+          {/* รูปในเครื่องลูกค้า ยังไม่ได้ส่งขึ้นไป จึงใช้ img ธรรมดา */}
+          <img
+            src={picked.url}
+            alt="รูปที่เลือกไว้ ยังไม่ได้ส่ง"
+            className="mx-auto max-h-[45vh] rounded-container-sm border border-border-subtle"
+            onLoad={() => actions.current && show(actions.current)}
+          />
+          <div ref={actions} className="grid gap-stack-xs">
+            <p role="status" className="text-center text-label-md">
+              ยังไม่ได้ส่ง ดูว่าเป็นสลิปใบที่ถูก แล้วกดปุ่มนี้
+            </p>
+            <Button
+              size="lg"
+              fullWidth
+              loading={busy === 'sending'}
+              loadingLabel="กำลังส่งสลิป"
+              onClick={() => void send()}
+            >
+              ส่งสลิป
+            </Button>
+          </div>
+        </div>
+      )}
+      {busy && (
+        <p role="status" className="flex items-center gap-inline-sm">
+          <Spinner /> {busy === 'opening' ? 'กำลังเปิดรูป' : 'กำลังส่ง อย่าเพิ่งปิดหน้านี้'}
+        </p>
+      )}
+      {failed && <Alert tone="danger" role="alert" title={failed} />}
       <Field
-        label="รูปสลิปจากแอปธนาคาร"
+        label={picked ? 'เปลี่ยนรูป' : 'รูปสลิปจากแอปธนาคาร'}
         hint="ใช้รูปเต็มใบที่เห็น QR บนสลิป ระบบจะยืนยันได้ทันที"
-        disabled={busy}
+        disabled={busy === 'sending'}
       >
         <FileDropzone
           accept="image/*"
           file={null}
-          hint={busy ? 'กำลังส่งสลิป' : undefined}
-          onFileChange={(file) => file && void send(file)}
+          onFileChange={(file) => file && void choose(file)}
         />
       </Field>
-      {busy && (
-        <p role="status" className="flex items-center gap-inline-sm">
-          <Spinner /> กำลังส่งสลิป อย่าเพิ่งปิดหน้านี้
-        </p>
-      )}
-      {failed && (
-        <Alert
-          tone="danger"
-          role="alert"
-          title={failed.message}
-          action={
-            failed.retry && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => failed.retry && void send(failed.retry)}
-              >
-                ส่งอีกครั้ง
-              </Button>
-            )
-          }
-        />
-      )}
     </SectionCard>
   );
 }
@@ -274,6 +418,9 @@ export function BookingStatus({
 }) {
   const [booking, setBooking] = useState(initial);
   const [error, setError] = useState<ApiError | null>(null);
+  /** ส่งสลิปจากหน้านี้ไปกี่ครั้งแล้ว */
+  const [sent, setSent] = useState(0);
+  const status = useRef<HTMLDivElement>(null);
   /** คำขอที่เริ่มก่อนแนบสลิปอาจตอบทีหลัง ต้องไม่ทับสถานะที่ใหม่กว่า */
   const latest = useRef(0);
 
@@ -287,6 +434,19 @@ export function BookingStatus({
     },
     [token],
   );
+  const attached = useCallback(
+    (b: GuestBooking) => {
+      show(b);
+      setSent((n) => n + 1);
+    },
+    [show],
+  );
+  // ลูกค้ากำลังดูอยู่ที่ช่องแนบ ต้องพาไปดูข้อความว่าส่งแล้ว
+  useEffect(() => {
+    if (!sent) return;
+    status.current?.scrollIntoView({ block: 'center' });
+    status.current?.focus({ preventScroll: true });
+  }, [sent]);
   const load = useCallback(async () => {
     latest.current += 1;
     const mine = latest.current;
@@ -344,22 +504,39 @@ export function BookingStatus({
 
   const message = messageFor(booking);
   const mustAttach = booking.bank !== null || booking.state === 'expired';
+  const sentBefore = booking.state === 'awaiting_confirmation' || booking.lateSlip;
+  // สถานะที่ลูกค้าต้องติดต่อเอง ที่เหลือบอกเบอร์ไว้เฉย ๆ
+  const mustCall =
+    booking.state === 'cancelled' || (booking.state === 'expired' && !booking.datesStillFree);
   return (
     <div className="grid gap-stack-lg">
       <h1 className="wabi-title">การจองของคุณ</h1>
-      <div aria-live="polite">
-        <Alert tone={message.tone} title={message.title}>
+      <div
+        ref={status}
+        tabIndex={-1}
+        aria-live="polite"
+        className="wds-focus-ring rounded-container-sm"
+      >
+        <Alert
+          tone={message.tone}
+          title={sent && booking.state === 'booked' ? 'ส่งสลิปแล้ว จองสำเร็จ' : message.title}
+        >
           {message.text}
         </Alert>
       </div>
       {error && <Alert tone="warning" variant="outline" title="ต่อระบบไม่ได้ ข้อมูลนี้อาจไม่ใช่ล่าสุด" />}
       <Transfer booking={booking} onEnd={load} />
       {booking.canAttach && (mustAttach || booking.state === 'awaiting_confirmation') && (
-        <AttachSlip token={token} onAttached={show} />
+        <AttachSlip
+          token={token}
+          counting={booking.holdLeft !== null}
+          sentBefore={sentBefore}
+          onAttached={attached}
+        />
       )}
       <Summary booking={booking} />
       <div className="grid gap-stack-sm">
-        <Phones phone={phone} secondary={booking.state === 'awaiting_transfer'} />
+        {mustCall ? <Phones phone={phone} /> : <PhoneLine phone={phone} />}
         {(booking.state === 'expired' || booking.state === 'cancelled') && (
           <Button asChild variant="secondary" size="lg" fullWidth>
             <Link href="/#dates">เลือกวันจองใหม่</Link>

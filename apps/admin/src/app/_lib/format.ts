@@ -207,6 +207,7 @@ export const SETTING_LABEL: Record<keyof Settings, string> = {
   moveWithinMonths: 'เลื่อนได้ภายใน',
   bankName: 'ธนาคาร',
   bankAccountName: 'ชื่อบัญชี',
+  promptPayId: 'พร้อมเพย์สำหรับ QR',
   bankAccountNumber: 'เลขบัญชี',
   notifyMorning: 'สรุปทุกเช้า 7 โมง',
   notifyHold: 'เตือนใกล้หมดเวลาโอน',

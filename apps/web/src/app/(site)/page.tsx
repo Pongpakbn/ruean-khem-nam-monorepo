@@ -12,6 +12,7 @@ import type { Metadata } from 'next';
 import Image, { type StaticImageData } from 'next/image';
 import { Booking } from './_components/Booking';
 import { Gallery } from './_components/Gallery';
+import { HashHistory } from './_components/HashHistory';
 import { Hero } from './_components/Hero';
 import { PendingBooking } from './_components/PendingBooking';
 import { Phones } from './_components/Phones';
@@ -326,6 +327,7 @@ export default async function HomePage() {
 
   return (
     <>
+      <HashHistory />
       <SiteNav />
       <Hero>
         <p className="wabi-eyebrow">
@@ -450,7 +452,6 @@ export default async function HomePage() {
           <Reveal delay={80}>
             <Kinds prices={site.prices} />
           </Reveal>
-          <PendingBooking />
           <Booking today={today} calendar={calendar} prices={site.prices} options={site.webBooking}>
             <Contact site={site} />
           </Booking>

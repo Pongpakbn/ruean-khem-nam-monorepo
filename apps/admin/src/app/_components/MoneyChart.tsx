@@ -4,7 +4,7 @@ import { Card, Chart, ErrorState, Skeleton } from '@pongpakbn/ui';
 import { useMoney } from '../_lib/api';
 import { baht, shortMonth } from '../_lib/format';
 
-/** รับและจ่าย 12 เดือน นับถึงเดือนที่ดูอยู่ */
+/** เงินเข้าและเงินออก 12 เดือน นับถึงเดือนที่ดูอยู่ */
 export function MoneyChart({ month }: { month: string }) {
   const money = useMoney(month);
   const months = money.data?.months;
@@ -14,8 +14,12 @@ export function MoneyChart({ month }: { month: string }) {
       {months ? (
         <Chart
           type="bar"
-          title={left >= 0 ? `12 เดือนที่ผ่านมาเหลือ ${baht(left)}` : `12 เดือนที่ผ่านมาขาด ${baht(-left)}`}
-          description="เงินรับและจ่ายจริงในแต่ละเดือน (บาท)"
+          title={
+            left >= 0
+              ? `12 เดือนที่ผ่านมาคงเหลือ ${baht(left)}`
+              : `12 เดือนที่ผ่านมาเงินออกมากกว่าเงินเข้า ${baht(-left)}`
+          }
+          description="เงินเข้าและเงินออกจริงในแต่ละเดือน (บาท)"
           data={months.map((m) => ({
             month: shortMonth(`${m.month}-01`),
             income: m.income,
@@ -24,8 +28,8 @@ export function MoneyChart({ month }: { month: string }) {
           xKey="month"
           xLabel="เดือน"
           series={[
-            { key: 'income', label: 'รับ' },
-            { key: 'expense', label: 'จ่าย' },
+            { key: 'income', label: 'เงินเข้า' },
+            { key: 'expense', label: 'เงินออก' },
           ]}
           formatValue={(n) => n.toLocaleString('th-TH')}
         />

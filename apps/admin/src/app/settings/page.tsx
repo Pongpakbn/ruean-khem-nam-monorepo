@@ -73,7 +73,14 @@ const SITE_KEYS: Key[] = [
   'siteTiktok',
   'siteMap',
 ];
-const TEXT_KEYS: Key[] = ['bankName', 'bankAccountName', 'bankAccountNumber', ...SITE_KEYS];
+const TEXT_KEYS: Key[] = [
+  'bankName',
+  'bankAccountName',
+  'bankAccountNumber',
+  'promptPayId',
+  ...SITE_KEYS,
+];
+const NUMBER_TEXT: Key[] = ['bankAccountNumber', 'promptPayId'];
 const EMPTY_OK: Key[] = ['extraBedPrice', 'extraBedCount', 'campMaxGuests'];
 
 interface Group {
@@ -114,8 +121,16 @@ const SECTIONS = {
   },
   bank: {
     title: 'บัญชีรับโอน',
-    note: 'ใช้ในข้อความส่งลูกค้า',
-    fields: [{ key: 'bankName' }, { key: 'bankAccountNumber' }, { key: 'bankAccountName' }],
+    note: 'ใช้ในข้อความส่งลูกค้าและหน้าโอนมัดจำบนเว็บ',
+    fields: [
+      { key: 'bankName' },
+      { key: 'bankAccountNumber' },
+      { key: 'bankAccountName' },
+      {
+        key: 'promptPayId',
+        hint: 'หน้าโอนจะมี QR พร้อมยอดมัดจำ เลขนี้อ่านได้จาก QR จึงควรใช้เบอร์มือถือ ไม่ใช้เลขบัตรประชาชน เว้นว่างได้',
+      },
+    ],
   },
   webLimit: {
     title: 'เพดานการจองบนเว็บ',
@@ -157,7 +172,9 @@ function Section({ settings, section }: { settings: Settings; section: Group }) 
       const link = ['siteLine', 'siteFacebook', 'siteTiktok', 'siteMap'].includes(key ?? '');
       return setError(
         key
-          ? `ค่า "${SETTING_LABEL[key]}" ใช้ไม่ได้${link ? ' ลิงก์ต้องขึ้นต้นด้วย https://' : ''}`
+          ? key === 'promptPayId'
+            ? 'พร้อมเพย์ใส่เบอร์มือถือ 10 หลักหรือเลข 13 หลัก'
+            : `ค่า "${SETTING_LABEL[key]}" ใช้ไม่ได้${link ? ' ลิงก์ต้องขึ้นต้นด้วย https://' : ''}`
           : 'ค่าไม่ถูกต้อง',
       );
     }
@@ -198,7 +215,7 @@ function Section({ settings, section }: { settings: Settings; section: Group }) 
                   />
                 ) : (
                   <Input
-                    inputMode={text && key !== 'bankAccountNumber' ? 'text' : 'numeric'}
+                    inputMode={text && !NUMBER_TEXT.includes(key) ? 'text' : 'numeric'}
                     autoComplete="off"
                     placeholder={EMPTY_OK.includes(key) ? 'รอข้อมูล' : undefined}
                     suffix={unit}

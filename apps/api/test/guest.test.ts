@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import type { GuestBooking } from '@rkn/shared';
+import { type GuestBooking, promptPayText as paymentText } from '@rkn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { readBarcodes } from 'zxing-wasm/reader';
 import { backupDaily } from '../src/daily-backup.ts';
 import { getDb } from '../src/db.ts';
 import { runJobs } from '../src/jobs.ts';
@@ -92,6 +93,27 @@ describe('จองจากเว็บ', () => {
     expect(await unavailable()).toEqual([]);
   });
 
+  test('ตั้งพร้อมเพย์แล้วหน้าโอนมี QR พร้อมยอด ว่างแล้วไม่มี', async () => {
+    const without = await view(await reserve());
+    expect(without.bank?.qr).toBeNull();
+    expect((await setSettings({ promptPayId: '123' })).status).toBe(400);
+    const saved = await setSettings({ promptPayId: '000-000-0000' });
+    expect(saved.body.promptPayId).toBe('0000000000');
+    const token = await reserve({
+      checkIn: '2027-02-01',
+      checkOut: '2027-02-02',
+      phone: '0822222222',
+    });
+    const qr = (await view(token)).bank?.qr ?? '';
+    const png = Buffer.from(qr.replace('data:image/png;base64,', ''), 'base64');
+    // QR ของเราเองไม่ใช่สลิป แนบกลับมาแล้วต้องรอที่บ้านยืนยัน
+    expect((await attach(token, new Uint8Array(png))).body.state).toBe('awaiting_confirmation');
+    // ตัวอ่านถูกเตรียมไว้ตอนแนบสลิปแล้ว อ่านรูปกลับมาได้ข้อความเดิมและยอดถูก
+    const [code] = await readBarcodes(new Uint8Array(png), { formats: ['QRCode'] });
+    expect(code?.text).toBe(paymentText('0000000000', 500));
+    await setSettings({ promptPayId: '' });
+  });
+
   test('จองดึกก็ 15 นาที ไม่เลื่อนไปเช้า', async () => {
     at('2027-01-10T23:50:00+07:00');
     expect((await view(await reserve())).holdLeft).toBe(15 * 60_000);
@@ -158,6 +180,36 @@ describe('จองจากเว็บ', () => {
       expect((await post('/quote', { ...stay, ...bad })).status).toBe(400);
       expect((await post('/bookings', form(bad))).status).toBe(400);
     }
+  });
+});
+
+describe('รู้จักเราจากไหน', () => {
+  const customerOf = async (token: string) =>
+    (await admin('GET', `/customers/${(await home(token)).customerId}`)).body;
+  /** ลูกค้าที่เคยจองมาแล้ว ยกเลิกรายการเดิมก่อนจึงจองบนเว็บได้อีก */
+  const again = async (first: string, o: object) => {
+    await mustAct(await home(first), 'cancel', { by: 'us', reason: 'ทดสอบ' });
+    return reserve({ checkIn: '2027-01-22', checkOut: '2027-01-23', ...o });
+  };
+
+  test('ลูกค้าใหม่เลือกไว้ถูกบันทึกลงลูกค้า ค่าที่ไม่มีในตัวเลือกไม่รับ', async () => {
+    const res = await post('/bookings', form({ heardFrom: 'radio' }));
+    expect(res.status).toBe(400);
+    const token = await reserve({ heardFrom: 'tiktok' });
+    expect((await customerOf(token)).heardFrom).toBe('tiktok');
+  });
+
+  test('ลูกค้าเก่าที่ยังว่างได้ค่าจากการจองรอบใหม่', async () => {
+    const first = await reserve();
+    expect((await customerOf(first)).heardFrom).toBeNull();
+    const second = await again(first, { heardFrom: 'friend' });
+    expect((await customerOf(second)).heardFrom).toBe('friend');
+  });
+
+  test('ลูกค้าเก่าที่มีค่าแล้วไม่ถูกทับ', async () => {
+    const first = await reserve({ heardFrom: 'facebook' });
+    const second = await again(first, { heardFrom: 'google' });
+    expect((await customerOf(second)).heardFrom).toBe('facebook');
   });
 });
 

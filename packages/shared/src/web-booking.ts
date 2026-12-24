@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BookingView } from './api.ts';
+import { HEARD_FROM } from './customers.ts';
 import { addDays, addMonths, daysBetween, todayInThailand } from './dates.ts';
 import { CABIN_GUESTS } from './pricing.ts';
 import { dateSchema, phoneSchema } from './schemas.ts';
@@ -39,6 +40,8 @@ export const webBookingSchema = z.strictObject({
   ...webStayShape,
   guestName: z.string().trim().min(1, 'ใส่ชื่อผู้จอง').max(100),
   phone: phoneSchema,
+  /** รู้จักเราจากไหน ไม่บังคับ */
+  heardFrom: z.enum(HEARD_FROM).optional(),
   /** ยอดรวมที่ลูกค้าเห็นตอนกด ใช้เทียบว่าราคาเพิ่งเปลี่ยนไหมเท่านั้น ไม่ได้ใช้คิดเงิน */
   total: z.int().min(0),
   /** รหัสสุ่มของการกดครั้งนี้ ส่งซ้ำได้การจองเดิม */

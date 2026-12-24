@@ -6,6 +6,7 @@ const format = (o: Intl.DateTimeFormatOptions) => {
 };
 export const monthName = format({ month: 'long', year: 'numeric' });
 export const longDate = format({ weekday: 'long', day: 'numeric', month: 'long' });
+export const shortDate = format({ day: 'numeric', month: 'short' });
 
 export const nightsText = (checkIn: string, checkOut: string) =>
   `${daysBetween(checkIn, checkOut)} คืน`;
