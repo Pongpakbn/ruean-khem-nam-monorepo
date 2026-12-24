@@ -9,6 +9,7 @@ import {
   todayInThailand,
 } from '@rkn/shared';
 import { and, asc, desc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
+import { notErased } from './bookings.ts';
 import type { Context } from './context.ts';
 import { type Db, logActivity, runBatch } from './db.ts';
 import { AppError } from './http.ts';
@@ -102,6 +103,7 @@ export async function checkStay(ctx: Context, bookingId: string, { issues }: Che
     return { ...i, name: item.name };
   });
   await runBatch(db, [
+    notErased(bookingId),
     db.insert(itemChecks).values({ bookingId, at: now, actor: user, issues: found }),
     ...found.map((i) =>
       i.problem === 'missing'

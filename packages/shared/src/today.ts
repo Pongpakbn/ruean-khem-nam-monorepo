@@ -47,7 +47,7 @@ export interface TodayView {
   lateSlips: BookingView[];
   /** ออกแล้วแต่ยังเก็บเงินไม่ครบ ลบข้อมูลลูกค้าแล้วไม่รู้จะตามใครจึงไม่นับ */
   unpaid: BookingView[];
-  /** ออกแล้วแต่ยังไม่ได้เช็กของ */
+  /** ออกแล้วแต่ยังไม่ได้เช็กของ ลบข้อมูลลูกค้าแล้วเช็กไม่ได้จึงไม่นับ */
   unchecked: BookingView[];
   repairs: Repair[];
   /** มีคนพักแต่ไม่ได้ลงค่าไฟเกิน 1 เดือน */
@@ -87,7 +87,10 @@ export function sortToday(
     lateSlips: bookings.filter(hasLateSlip),
     unpaid: of('checked_out', (b) => b.balance > 0 && !b.erased),
     unchecked: o.hasChecklist
-      ? of('checked_out', (b) => b.checkOut >= addDays(today, -14) && !o.checked.has(b.id))
+      ? of(
+          'checked_out',
+          (b) => b.checkOut >= addDays(today, -14) && !b.erased && !o.checked.has(b.id),
+        )
       : [],
   };
 }

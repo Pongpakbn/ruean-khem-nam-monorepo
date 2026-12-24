@@ -114,12 +114,22 @@ async function load(ctx: Context, id: string): Promise<BookingWithPhone> {
   return row;
 }
 
+const alreadyErased = () => new AppError('not_allowed', 'รายการนี้ลบข้อมูลลูกค้าไปแล้ว แก้ไม่ได้');
+
 /** โหลดเพื่อแก้ รายการที่ลบข้อมูลลูกค้าแล้วแก้ไม่ได้ ยอดเงินที่เก็บไว้จึงไม่เปลี่ยน และไม่มีข้อมูลใหม่เข้ามา */
 async function loadToChange(ctx: Context, id: string): Promise<BookingWithPhone> {
   const row = await load(ctx, id);
-  if (row.erased) throw new AppError('not_allowed', 'รายการนี้ลบข้อมูลลูกค้าไปแล้ว แก้ไม่ได้');
+  if (row.erased) throw alreadyErased();
   return row;
 }
+
+/** ใช้ใน runBatch กับคำสั่งที่ไม่ได้เช็ก version ของการจอง มีคนลบข้อมูลลูกค้าไปก่อนแล้วต้องไม่บันทึก */
+export const notErased =
+  (id: string): Guard =>
+  async (tx) => {
+    const [row] = await selectBookings(tx).where(eq(bookings.id, id));
+    if (row?.erased) throw alreadyErased();
+  };
 
 export async function getBooking(ctx: Context, id: string): Promise<BookingDetail> {
   const row = await load(ctx, id);

@@ -264,3 +264,174 @@ test('ฐานข้อมูลขัดข้องระหว่างจ�
   expect(JSON.stringify(log.mock.calls)).not.toMatch(new RegExp(`${NAME}|${PHONE}`));
   expect((await guest('/health')).status).toBe(200);
 });
+
+const put = (id: number, o: { name: string; phone: string; note?: string }) =>
+  ok('PUT', `/customers/${id}`, { note: '', heardFrom: null, ...o });
+/** ทำให้เหมือนประวัติที่จดไว้ก่อนมีเลขลูกค้า */
+const forgetIds = () =>
+  getDb().execute(
+    sql`update activity_log set detail = (detail::jsonb - 'customerId')::json where action = 'edit_customer'`,
+  );
+const cancelled = async (o: object) =>
+  mustAct(await book({ guestName: 'เอ', phone: PHONE, ...o }), 'cancel', { by: 'guest' });
+const spend = (note: string) =>
+  ok('POST', '/expenses', { spentOn: '2027-01-05', category: 'other', amount: 50, note });
+const OTHER = { checkIn: '2027-02-10', checkOut: '2027-02-11' };
+
+describe('ลบให้หมดแม้เคยเปลี่ยนเบอร์หรือชื่อ', () => {
+  test.each(['ใหม่', 'เก่า'])(
+    'แก้โน้ตแล้วเปลี่ยนเบอร์ผ่านการจอง ประวัติแบบ%sของเบอร์เดิมหายด้วย',
+    async (kind) => {
+      let b = await mine({ guestName: 'เอ', phone: '0810000009' });
+      const oldId = b.customerId;
+      await put(oldId, { name: 'เอ', phone: '0810000009', note: 'โน้ตก่อนย้าย' });
+      if (kind === 'เก่า') await forgetIds();
+      b = await edit(b, { phone: PHONE });
+      expect(b.customerId).not.toBe(oldId);
+      await mustAct(b, 'cancel', { by: 'guest' });
+      expect((await erase(b.customerId)).status).toBe(200);
+      const left = await everything();
+      for (const secret of ['โน้ตก่อนย้าย', '"เอ"', '0810000009', PHONE])
+        expect(left).not.toContain(secret);
+    },
+  );
+
+  test('เบอร์เดิมยังมีการจองของตัวเอง ถือเป็นลูกค้าอีกคน ประวัติไม่หาย', async () => {
+    let b = await mine({ guestName: 'เอ', phone: '0810000009' });
+    await book({ ...OTHER, guestName: 'เอ', phone: '0810000009' });
+    await put(b.customerId, { name: 'เอ', phone: '0810000009', note: 'โน้ตของเบอร์เดิม' });
+    b = await edit(b, { phone: PHONE });
+    await mustAct(b, 'cancel', { by: 'guest' });
+    expect((await erase(b.customerId)).status).toBe(200);
+    const [log] = (await ok('GET', '/activity')).filter(
+      (a: { action: string }) => a.action === 'edit_customer',
+    );
+    expect(log.detail).toMatchObject({ name: 'เอ', note: { to: 'โน้ตของเบอร์เดิม' } });
+  });
+
+  test('ประวัติเก่าที่เปลี่ยนแค่ชื่อ ไล่กลับไปถึงชื่อแรกได้', async () => {
+    const b = await cancelled({ guestName: 'ชื่อแรก' });
+    await put(b.customerId, { name: 'ชื่อแรก', phone: PHONE, note: 'โน้ตยุคแรก' });
+    await put(b.customerId, { name: 'ชื่อสอง', phone: PHONE });
+    await forgetIds();
+    expect((await erase(b.customerId)).status).toBe(200);
+    const left = await everything();
+    for (const secret of ['ชื่อแรก', 'ชื่อสอง', 'โน้ตยุคแรก']) expect(left).not.toContain(secret);
+  });
+
+  test('ชื่อที่มีเครื่องหมายพิเศษไม่ค้างในประวัติ และประวัติยังเป็น JSON ที่อ่านได้', async () => {
+    const odd = 'สมมติ "เอ\\บี" ทดสอบ';
+    const b = await cancelled({ guestName: odd });
+    await spend(`ซื้อของให้ ${odd} แล้ว`);
+    expect((await erase(b.customerId)).status).toBe(200);
+    expect(await everything()).not.toMatch(/สมมติ|เอ\\|บี/);
+    const [, spent] = await ok('GET', '/activity');
+    expect(spent).toMatchObject({
+      action: 'add_expense',
+      detail: { category: 'other', amount: 50, reason: 'ซื้อของให้ ลบข้อมูลแล้ว แล้ว' },
+    });
+  });
+});
+
+describe('ลบแล้วไม่กระทบข้อความของคนอื่น', () => {
+  test('เบอร์เก่าที่ตอนนี้เป็นของลูกค้าอีกคนไม่ถูกแทน', async () => {
+    const a = await cancelled({ guestName: NAME, phone: '0810000005' });
+    await put(a.customerId, { name: NAME, phone: PHONE });
+    const b = await book({ ...OTHER, guestName: 'บี', phone: '0810000005' });
+    await edit(b, { phone: '0810000006' });
+    await book({ checkIn: '2027-02-20', checkOut: '2027-02-21', phone: '0810000005' });
+    await spend('โทรหาบี 081-000-0005 แล้ว');
+    expect((await erase(a.customerId)).status).toBe(200);
+    const after = await ok('GET', `/bookings/${b.id}`);
+    expect(after.activity[0].detail.phone).toEqual({ from: '0810000005', to: '0810000006' });
+    expect((await ok('GET', '/money?month=2027-01')).expenses[0].note).toBe(
+      'โทรหาบี 081-000-0005 แล้ว',
+    );
+    expect(await everything()).not.toContain(PHONE);
+  });
+
+  test('ชื่อเล่นซ้ำในประวัติเก่า ไม่ลามไปเบอร์และชื่อของคนชื่อซ้ำ', async () => {
+    const a = await cancelled({});
+    const twin = await book({ ...OTHER, guestName: 'เอ', phone: '0820000001' });
+    await put(twin.customerId, { name: 'เอ แซ่ตั้ง', phone: '0820000002' });
+    await put(twin.customerId, { name: 'เอ', phone: '0820000003' });
+    await put(a.customerId, { name: 'เอ', phone: PHONE, note: 'โน้ตของคนที่ลบ' });
+    await forgetIds();
+    await spend('เอ แซ่ตั้ง ฝากจ่าย โทร 0820000001 หรือ 0820000002');
+    expect((await erase(a.customerId)).status).toBe(200);
+    const left = await everything();
+    expect(left).toContain('เอ แซ่ตั้ง ฝากจ่าย โทร 0820000001 หรือ 0820000002');
+    const phones = (await ok('GET', '/activity')).map(
+      (l: { detail: { phone?: object } }) => l.detail.phone,
+    );
+    expect(phones).toContainEqual({ from: '0820000002', to: '0820000003' });
+    expect(left).not.toContain('โน้ตของคนที่ลบ');
+  });
+
+  test('ชื่อเป็นส่วนหนึ่งของชื่ออื่นไม่ถูกแทน ชื่อที่แยกได้ชัดยังถูกแทน', async () => {
+    const b = await cancelled({ guestName: 'สมชาย ใจ' });
+    const kept = ['พบสมชาย ใจดี', 'สมชาย ใจดี', 'คุณสมชาย ใจงาม', 'ถึงบ้านสมชาย ใจ'];
+    const found = ['สมชาย ใจ', 'รับคุณสมชาย ใจ', '(สมชาย  ใจ)', 'ให้ สมชาย ใจ, บี'];
+    for (const note of [...kept, ...found]) await spend(note);
+    expect((await erase(b.customerId)).status).toBe(200);
+    const notes = (await ok('GET', '/money?month=2027-01')).expenses.map(
+      (e: { note: string }) => e.note,
+    );
+    expect(notes.reverse()).toEqual([
+      ...kept,
+      'ลบข้อมูลแล้ว',
+      'รับคุณลบข้อมูลแล้ว',
+      '(ลบข้อมูลแล้ว)',
+      'ให้ ลบข้อมูลแล้ว, บี',
+    ]);
+  });
+
+  test('ชื่อเต็มซ้ำกับลูกค้าอีกคน ข้อความที่พูดถึงชื่อนั้นไม่ถูกแทน', async () => {
+    const b = await cancelled({ guestName: NAME });
+    const twin = await book({ ...OTHER, guestName: 'บี', phone: '0820000001' });
+    await edit(twin, { guestName: NAME });
+    await spend(`${NAME} ฝากซื้อน้ำแข็ง`);
+    expect((await erase(b.customerId)).status).toBe(200);
+    const after = await ok('GET', `/bookings/${twin.id}`);
+    expect(after.activity[0].detail.guestName).toEqual({ from: 'บี', to: NAME });
+    expect(await everything()).toContain(`${NAME} ฝากซื้อน้ำแข็ง`);
+  });
+});
+
+describe('เช็กของหลังลบข้อมูลลูกค้า', () => {
+  async function leftStay() {
+    await ok('POST', '/items', { name: 'พัดลม', quantity: 9, inCheck: true });
+    const [fan] = await ok('GET', '/items');
+    let b = await mustAct(await mine(), 'receive_deposit');
+    at('2027-01-20T14:00:00+07:00');
+    b = await mustAct(b, 'check_in');
+    at('2027-01-21T11:00:00+07:00');
+    b = await mustAct(b, 'check_out');
+    const note = `${NAME} ทำตก โทร ${PHONE}`;
+    const check = () =>
+      admin('POST', `/bookings/${b.id}/check`, {
+        issues: [{ itemId: fan.id, problem: 'broken', quantity: 1, note }],
+      });
+    return { b, check };
+  }
+
+  test('ฟอร์มที่เปิดค้างไว้บันทึกไม่ได้ และไม่อยู่ในรายการที่ต้องเช็ก', async () => {
+    const { b, check } = await leftStay();
+    expect((await ok('GET', '/today')).unchecked).toHaveLength(1);
+    expect((await erase(b.customerId)).status).toBe(200);
+    expect(await check()).toMatchObject({
+      status: 409,
+      body: { error: { message: 'รายการนี้ลบข้อมูลลูกค้าไปแล้ว แก้ไม่ได้' } },
+    });
+    expect((await ok('GET', '/today')).unchecked).toEqual([]);
+    expect(await ok('GET', '/repairs')).toEqual([]);
+    expect(await everything()).not.toMatch(new RegExp(`${NAME}|${PHONE}`));
+  });
+
+  test('กดลบกับบันทึกเช็กของพร้อมกัน ไม่ว่าใครถึงก่อนก็ไม่เหลือชื่อหรือเบอร์', async () => {
+    const { b, check } = await leftStay();
+    const [erased] = await Promise.all([erase(b.customerId), check(), check(), check()]);
+    expect(erased.status).toBe(200);
+    expect(await everything()).not.toMatch(new RegExp(`${NAME}|${PHONE}`));
+  });
+});

@@ -12,7 +12,7 @@ import {
   waterReports,
 } from '@rkn/db/schema';
 import { ERASED_NAME, eraseBlocker } from '@rkn/shared';
-import { and, desc, eq, inArray, ne, notExists, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { selectBookings } from './bookings.ts';
 import type { Context } from './context.ts';
 import { findCustomer } from './customers.ts';
@@ -20,7 +20,6 @@ import { type Guard, logActivity, runBatch, sweep } from './db.ts';
 import { AppError } from './http.ts';
 
 type Transaction = Parameters<Guard>[0];
-type Detail = Record<string, unknown>;
 
 /** ข้อความในประวัติ มีทั้งแบบค่าเดียว และแบบเปลี่ยนจากอะไรเป็นอะไร { from, to } */
 const textsIn = (value: unknown): string[] =>
@@ -41,6 +40,10 @@ const FREE_TEXT = [
   [waterReports, waterReports.note],
 ] as const;
 
+// ใช้ทั้งใน PostgreSQL (หาแถว) และ JavaScript (แทนข้อความในประวัติ) จึงเขียนเฉพาะแบบที่สองฝั่งเข้าใจตรงกัน
+const LETTER = '[a-zA-Z0-9ก-๙]';
+const TITLE = '(?:คุณ|นาย|นาง|นางสาว|พี่|น้อง)';
+
 /** เบอร์เดียวกันแม้เว้นวรรค มีขีด หรือขึ้นต้นด้วย +66 */
 function phonePattern(phone: string): string {
   const digits = phone.replace(/\D/g, '');
@@ -48,11 +51,18 @@ function phonePattern(phone: string): string {
   const first = digits.startsWith('0') ? '(?:0|\\+?66[ .-]?)' : digits.slice(0, 1);
   return `(?<!\\d)${first}[ .-]?${rest}(?!\\d)`;
 }
-const namePattern = (name: string) =>
-  name
+
+/**
+ * ชื่อที่ติดกับตัวอักษรอื่นไม่นับ ยกเว้นคำนำหน้า เพราะแยกไม่ได้ว่า "สมชาย ใจ" กับ "สมชาย ใจดี" เป็นคนเดียวกันไหม
+ * เลือกปล่อยไว้ให้คนตรวจเอง ดีกว่าแก้ข้อความของคนอื่นแล้วเอากลับมาไม่ได้
+ */
+function namePattern(name: string): string {
+  const words = name
+    .trim()
     .split(/\s+/)
-    .map((word) => word.replace(/[^\p{L}\p{M}\p{N}]/gu, '\\$&'))
-    .join('\\s+');
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return `(?:(?<!${LETTER})|(?<=${TITLE}))${words.join('\\s+')}(?!${LETTER})`;
+}
 
 /** ชื่อคำเดียว เช่น "น้ำ" ไม่ค้น เพราะจะไปลบคำธรรมดาในข้อความอื่น */
 const isFullName = (name: string) => /\S\s+\S/.test(name);
@@ -81,20 +91,14 @@ export async function eraseCustomer({ db, user, now }: Context, id: number, phon
         .select({ detail: activityLog.detail })
         .from(activityLog)
         .where(inArray(activityLog.bookingId, bookingIds));
+      // ต้องอ่านก่อนลบเบอร์เก่า ประวัติของเบอร์เก่าก็เป็นของลูกค้าคนนี้
+      const people = await loadPeople(tx);
       const old = await removeOldPhones(
         tx,
         id,
         logs.flatMap((l) => textsIn(l.detail.phone)),
       );
-      const names = new Set([
-        customer.name,
-        ...old.map((c) => c.name),
-        ...own.map((b) => b.guestName),
-        ...logs.flatMap((l) => textsIn(l.detail.guestName)),
-      ]);
-      const phones = new Set([phone, ...old.map((c) => c.phone)]);
-      // เพิ่มชื่อและเบอร์เก่าที่เจอในประวัติลงใน names กับ phones ด้วย
-      await eraseEditLogs(tx, id, names, phones);
+      const past = await eraseEditLogs(tx, id, new Set([id, ...old.map((c) => c.id)]), people);
       await eraseBookings(tx, id, bookingIds, now);
       await tx
         .update(customers)
@@ -107,10 +111,19 @@ export async function eraseCustomer({ db, user, now }: Context, id: number, phon
           erasedAt: now,
         })
         .where(eq(customers.id, id));
-      await eraseMentions(tx, [
-        ...[...phones].map(phonePattern),
-        ...[...names].filter(isFullName).map(namePattern),
-      ]);
+      await eraseMentions(
+        tx,
+        await notUsedByOthers(tx, id, {
+          phones: [phone, ...old.map((c) => c.phone), ...past.phones],
+          names: [
+            customer.name,
+            ...old.map((c) => c.name),
+            ...own.map((b) => b.guestName),
+            ...logs.flatMap((l) => textsIn(l.detail.guestName)),
+            ...past.names,
+          ].filter(isFullName),
+        }),
+      );
     },
     // เก็บเลขลูกค้าไว้ ถ้ากู้ไฟล์สำรองเก่าจะได้รู้ว่าต้องลบใครซ้ำ
     logActivity(db, {
@@ -141,35 +154,74 @@ const removeOldPhones = (tx: Transaction, id: number, phones: string[]) =>
         ),
       ),
     )
-    .returning({ name: customers.name, phone: customers.phone });
+    .returning({ id: customers.id, name: customers.name, phone: customers.phone });
+
+/** ชื่อและเบอร์ของลูกค้า ณ เวลาที่ไล่ประวัติย้อนไปถึง names มีหลายชื่อเมื่อไม่แน่ใจว่าตอนนั้นชื่ออะไร */
+interface Person {
+  id: number;
+  createdAt: number;
+  names: Set<string>;
+  phone: string;
+}
+
+async function loadPeople(tx: Transaction): Promise<Person[]> {
+  const rows = await tx
+    .select({
+      id: customers.id,
+      createdAt: customers.createdAt,
+      name: customers.name,
+      phone: customers.phone,
+    })
+    .from(customers)
+    .where(isNull(customers.erasedAt));
+  return rows.map(({ name, ...c }) => ({ ...c, names: new Set([name]) }));
+}
+
+/** ค่าก่อนและหลังแก้ ช่องที่ไม่ได้แก้จดไว้เป็นค่าเดียวหรือไม่จดเลย */
+const changeOf = (value: unknown): { from: string; to: string } | null =>
+  value && typeof value === 'object' ? (value as { from: string; to: string }) : null;
 
 /**
- * ประวัติการแก้ข้อมูลลูกค้า ของเก่าไม่ได้จดเลขลูกค้าไว้ ต้องหาจากชื่อหรือเบอร์
- * ไล่จากใหม่ไปเก่า เจอว่าเปลี่ยนมาจากชื่อหรือเบอร์ไหนก็ใช้หารายการที่เก่ากว่าต่อ
- * ชื่อซ้ำกับลูกค้าคนอื่น รายละเอียดของคนนั้นจะหายไปด้วย ยอมได้เพราะดีกว่าลบไม่หมด
+ * ลบรายละเอียดในประวัติการแก้ข้อมูลลูกค้า คืนชื่อและเบอร์เก่าที่แน่ใจว่าเป็นของลูกค้าคนนี้
+ *
+ * ประวัติเก่าไม่ได้จดเลขลูกค้าไว้ จึงไล่จากใหม่ไปเก่าพร้อมกันทุกคน ว่าตอนนั้นใครใช้ชื่อหรือเบอร์นั้นอยู่
+ * เบอร์ซ้ำกันไม่ได้จึงรู้ตัวแน่ ส่วนรายการที่มีแค่ชื่อและชื่อซ้ำกันหลายคน ลบรายละเอียดเพราะดีกว่าลบไม่หมด
+ * แต่ไม่เอาชื่อในนั้นไปค้นที่อื่นต่อ เพราะอาจเป็นของอีกคน
  */
-async function eraseEditLogs(tx: Transaction, id: number, names: Set<string>, phones: Set<string>) {
+async function eraseEditLogs(tx: Transaction, id: number, own: Set<number>, people: Person[]) {
   const edits = await tx
-    .select({ id: activityLog.id, detail: activityLog.detail })
+    .select({ id: activityLog.id, at: activityLog.at, detail: activityLog.detail })
     .from(activityLog)
     .where(eq(activityLog.action, 'edit_customer'))
     .orderBy(desc(activityLog.id));
-  const isOwn = (detail: Detail) =>
-    detail.customerId === undefined
-      ? textsIn(detail.name).some((n) => names.has(n)) ||
-        textsIn(detail.phone).some((p) => phones.has(p))
-      : detail.customerId === id;
   const found: number[] = [];
-  for (const { id: logId, detail } of edits) {
-    if (!isOwn(detail)) continue;
+  const names: string[] = [];
+  const phones: string[] = [];
+  for (const { id: logId, at, detail } of edits) {
+    const name = changeOf(detail.name);
+    const phone = changeOf(detail.phone);
+    const nameAfter = name ? name.to : String(detail.name);
+    const owners = people.filter((p) => {
+      if (detail.customerId !== undefined) return p.id === detail.customerId;
+      if (p.createdAt > at) return false;
+      return phone ? p.phone === phone.to : p.names.has(nameAfter);
+    });
+    const certain = owners.length === 1;
+    for (const p of owners) {
+      if (name) p.names = new Set(certain ? [name.from] : [...p.names, name.from]);
+      if (phone) p.phone = phone.from;
+    }
+    if (!owners.some((p) => own.has(p.id))) continue;
     found.push(logId);
-    for (const name of textsIn(detail.name)) names.add(name);
-    for (const phone of textsIn(detail.phone)) phones.add(phone);
+    if (!certain) continue;
+    names.push(...textsIn(detail.name));
+    phones.push(...textsIn(detail.phone));
   }
   await tx
     .update(activityLog)
     .set({ detail: { customerId: id } })
     .where(inArray(activityLog.id, found));
+  return { names, phones };
 }
 
 async function eraseBookings(tx: Transaction, id: number, bookingIds: string[], now: number) {
@@ -206,14 +258,60 @@ async function eraseBookings(tx: Transaction, id: number, bookingIds: string[], 
     .where(inArray(activityLog.bookingId, bookingIds));
 }
 
+/** เบอร์เปลี่ยนมือหรือชื่อซ้ำกับลูกค้าอีกคน ข้อความที่พูดถึงอาจหมายถึงคนนั้น จึงไม่แทนให้ คืนรูปแบบที่ใช้ค้น */
+async function notUsedByOthers(
+  tx: Transaction,
+  id: number,
+  { names, phones }: { names: string[]; phones: string[] },
+): Promise<string> {
+  const others = await tx
+    .select({ name: customers.name, phone: customers.phone })
+    .from(customers)
+    .where(
+      and(
+        ne(customers.id, id),
+        or(inArray(customers.name, names), inArray(customers.phone, phones)),
+      ),
+    );
+  const guests = await tx
+    .select({ name: bookings.guestName })
+    .from(bookings)
+    .where(and(ne(bookings.customerId, id), inArray(bookings.guestName, names)));
+  const taken = new Set([
+    ...others.flatMap((c) => [c.name, c.phone]),
+    ...guests.map((b) => b.name),
+  ]);
+  const free = (list: string[]) => [...new Set(list)].filter((text) => !taken.has(text));
+  return [...free(phones).map(phonePattern), ...free(names).map(namePattern)].join('|');
+}
+
+/** แทนเฉพาะค่าที่เป็นข้อความ ชื่อช่อง ตัวเลข และลำดับอยู่เหมือนเดิม */
+function replaceIn(value: unknown, pattern: RegExp): unknown {
+  if (typeof value === 'string') return value.replace(pattern, ERASED_NAME);
+  if (Array.isArray(value)) return value.map((v) => replaceIn(v, pattern));
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceIn(v, pattern)]));
+}
+
 /** ชื่อและเบอร์ที่มีคนพิมพ์ไว้ที่อื่น เช่น โน้ตรายจ่าย เหตุผลปิดวัน หรือโน้ตของลูกค้าอีกคน */
-async function eraseMentions(tx: Transaction, patterns: string[]) {
-  const pattern = patterns.join('|');
+async function eraseMentions(tx: Transaction, pattern: string) {
   for (const [table, column] of FREE_TEXT)
     await tx.execute(sql`update ${table}
       set ${sql.identifier(column.name)} = regexp_replace(${column}, ${pattern}, ${ERASED_NAME}, 'g')
       where ${column} ~ ${pattern}`);
-  await tx.execute(sql`update ${activityLog}
-    set detail = regexp_replace(detail::text, ${pattern}, ${ERASED_NAME}, 'g')::json
-    where detail::text ~ ${pattern}`);
+  // ค้นใน JSON ทั้งก้อนไม่ได้ เครื่องหมาย " และ \ ในนั้นเขียนไม่เหมือนที่คนพิมพ์ จึงต้องดูทีละค่า
+  const logs = await tx
+    .select({ id: activityLog.id, detail: activityLog.detail })
+    .from(activityLog)
+    .where(
+      sql`exists (select 1 from jsonb_path_query(${activityLog.detail}::jsonb, '$.**') as part (value)
+        where jsonb_typeof(value) = 'string' and value #>> '{}' ~ ${pattern})`,
+    );
+  const cleaned = logs.map((l) => ({
+    id: l.id,
+    detail: replaceIn(l.detail, new RegExp(pattern, 'g')),
+  }));
+  await tx.execute(sql`update ${activityLog} set detail = cleaned.detail
+    from json_to_recordset(${JSON.stringify(cleaned)}::json) as cleaned (id int, detail json)
+    where ${activityLog.id} = cleaned.id`);
 }

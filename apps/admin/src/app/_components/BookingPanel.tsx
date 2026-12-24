@@ -312,7 +312,8 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
   const { version } = b;
   const late = hasLateMoney(b);
   const refundable = can('pay_refund') && needsRefund(b);
-  const toCheck = b.status === 'checked_out' && !b.check && items.data?.some((i) => i.inCheck);
+  const toCheck =
+    b.status === 'checked_out' && !b.check && !b.erased && items.data?.some((i) => i.inCheck);
   const checkStay = { label: 'เช็กของ', href: `/bookings/${b.id}/check` };
   const unpaid = b.status === 'checked_out' && b.balance > 0 && !b.erased;
   // ขั้นต่อไปของรายการนี้เป็นปุ่มหลักปุ่มเดียว โอนช้ามี 3 ทางให้เลือกเท่ากัน จึงไม่มีปุ่มหลัก
