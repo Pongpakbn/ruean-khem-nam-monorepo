@@ -19,6 +19,8 @@ export function getDb(): Db {
   });
   // ฐานข้อมูลรีสตาร์ตแล้วการเชื่อมต่อที่ว่างอยู่หลุด ถ้าไม่รับไว้ทั้งเว็บจะล่ม
   pool.on('error', (error) => console.error('การเชื่อมต่อฐานข้อมูลหลุด', error.message));
+  // ตัวที่กำลังทำงานอยู่ pool ไม่ได้รับไว้ให้ คำขอนั้นได้ error จากคำสั่งที่ค้างอยู่แล้ว
+  pool.on('connect', (client) => client.on('error', () => {}));
   database = drizzle(pool);
   return database;
 }
@@ -67,7 +69,7 @@ export type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type Guard = (tx: Transaction) => Promise<void>;
 
 /** เลขอะไรก็ได้ ขอให้ทุกการเขียนใช้เลขเดียวกัน */
-const WRITE_LOCK = 4141;
+export const WRITE_LOCK = 4141;
 
 /**
  * รันทุกคำสั่งใน transaction เดียว ผิดข้อเดียวถอยทั้งหมด

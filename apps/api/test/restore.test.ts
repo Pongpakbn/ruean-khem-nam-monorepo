@@ -474,6 +474,46 @@ describe('รายการหาย เสีย หรือลบซ้ำ�
   });
 });
 
+describe('กู้ขณะที่ API ยังเปิดอยู่', () => {
+  /** ฐานข้อมูลที่กำลังเตรียมเกิดขึ้นแล้ว แปลว่าอ่านรายการลบไปแล้วและยังไม่สลับ */
+  const preparing = () =>
+    vi.waitFor(
+      async () => {
+        const { rowCount } = await getDb().execute(
+          sql`select 1 from pg_database where datname = current_database() || '_restore'`,
+        );
+        expect(rowCount).toBe(1);
+      },
+      { timeout: 10_000, interval: 5 },
+    );
+
+  test('มีคนลบลูกค้าหรือล้างข้อความกลางทาง ถ้าระบบบอกว่าสำเร็จ ข้อมูลต้องไม่กลับมา', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const b = await cancel(await mine());
+    await ok('POST', '/expenses', {
+      ...{ spentOn: '2027-01-05', category: 'other', amount: 90, note: 'ให้น้องแดง' },
+    });
+    const { rows } = await ok('GET', '/texts?q=แดง');
+    const { source, id, stamp } = rows[0];
+    const file = await backup(url, 'rkn', folder);
+    await mkdir(backupFolder(), { recursive: true });
+    await writeFile(list, '{"version":1,"entries":[]}');
+
+    const restoring = restoreBackup(url, file);
+    await preparing();
+    const [erased, cleared] = await Promise.all([
+      admin('POST', `/customers/${b.customerId}/erase`, { phone: PHONE, others: [] }),
+      admin('POST', '/texts/clear', { source, id, stamp }),
+    ]);
+    await restoring;
+    expect((await ok('GET', `/bookings/${b.id}`)).erased).toBe(erased.status === 200);
+    expect((await ok('GET', '/texts?q=แดง')).rows).toHaveLength(cleared.status === 200 ? 0 : 1);
+    // กู้เสร็จแล้วลบได้ตามปกติ
+    if (erased.status !== 200) await erase(b.customerId);
+    expect(await everything()).not.toContain(NAME);
+  });
+});
+
 /** rclone จำลอง ปลายทางเป็นโฟลเดอร์ในเครื่อง ชื่อ away: */
 async function fakeRclone() {
   const away = join(folder, 'away');
