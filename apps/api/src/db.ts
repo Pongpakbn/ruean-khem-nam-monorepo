@@ -30,7 +30,7 @@ export function sweep(now: number): SQL[] {
     sql`insert into activity_log (at, actor, action, booking_id, detail)
       select ${now}::bigint, 'system', 'expire', id, '{}'::json from bookings where ${due}`,
     sql`delete from nights where booking_id in (select id from bookings where ${due})`,
-    sql`update bookings set status = 'expired', hold_expires_at = null,
+    sql`update bookings set status = 'expired', expired_at = hold_expires_at, hold_expires_at = null,
       version = version + 1, updated_at = ${now} where ${due}`,
   ];
 }
@@ -59,7 +59,12 @@ function violated(error: unknown): string | undefined {
 const RULES: Record<string, string> = {
   customers_phone_unique: 'เบอร์นี้เป็นของลูกค้าอีกคนแล้ว',
   item_checks_pkey: 'การจองนี้เช็กของไปแล้ว',
+  bookings_web_open: 'ลูกค้าคนนี้มีการจองบนเว็บที่ยังไม่จบอยู่แล้ว จัดการรายการนั้นก่อน',
 };
+
+type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
+/** ด่านที่ต้องตรวจหลังได้คิวเขียนแล้ว ตรวจก่อนหน้านั้นคนที่กดพร้อมกันจะหลุดไปได้ โยน AppError ถ้าไม่ผ่าน */
+export type Guard = (tx: Transaction) => Promise<void>;
 
 /** เลขอะไรก็ได้ ขอให้ทุกการเขียนใช้เลขเดียวกัน */
 const WRITE_LOCK = 4141;
@@ -73,13 +78,13 @@ const WRITE_LOCK = 4141;
  */
 export async function runBatch(
   db: Db,
-  statements: readonly SQLWrapper[],
+  statements: readonly (SQLWrapper | Guard)[],
   wantedNights: string[] = [],
 ) {
   try {
     await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(${WRITE_LOCK})`);
-      for (const statement of statements) await tx.execute(statement);
+      for (const s of statements) await (typeof s === 'function' ? s(tx) : tx.execute(s));
     });
   } catch (error) {
     const rule = violated(error);
@@ -106,7 +111,7 @@ export async function expireHolds(db: Db, now: number) {
   if (due) await runBatch(db, sweep(now));
 }
 
-async function takenAmong(db: Db, list: string[]): Promise<string[]> {
+export async function takenAmong(db: Db, list: string[]): Promise<string[]> {
   if (list.length === 0) return [];
   const rows = await db
     .select({ night: nights.night })
@@ -122,7 +127,8 @@ export async function loadSettings(db: Db): Promise<Settings> {
     sql`select key, value from settings`,
   );
   const saved = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  return settingsSchema.parse({ ...DEFAULT_SETTINGS, ...saved });
+  // ข้ามค่าที่ไม่รู้จัก ถอยกลับไปใช้โปรแกรมรุ่นก่อนแล้วเจอค่าของรุ่นใหม่ ระบบต้องยังจองได้
+  return settingsSchema.strip().parse({ ...DEFAULT_SETTINGS, ...saved });
 }
 
 export async function loadHolidays(db: Db, from: string, to: string): Promise<Set<string>> {

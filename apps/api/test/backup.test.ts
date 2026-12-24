@@ -1,10 +1,15 @@
+import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { backup, restore } from '@rkn/db/backup';
+import { backup, migrateTo, restore, upgradeDatabase } from '@rkn/db/backup';
+import { appliedMigration } from '@rkn/db/migrate';
 import { sql } from 'drizzle-orm';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import pg from 'pg';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { getDb } from '../src/db.ts';
 import { admin, book, booking, mustAct, upload } from './client.ts';
 
@@ -82,4 +87,76 @@ test('ไฟล์เสีย ไฟล์ไม่ครบ หรือไม
   );
   expect(left.rows).toEqual([]);
   expect((await readdir(folder)).filter((f) => f.endsWith('.part'))).toEqual([]);
+});
+
+describe('อัปเดตโปรแกรมที่ต้องปรับตาราง', () => {
+  /** รุ่นก่อนเปลี่ยนมัดจำเป็นยอดเดียว รุ่นถัดไปลบค่าตั้ง depositPercent */
+  const OLD = 1798021828995;
+  const oldUrl = new URL(url);
+  oldUrl.pathname = '/rkn_upgrade_test';
+  const old = oldUrl.href;
+
+  async function run(target: string, text: string) {
+    const client = new pg.Client({ connectionString: target });
+    await client.connect();
+    try {
+      return (await client.query(text)).rows;
+    } finally {
+      await client.end();
+    }
+  }
+  const drop = () => run(url, 'drop database if exists rkn_upgrade_test with (force)');
+  const percent = () => run(old, "select value from settings where key = 'depositPercent'");
+
+  beforeEach(async () => {
+    await drop();
+    await run(url, 'create database rkn_upgrade_test');
+  });
+  afterEach(async () => {
+    await drop();
+  });
+  const fillOld = async () => {
+    await migrateTo(old, OLD);
+    await run(old, "insert into settings (key, value) values ('depositPercent', '30')");
+  };
+
+  test('สำรองข้อมูลก่อนปรับตาราง และกู้ไฟล์นั้นกลับมาได้', async () => {
+    await fillOld();
+    const file = await upgradeDatabase(old, folder);
+    expect(await percent()).toEqual([]);
+    expect(gunzipSync(await readFile(String(file))).toString()).toContain('depositPercent\t30');
+    // รุ่นตรงกันแล้วไม่ต้องสำรองซ้ำทุกครั้งที่เปิด
+    expect(await upgradeDatabase(old, folder)).toBeNull();
+    await restore(old, String(file));
+    expect(await appliedMigration(old)).toBe(await appliedMigration(url));
+  });
+
+  test('ฐานข้อมูลใหม่ที่ยังว่าง สร้างตารางได้โดยไม่มีไฟล์สำรองเปล่า', async () => {
+    expect(await appliedMigration(old)).toBeNull();
+    expect(await upgradeDatabase(old, folder)).toBeNull();
+    expect(await appliedMigration(old)).toBe(await appliedMigration(url));
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test('สำรองไม่สำเร็จ ต้องไม่ปรับตาราง', async () => {
+    await fillOld();
+    const notFolder = join(folder, 'file');
+    await writeFile(notFolder, '');
+    await expect(upgradeDatabase(old, notFolder)).rejects.toThrow();
+    expect(await appliedMigration(old)).toBe(OLD);
+    expect(await percent()).toEqual([{ value: 30 }]);
+  });
+
+  test('คำสั่ง pnpm db:backup สำรองอย่างเดียว ไม่ปรับตาราง', async () => {
+    await fillOld();
+    const script = fileURLToPath(
+      new URL('../../../packages/db/scripts/backup.ts', import.meta.url),
+    );
+    await promisify(execFile)(process.execPath, [script], {
+      cwd: folder,
+      env: { ...process.env, DATABASE_URL: old },
+    });
+    expect(await readdir(join(folder, 'backups'))).toHaveLength(1);
+    expect(await appliedMigration(old)).toBe(OLD);
+  });
 });

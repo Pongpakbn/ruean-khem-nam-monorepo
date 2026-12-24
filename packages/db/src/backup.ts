@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import pg from 'pg';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
-import { MIGRATIONS, migrateDatabase } from './migrate.ts';
+import { appliedMigration, latestMigration, MIGRATIONS, migrateDatabase } from './migrate.ts';
 
 const HEADER = '-- rkn backup v1 migration ';
 const END = '-- end';
@@ -74,6 +74,18 @@ export async function backup(url: string, prefix = 'rkn', folder = 'backups'): P
   return file;
 }
 
+/**
+ * ปรับตารางเป็นรุ่นปัจจุบัน ถ้ามีข้อมูลอยู่แล้วสำรองไว้ก่อน สำรองไม่ได้ก็ไม่ปรับ
+ * คืนชื่อไฟล์สำรอง หรือ null ถ้าไม่มีอะไรต้องสำรอง
+ */
+export async function upgradeDatabase(url: string, folder?: string): Promise<string | null> {
+  const applied = await appliedMigration(url);
+  const behind = applied !== null && applied < (await latestMigration());
+  const file = behind ? await backup(url, 'before-update', folder) : null;
+  await migrateDatabase(url);
+  return file;
+}
+
 /** แบ่งทีละบรรทัดจากไบต์ ข้อความลูกค้าอาจมีอักขระที่ตัวแบ่งบรรทัดทั่วไปเข้าใจผิด */
 function lines() {
   let rest: Buffer[] = [];
@@ -96,7 +108,7 @@ function lines() {
 }
 
 /** ตารางของรุ่นที่สำรองไว้ แล้วค่อยปรับเป็นรุ่นปัจจุบันหลังใส่ข้อมูล */
-async function migrateTo(url: string, version: number) {
+export async function migrateTo(url: string, version: number) {
   const folder = await mkdtemp(join(tmpdir(), 'rkn-migrations-'));
   try {
     await cp(MIGRATIONS, folder, { recursive: true });

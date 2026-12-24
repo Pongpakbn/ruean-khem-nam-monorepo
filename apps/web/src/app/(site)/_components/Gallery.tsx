@@ -19,30 +19,52 @@ const PHOTOS: [StaticImageData, string][] = [
   [front, 'ระเบียงหน้าบ้าน'],
 ];
 
-/** ความกว้างที่แสดงจริง มือถือครอบเป็น 4:5 กว้าง 86vw คอมสูงไม่เกิน 600px */
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** ความกว้างที่แสดงจริง มือถือครอบเป็น 4:5 กว้าง 84vw คอมสูงไม่เกิน 560px */
 const sizesOf = ({ width, height }: StaticImageData) => {
   const ratio = width / height;
-  return `(max-width: 600px) ${Math.ceil(Math.max(86, 107.5 * ratio))}vw, ${Math.ceil(600 * ratio)}px`;
+  return `(max-width: 600px) ${Math.ceil(Math.max(84, 105 * ratio))}vw, ${Math.ceil(560 * ratio)}px`;
 };
 
 /** รูปบ้านพัก ต่อท้ายด้วยรูปที่อัปโหลดในหน้าตั้งค่า */
 export function Gallery({ uploaded }: { uploaded: SitePhoto[] }) {
   const track = useRef<HTMLDivElement>(null);
-  // สุดแถบแล้วปุ่มฝั่งนั้นต้องกดไม่ได้
-  const [edge, setEdge] = useState({ start: true, end: false });
+  const total = PHOTOS.length + uploaded.length;
+  // สุดแถบแล้วปุ่มฝั่งนั้นต้องกดไม่ได้ พร้อมเลขลำดับภาพปัจจุบัน
+  const [nav, setNav] = useState({ start: true, end: false, current: 1 });
+
   const measure = () => {
     const el = track.current;
     if (!el) return;
     const start = el.scrollLeft < 4;
     const end = el.scrollLeft > el.scrollWidth - el.clientWidth - 4;
-    setEdge((old) => (old.start === start && old.end === end ? old : { start, end }));
+    const all = [...el.children] as HTMLElement[];
+    const firstLeft = all[0]?.offsetLeft ?? 0;
+    let closest = 0;
+    let minGap = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < all.length; i++) {
+      const gap = Math.abs((all[i]?.offsetLeft ?? 0) - firstLeft - el.scrollLeft);
+      if (gap < minGap) {
+        minGap = gap;
+        closest = i;
+      }
+    }
+    const current = closest + 1;
+    setNav((old) =>
+      old.start === start && old.end === end && old.current === current
+        ? old
+        : { start, end, current },
+    );
   };
+
   useEffect(() => {
     if (!track.current) return;
     const observer = new ResizeObserver(measure);
     observer.observe(track.current);
     return () => observer.disconnect();
   }, []);
+
   const go = (by: number) => {
     const el = track.current;
     if (!el) return;
@@ -54,14 +76,16 @@ export function Gallery({ uploaded }: { uploaded: SitePhoto[] }) {
     const next = Math.max(0, Math.min(lefts.length - 1, now + by));
     el.scrollTo({ left: lefts[next] });
   };
+
   const keys = (e: KeyboardEvent) => {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!by) return;
     e.preventDefault();
     go(by);
   };
+
   return (
-    <div className="grid gap-stack-md">
+    <div className="grid gap-stack-lg">
       {/* biome-ignore lint/a11y/useSemanticElements: แถบรูปที่เลื่อนได้ */}
       <div
         className="track wds-focus-ring"
@@ -73,42 +97,57 @@ export function Gallery({ uploaded }: { uploaded: SitePhoto[] }) {
         onKeyDown={keys}
         onScroll={measure}
       >
-        {PHOTOS.map(([image, text]) => (
+        {PHOTOS.map(([image, text], i) => (
           <figure key={image.src}>
-            <Image src={image} alt={text} sizes={sizesOf(image)} />
-            <figcaption className="pt-inset-sm text-body-sm text-text-secondary">{text}</figcaption>
+            <div className="frame">
+              <Image src={image} alt={text} sizes={sizesOf(image)} />
+            </div>
+            <figcaption className="text-body-sm text-text-secondary">
+              <span className="track-idx" aria-hidden="true">
+                {pad(i + 1)}
+              </span>
+              <span>{text}</span>
+            </figcaption>
           </figure>
         ))}
-        {uploaded.map((p) => (
+        {uploaded.map((p, i) => (
           <figure key={p.id}>
-            <img src={`/api/photos/${p.id}`} alt={p.caption || 'รูปที่พัก'} loading="lazy" />
-            {p.caption && (
-              <figcaption className="pt-inset-sm text-body-sm text-text-secondary">
-                {p.caption}
-              </figcaption>
-            )}
+            <div className="frame">
+              <img src={`/api/photos/${p.id}`} alt={p.caption || 'รูปที่พัก'} loading="lazy" />
+            </div>
+            <figcaption className="text-body-sm text-text-secondary">
+              <span className="track-idx" aria-hidden="true">
+                {pad(PHOTOS.length + i + 1)}
+              </span>
+              <span>{p.caption || 'ภาพบรรยากาศจากที่พัก'}</span>
+            </figcaption>
           </figure>
         ))}
       </div>
       <div className="band flex flex-wrap items-center justify-between gap-inline-md">
         <p className="text-body-sm text-text-secondary">
-          รูปถ่ายจากที่จริง ใช้ AI ปรับแสงบางรูปให้เป็นช่วงเช้า
+          รูปถ่ายจากที่จริง · ใช้ AI ปรับแสงบางรูปให้เป็นช่วงเช้า
         </p>
-        <div className="flex gap-inline-sm">
-          <IconButton
-            variant="secondary"
-            label="รูปก่อนหน้า"
-            icon={<ChevronLeftIcon />}
-            disabled={edge.start}
-            onClick={() => go(-1)}
-          />
-          <IconButton
-            variant="secondary"
-            label="รูปถัดไป"
-            icon={<ChevronRightIcon />}
-            disabled={edge.end}
-            onClick={() => go(1)}
-          />
+        <div className="flex items-center gap-inline-md">
+          <span className="wabi-en text-body-md text-text-muted tabular-nums" aria-live="polite">
+            {pad(nav.current)} / {pad(total)}
+          </span>
+          <div className="flex gap-inline-sm">
+            <IconButton
+              variant="secondary"
+              label="รูปก่อนหน้า"
+              icon={<ChevronLeftIcon />}
+              disabled={nav.start}
+              onClick={() => go(-1)}
+            />
+            <IconButton
+              variant="secondary"
+              label="รูปถัดไป"
+              icon={<ChevronRightIcon />}
+              disabled={nav.end}
+              onClick={() => go(1)}
+            />
+          </div>
         </div>
       </div>
     </div>

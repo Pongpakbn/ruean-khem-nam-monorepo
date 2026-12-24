@@ -18,6 +18,7 @@ import {
   type BookingDetail,
   type BookingStatus,
   hasLateMoney,
+  hasLateSlip,
   METHOD_LABEL,
   needsRefund,
   PAYMENT_LABEL,
@@ -63,6 +64,7 @@ import {
   StatusBadge,
   TextLink,
   Waiting,
+  WebBadge,
 } from './ui';
 
 /** เงินทุกก้อนของการจองนี้ กดผิดถอยได้ทีละรายการจากล่าสุด */
@@ -113,6 +115,7 @@ function Payments({
 }
 
 const REFUNDED = 'คืนเงินแล้ว';
+const REJECTED = 'กลับไปรอมัดจำ เริ่มนับเวลาใหม่แล้ว';
 const PROBLEM = { missing: 'หาย', broken: 'เสีย' };
 function StayCheckResult({ b }: { b: BookingDetail }) {
   if (!b.check) return null;
@@ -169,12 +172,20 @@ function noticeOf(b: BookingDetail, now: number) {
   if (b.status === 'pending_review')
     return (
       <Alert tone="warning" title={`รอตรวจสลิป ${baht(b.deposit)}`}>
+        {b.slipAt !== null && `แนบเมื่อ ${dateTime(b.slipAt)} `}
         เช็กยอดเข้าบัญชีแล้วกดรับมัดจำ วันยังกันไว้ให้จนกว่าจะตรวจ
+        {b.source === 'web' && ' ถ้าไม่พบเงิน โทรหาลูกค้าก่อน'}
+      </Alert>
+    );
+  if (hasLateSlip(b))
+    return (
+      <Alert tone="warning" title={`แนบสลิปหลังวันหลุดไปแล้ว ${baht(b.deposit)}`}>
+        เช็กยอดเข้าบัญชี ถ้าพบเงินให้กด “ลูกค้าโอนมาแล้ว” แล้วโทรหาลูกค้าเพื่อย้ายวันหรือคืนเงิน
       </Alert>
     );
   if (hasLateMoney(b))
     return (
-      <Alert tone="warning" title={`ลูกค้าโอนมาหลังหมดเวลา ${baht(b.paid)}`}>
+      <Alert tone="warning" title={`ลูกค้าโอนมาหลังวันหลุดไปแล้ว ${baht(b.paid)}`}>
         ถ้าวันเดิมยังว่างให้กดนำกลับมา ถ้ามีคนจองไปแล้วให้ย้ายไปวันอื่นหรือคืนเงิน
       </Alert>
     );
@@ -375,19 +386,50 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
           {REFUNDED}
         </Button>
       )}
-      {can('reject_slip') && (
-        <Button
-          {...other}
-          disabled={act.isPending}
-          onClick={() => send({ action: 'reject_slip', version }, 'กลับไปรอมัดจำ เริ่มนับเวลาใหม่แล้ว')}
-        >
-          สลิปไม่ถูก
-        </Button>
-      )}
+      {can('reject_slip') &&
+        (b.source === 'web' ? (
+          // ลูกค้าเว็บไม่ได้คุยกับเรามาก่อน กดโดยไม่บอก วันจะหลุดทั้งที่ลูกค้าคิดว่าจองสำเร็จแล้ว
+          <ConfirmButton
+            {...other}
+            size="md"
+            title="ติดต่อลูกค้าแล้วหรือยัง"
+            description="กดแล้วลูกค้าต้องแนบสลิปใหม่ ถ้าไม่แนบทันเวลา วันจะกลับมาว่างเอง โทรบอกลูกค้าก่อนกด ถ้าโทรไม่ติดให้รอไว้ก่อน"
+            confirm="ติดต่อแล้ว ให้แนบใหม่"
+            onConfirm={() =>
+              act.mutateAsync({ action: 'reject_slip', version }).then(() => done(REJECTED))
+            }
+          >
+            สลิปไม่ถูก
+          </ConfirmButton>
+        ) : (
+          <Button
+            {...other}
+            disabled={act.isPending}
+            onClick={() => send({ action: 'reject_slip', version }, REJECTED)}
+          >
+            สลิปไม่ถูก
+          </Button>
+        ))}
       {can('receive_late') && !late && (
         <Button {...other} onClick={() => setAsking('receive_late')}>
           ลูกค้าโอนมาแล้ว
         </Button>
+      )}
+      {can('dismiss_slip') && (
+        <ConfirmButton
+          {...other}
+          size="md"
+          title="ไม่พบเงินของสลิปนี้"
+          description="เรื่องนี้จะหายจากรายการที่ต้องทำ ถ้าเงินเข้าทีหลังยังกดลูกค้าโอนมาแล้วได้"
+          confirm="ไม่พบเงิน"
+          onConfirm={() =>
+            act
+              .mutateAsync({ action: 'dismiss_slip', version })
+              .then(() => done('บันทึกว่าไม่พบเงินแล้ว'))
+          }
+        >
+          ไม่พบเงิน
+        </ConfirmButton>
       )}
       {toCheck && next !== checkStay && (
         <Button asChild {...other}>
@@ -461,7 +503,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
   );
   const name = (
     <span className="flex flex-wrap items-center gap-inline-sm">
-      {b.guestName} <StatusBadge status={b.status} />
+      {b.guestName} <StatusBadge status={b.status} /> <WebBadge source={b.source} />
     </span>
   );
   const missing = (

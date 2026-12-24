@@ -155,6 +155,7 @@ const ACTION_TEXT: Record<string, string> = {
   attach_slip: 'แนบสลิป',
   remove_slip: 'เอารูปสลิปออก',
   reject_slip: 'สลิปไม่ถูก ให้โอนใหม่',
+  dismiss_slip: 'ตรวจสลิปที่แนบช้าแล้ว ไม่พบเงิน',
   receive_payment: 'รับเงิน',
   pay_refund: 'คืนเงินแล้ว',
   void_payment: 'เอารายการเงินออก',
@@ -191,6 +192,9 @@ export const SETTING_LABEL: Record<keyof Settings, string> = {
   bankAccountNumber: 'เลขบัญชี',
   notifyMorning: 'สรุปทุกเช้า 7 โมง',
   notifyHold: 'เตือนใกล้หมดเวลาโอน',
+  notifyEvening: 'รายการจอง 14 คืนข้างหน้า ทุกเย็น 6 โมง',
+  webBooking: 'รับจองบนเว็บ',
+  webOpenMax: 'รายการที่ยังไม่จบได้ไม่เกิน',
   siteHeadline: 'ข้อความหลัก',
   siteIntro: 'แนะนำที่พัก',
   sitePhone: 'เบอร์โทร',
@@ -274,5 +278,5 @@ export function describeActivity(a: Activity): { title: string; detail: string }
   return { title, detail: parts.join(' · ') };
 }
 
-export const actorName = (actor: string) =>
-  actor === 'system' ? 'ระบบ' : (actor.split('@')[0] ?? actor);
+const ACTOR_NAME: Record<string, string> = { system: 'ระบบ', web: 'ลูกค้า (เว็บ)' };
+export const actorName = (actor: string) => ACTOR_NAME[actor] ?? actor.split('@')[0] ?? actor;

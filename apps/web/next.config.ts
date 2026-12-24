@@ -20,5 +20,14 @@ export default {
         { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
       ],
     },
+    {
+      // ลิงก์การจองเป็นความลับของลูกค้าแต่ละคน
+      source: '/booking/:path*',
+      headers: [
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'Cache-Control', value: 'private, no-store' },
+      ],
+    },
   ],
 } satisfies NextConfig;

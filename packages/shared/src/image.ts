@@ -1,5 +1,5 @@
 /** ย่อรูปในเครื่องก่อนส่ง ส่งเร็ว และตัดพิกัดที่ถ่ายซึ่งติดมากับรูปออกด้วย */
-export async function shrink(file: File, longest = 1600): Promise<Blob> {
+export async function shrink(file: File, longest = 1600, quality = 0.85): Promise<Blob> {
   const image = await createImageBitmap(file).catch(() => {
     throw new Error('เปิดรูปนี้ไม่ได้ ลองใช้รูป JPG หรือ PNG');
   });
@@ -17,7 +17,7 @@ export async function shrink(file: File, longest = 1600): Promise<Blob> {
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error('ย่อรูปไม่สำเร็จ'))),
       'image/jpeg',
-      0.85,
+      quality,
     ),
   );
 }

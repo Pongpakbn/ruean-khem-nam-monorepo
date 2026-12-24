@@ -26,6 +26,15 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
   no_show: 'ไม่มา',
 };
 
+/** จองมาทางไหน */
+export const SOURCE_LABEL = {
+  phone: 'โทรหรือแชต',
+  walk_in: 'มาที่หน้างาน',
+  other: 'อื่น ๆ',
+  web: 'จากเว็บ',
+} as const;
+export type BookingSource = keyof typeof SOURCE_LABEL;
+
 export const BOOKING_ACTIONS = [
   'receive_deposit',
   'receive_late',
@@ -40,14 +49,15 @@ export const BOOKING_ACTIONS = [
   'receive_payment',
   'pay_refund',
   'void_payment',
+  'dismiss_slip',
 ] as const;
 export type BookingAction = (typeof BOOKING_ACTIONS)[number];
 
 /** สถานะที่กดแต่ละอย่างได้ */
 const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   receive_deposit: ['pending_deposit', 'pending_review'],
-  // โอนมาหลังหมดเวลา เก็บยอดไว้ก่อน แล้วค่อยนำกลับมา ย้ายวัน หรือคืนเงิน
-  receive_late: ['expired'],
+  // โอนมาหลังวันหลุดไปแล้ว เก็บยอดไว้ก่อน แล้วค่อยนำกลับมา ย้ายวัน หรือคืนเงิน
+  receive_late: ['expired', 'cancelled'],
   // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่
   reject_slip: ['pending_review'],
   waive_deposit: ['pending_deposit', 'pending_review'],
@@ -62,19 +72,40 @@ const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   // ยังไม่ยกเลิกก็คืนได้ เมื่อลดคืนหรือลดคนแล้วเงินที่รับไว้เกินยอดใหม่
   pay_refund: ['confirmed', 'checked_in', 'checked_out', 'expired', 'cancelled', 'no_show'],
   void_payment: ['confirmed', 'checked_in', 'checked_out', 'expired', 'cancelled', 'no_show'],
+  // แนบสลิปมาหลังวันหลุดไปแล้ว ตรวจแล้วไม่พบเงิน
+  dismiss_slip: ['expired'],
 };
 
 export const canDo = (action: BookingAction, status: BookingStatus): boolean =>
   ALLOWED_FROM[action].includes(status);
 
-export const actionsFor = (status: BookingStatus): BookingAction[] =>
-  BOOKING_ACTIONS.filter((a) => canDo(a, status));
+/**
+ * ยกเลิกแล้วรับเงินที่โอนช้าได้เฉพาะรายการที่ไม่มีเงินอยู่กับเรา
+ * ถ้ามีเงินอยู่ ยอดที่ต้องคืนคิดตามกติกายกเลิกไปแล้ว รับเพิ่มทางนี้ยอดนั้นจะผิด
+ */
+export const canReceiveLate = (b: { status: BookingStatus; paid: number }): boolean =>
+  canDo('receive_late', b.status) && (b.status !== 'cancelled' || b.paid === 0);
+
+/** สลิปที่ลูกค้าแนบมาหลังวันหลุดไปแล้ว และยังไม่มีใครตรวจ */
+export const hasLateSlip = (b: { status: BookingStatus; slipAt: number | null }): boolean =>
+  b.status === 'expired' && b.slipAt !== null;
+
+export const actionsFor = (b: {
+  status: BookingStatus;
+  paid: number;
+  slipAt: number | null;
+}): BookingAction[] =>
+  BOOKING_ACTIONS.filter((a) => {
+    if (a === 'receive_late') return canReceiveLate(b);
+    if (a === 'dismiss_slip') return hasLateSlip(b);
+    return canDo(a, b.status);
+  });
 
 /** แก้วัน จำนวนคน หรือข้อมูลติดต่อได้เฉพาะรายการที่ยังไม่จบ */
 export const canEdit = (status: BookingStatus): boolean =>
   ['pending_deposit', 'pending_review', 'confirmed', 'checked_in'].includes(status);
 
-/** หมดเวลาแล้วแต่มีเงินลูกค้าอยู่กับเรา ย้ายไปวันอื่นได้โดยไม่ต้องโอนใหม่ */
+/** วันหลุดไปแล้วแต่มีเงินลูกค้าอยู่กับเรา ย้ายไปวันอื่นได้โดยไม่ต้องโอนใหม่ */
 export const hasLateMoney = (b: { status: BookingStatus; paid: number }): boolean =>
   b.status === 'expired' && b.paid > 0;
 

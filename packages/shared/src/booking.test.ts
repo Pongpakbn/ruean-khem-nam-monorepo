@@ -44,7 +44,7 @@ test('เวลาโอนไม่หมดกลางดึก เลื่�
 });
 
 test('ปุ่มที่กดได้ขึ้นกับสถานะ', () => {
-  expect(actionsFor('confirmed')).toEqual([
+  expect(actionsFor({ status: 'confirmed', paid: 500, slipAt: null })).toEqual([
     'check_in',
     'cancel',
     'no_show',
@@ -52,7 +52,11 @@ test('ปุ่มที่กดได้ขึ้นกับสถานะ',
     'pay_refund',
     'void_payment',
   ]);
-  expect(actionsFor('expired')).toEqual(['receive_late', 'restore', 'pay_refund', 'void_payment']);
+  const late = ['receive_late', 'restore', 'pay_refund', 'void_payment'];
+  expect(actionsFor({ status: 'expired', paid: 0, slipAt: null })).toEqual(late);
+  expect(actionsFor({ status: 'cancelled', paid: 0, slipAt: null })).toEqual(late);
+  expect(actionsFor({ status: 'cancelled', paid: 500, slipAt: null })).toEqual(late.slice(1));
+  expect(actionsFor({ status: 'expired', paid: 0, slipAt: 1 })).toEqual([...late, 'dismiss_slip']);
 });
 
 test('เบอร์โทรเขียนต่างกันได้ค่าเดียวกัน', () => {

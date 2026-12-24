@@ -1,13 +1,21 @@
 'use client';
 
-import { Button, SectionCard } from '@pongpakbn/ui';
-import type { BookingDetail } from '@rkn/shared';
+import { Badge, Button, SectionCard } from '@pongpakbn/ui';
+import { type BookingDetail, MAX_SLIPS, type SlipCheck } from '@rkn/shared';
 import { useRef } from 'react';
 import { useAttachSlip, useRemoveSlip } from '../_lib/api';
-import { dateTime } from '../_lib/format';
+import { baht, dateTime } from '../_lib/format';
 import { ConfirmButton, done, failed, Muted, Photo } from './ui';
 
-const MAX_SLIPS = 5;
+/** ผลตรวจ QR ในรูป QR บอกแค่ว่าเป็นสลิป ไม่บอกว่าเงินเข้าหรือยอดถูก */
+const CHECK: Record<SlipCheck, { text: string; tone: 'neutral' | 'warning' | 'danger' }> = {
+  found: { text: 'พบ QR ของสลิป', tone: 'neutral' },
+  not_found: { text: 'ไม่พบ QR ของสลิป', tone: 'warning' },
+  reused: { text: 'สลิปนี้ใช้กับการจองอื่นแล้ว', tone: 'danger' },
+  rejected: { text: 'เคยกดว่าสลิปไม่ถูก', tone: 'danger' },
+};
+
+const checking = (b: BookingDetail) => b.status === 'pending_review' || b.slipAt !== null;
 
 /** ปุ่มเล็กเลือกรูป ไม่ใช้กล่องลากวางใหญ่ เพราะสลิปไม่บังคับ */
 export function SlipButton({ b }: { b: BookingDetail }) {
@@ -48,13 +56,25 @@ export function Slips({ b }: { b: BookingDetail }) {
   return (
     <SectionCard title="สลิป" action={<SlipButton b={b} />}>
       {b.slips.length === 0 ? (
-        <Muted>ยังไม่มีรูป ไม่บังคับ เก็บไว้เป็นหลักฐานเท่านั้น</Muted>
+        <Muted>
+          {b.source === 'web'
+            ? 'ยังไม่มีรูป ลูกค้าแนบเองจากหน้าการจองบนเว็บ'
+            : 'ยังไม่มีรูป ไม่บังคับ เก็บไว้เป็นหลักฐานเท่านั้น'}
+        </Muted>
       ) : (
         <>
+          {checking(b) && (
+            <p>
+              ต้องได้ <b className="text-label-lg">{baht(b.deposit)}</b> เทียบทั้งยอดและเวลากับเงินเข้าใน
+              LINE ธนาคาร
+            </p>
+          )}
           <ul className="grid grid-cols-2 gap-inline-md sm:grid-cols-3">
             {b.slips.map((s, i) => (
               <li key={s.id} className="flex flex-col items-start gap-stack-xs">
                 <Photo id={s.id} alt={`สลิป ${dateTime(s.createdAt)}`} />
+                <Muted>แนบ {dateTime(s.createdAt)}</Muted>
+                {s.check && <Badge tone={CHECK[s.check].tone}>{CHECK[s.check].text}</Badge>}
                 <ConfirmButton
                   aria-label={`เอาสลิปรูปที่ ${i + 1} ออก`}
                   title="เอารูปสลิปออก"

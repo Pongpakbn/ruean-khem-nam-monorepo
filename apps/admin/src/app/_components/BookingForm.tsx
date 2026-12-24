@@ -22,14 +22,17 @@ import {
   CABIN_GUESTS,
   editBookingSchema,
   hasLateMoney,
+  type NightRange,
   newBookingSchema,
   nightsOf,
   type People,
   phoneSchema,
+  pickNight,
   quote,
   type Rates,
   ratesOf,
   type Settings,
+  SOURCE_LABEL,
   type Stay,
   sleeps,
   todayInThailand,
@@ -44,7 +47,7 @@ import {
   useEditBooking,
 } from '../_lib/api';
 import { baht, monthName, nightsText, shortDate, useNow } from '../_lib/format';
-import { monthRange, monthStart, type NightRange, pickNight } from '../_lib/nights';
+import { monthRange, monthStart } from '../_lib/nights';
 import { useWide } from '../_lib/useWide';
 import { MonthCard, MonthGrid, MonthNav } from './Month';
 import { ActionBar, AmountField, Choices, Column, CountField, done } from './ui';
@@ -71,11 +74,7 @@ const ADJUSTS: [Adjust, string][] = [
   ['more', 'คิดเพิ่ม'],
 ];
 
-const SOURCES = [
-  ['phone', 'โทรหรือแชต'],
-  ['walk_in', 'มาที่หน้างาน'],
-  ['other', 'อื่น ๆ'],
-] as const;
+const SOURCES = (['phone', 'walk_in', 'other'] as const).map((s) => [s, SOURCE_LABEL[s]] as const);
 
 /** เลือกคืนในปฏิทิน เห็นว่าคืนไหนมีคนจองแล้ว */
 function useNightPicker(

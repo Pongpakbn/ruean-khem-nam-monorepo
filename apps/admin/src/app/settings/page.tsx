@@ -20,6 +20,7 @@ import {
 } from '@pongpakbn/ui';
 import {
   addMonths,
+  missingForWeb,
   type Settings,
   type SitePhoto,
   settingsUpdateSchema,
@@ -39,6 +40,7 @@ import {
   PhotoField,
   Problem,
   ruled,
+  TextLink,
   Waiting,
 } from '../_components/ui';
 import {
@@ -114,9 +116,14 @@ const SECTIONS = {
     note: 'ใช้ในข้อความส่งลูกค้า',
     fields: [{ key: 'bankName' }, { key: 'bankAccountNumber' }, { key: 'bankAccountName' }],
   },
+  webLimit: {
+    title: 'เพดานการจองบนเว็บ',
+    note: 'นับรายการที่รอโอนหรือรอตรวจสลิป เต็มแล้วเว็บหยุดรับจองจนกว่าจะตรวจ กันคนจองเล่นจนวันเต็ม',
+    fields: [{ key: 'webOpenMax', unit: 'รายการ' }],
+  },
   site: {
     title: 'ข้อความบนเว็บลูกค้า',
-    note: 'บันทึกแล้วขึ้นหน้าแรกทันที ลูกค้าดูวันว่างแล้วโทรหรือทัก LINE มาจอง',
+    note: 'บันทึกแล้วขึ้นหน้าแรกทันที',
     fields: SITE_KEYS.map((key) => ({ key })),
   },
 } satisfies Record<string, Group>;
@@ -293,6 +300,49 @@ function Holidays() {
   );
 }
 
+/** เปิดไม่ได้จนกว่าข้อมูลที่ลูกค้าต้องใช้จะครบ API ตรวจซ้ำอีกชั้น */
+function WebBooking({ settings }: { settings: Settings }) {
+  const save = useSaveSettings();
+  const missing = missingForWeb(settings);
+  const { webBooking } = settings;
+  return (
+    <SectionCard title="จองบนเว็บ">
+      <Switch
+        label={SETTING_LABEL.webBooking}
+        description="ลูกค้าเลือกวัน โอนมัดจำ และแนบสลิปเอง ปิดแล้วเว็บเป็นแบบโทรจอง คนที่จองไว้แล้วยังแนบสลิปได้"
+        checked={webBooking}
+        disabled={save.isPending || (!webBooking && missing.length > 0)}
+        onCheckedChange={(on) =>
+          save.mutate(
+            { webBooking: on },
+            {
+              onSuccess: () => done(on ? 'เปิดรับจองบนเว็บแล้ว' : 'ปิดรับจองบนเว็บแล้ว'),
+              onError: failed,
+            },
+          )
+        }
+      />
+      {missing.length > 0 && (
+        <Alert tone="warning" title="ยังเปิดไม่ได้ ข้อมูลยังไม่ครบ">
+          ใส่ {missing.map((key) => SETTING_LABEL[key]).join(', ')} ใน{' '}
+          <TextLink href="/settings?tab=bank">รับโอน</TextLink> และ{' '}
+          <TextLink href="/settings?tab=rates">ราคา</TextLink> ก่อน
+        </Alert>
+      )}
+      {settings.campPeakMinimum < settings.cabinPrice && (
+        <Alert
+          tone="info"
+          variant="outline"
+          title={`คืนศุกร์เสาร์ คนกางเต็นท์คนเดียวจองทั้งที่ได้ในราคา ${baht(Math.max(settings.campPrice, settings.campPeakMinimum))}`}
+        >
+          รับคืนละกลุ่มเดียว คืนนั้นจึงขายบ้านพัก {baht(settings.cabinPrice)} ไม่ได้ ถ้าไม่ต้องการ ให้เพิ่ม “
+          {SETTING_LABEL.campPeakMinimum}” ในหน้าราคา
+        </Alert>
+      )}
+    </SectionCard>
+  );
+}
+
 function Line({ settings }: { settings: Settings }) {
   const line = useLine();
   const test = useTestLine();
@@ -332,6 +382,11 @@ function Line({ settings }: { settings: Settings }) {
           {!line.data.ready && 'ใส่รหัสของ LINE ในไฟล์ .env ตามวิธีใน README ตัวเลือกข้างล่างตั้งไว้ก่อนได้'}
         </Alert>
       )}
+      {line.data?.quota && (
+        <Muted>
+          เดือนนี้ส่งไปแล้ว {line.data.quota.used} จาก {line.data.quota.limit} ข้อความ นับแยกตามจำนวนคนรับ
+        </Muted>
+      )}
       <Switch
         label={SETTING_LABEL.notifyMorning}
         description="ใครเข้า ใครออก เก็บเงินเท่าไร และสลิปที่รอตรวจ"
@@ -343,6 +398,12 @@ function Line({ settings }: { settings: Settings }) {
         description="ก่อนวันกลับมาว่าง 30 นาที"
         checked={settings.notifyHold}
         onCheckedChange={(notifyHold) => set({ notifyHold })}
+      />
+      <Switch
+        label={SETTING_LABEL.notifyEvening}
+        description="คืนไหนว่าง คืนไหนมีคนจอง ไว้รับสายตอนเน็ตหรือไฟที่บ้านดับ"
+        checked={settings.notifyEvening}
+        onCheckedChange={(notifyEvening) => set({ notifyEvening })}
       />
     </SectionCard>
   );
@@ -514,6 +575,8 @@ const TABS: { id: string; label: string; content: (settings: Settings) => ReactN
             ใส่เบอร์โทรหรือลิงก์ LINE ปุ่มติดต่อจะขึ้นบนเว็บทันที
           </Alert>
         )}
+        <WebBooking settings={s} />
+        <Section settings={s} section={SECTIONS.webLimit} />
         <Section settings={s} section={SECTIONS.site} />
         <Photos />
       </>

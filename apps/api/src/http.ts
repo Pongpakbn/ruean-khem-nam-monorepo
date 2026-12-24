@@ -6,7 +6,7 @@ import { th } from 'zod/locales';
 z.config(th());
 
 export type ErrorCode =
-  'invalid' | 'unauthorized' | 'not_found' | 'night_taken' | 'stale' | 'not_allowed';
+  'invalid' | 'unauthorized' | 'not_found' | 'night_taken' | 'stale' | 'not_allowed' | 'limited';
 
 const HTTP_STATUS = {
   invalid: 400,
@@ -15,6 +15,7 @@ const HTTP_STATUS = {
   night_taken: 409,
   stale: 409,
   not_allowed: 409,
+  limited: 429,
 } as const satisfies Record<ErrorCode, number>;
 
 /** ข้อผิดพลาดที่บอกผู้ใช้ได้ตรง ๆ */

@@ -1,0 +1,569 @@
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { GuestBooking } from '@rkn/shared';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { backupDaily } from '../src/daily-backup.ts';
+import { getDb } from '../src/db.ts';
+import { runJobs } from '../src/jobs.ts';
+import { act, admin, book, guest, line, mustAct, unavailable, upload } from './client.ts';
+import { promptPayText, qrImage, slipImage, slipText } from './qr.ts';
+
+const at = (iso: string) => vi.setSystemTime(new Date(iso));
+const JPG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+const BANK = {
+  bankName: 'ธนาคารตัวอย่าง',
+  bankAccountName: 'ตัวอย่าง',
+  bankAccountNumber: '000-0-00000-0',
+};
+
+let person = 0;
+/** แต่ละคนใช้เน็ตคนละที่ เทสต์จึงไม่ชนเพดานจำนวนครั้ง */
+const newAddress = () => `203.0.113.${++person % 250}`;
+const post = (path: string, body: unknown, ip = newAddress()) =>
+  guest(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+    body: JSON.stringify(body),
+  });
+const form = (o: object = {}) => ({
+  checkIn: '2027-01-20',
+  checkOut: '2027-01-21',
+  cabin: true,
+  campGuests: 0,
+  adults: 2,
+  guestName: 'ลูกค้าเว็บ',
+  phone: '081-111-1111',
+  total: 1000,
+  requestKey: crypto.randomUUID(),
+  ...o,
+});
+async function reserve(o: object = {}): Promise<string> {
+  const res = await post('/bookings', form(o));
+  if (res.status !== 201) throw new Error(JSON.stringify(res));
+  return res.body.token;
+}
+const view = async (token: string): Promise<GuestBooking> =>
+  (await guest(`/bookings/${token}`)).body;
+const attach = async (token: string, image: Uint8Array, ip = newAddress()) =>
+  guest(`/bookings/${token}/slips`, {
+    method: 'POST',
+    headers: { 'content-type': 'image/png', 'cf-connecting-ip': ip },
+    body: new Uint8Array(image),
+  });
+/** รายการเดียวกันจากฝั่งที่บ้าน */
+const home = async (token: string) =>
+  (await admin('GET', `/bookings/${(await view(token)).id}`)).body;
+const setSettings = (o: object) => admin('PATCH', '/settings', o);
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  at('2027-01-10T12:00:00+07:00');
+  line.sent = [];
+  line.status = 200;
+  line.broken = '';
+  await setSettings({ ...BANK, campMaxGuests: 20, webBooking: true });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+describe('จองจากเว็บ', () => {
+  test('จองแล้วกันวัน 15 นาที เห็นเลขบัญชี และไม่แนบสลิปวันกลับมาว่าง', async () => {
+    const token = await reserve();
+    expect(await view(token)).toMatchObject({
+      state: 'awaiting_transfer',
+      total: 1000,
+      deposit: 500,
+      dueAtCheckIn: 500,
+      holdLeft: 15 * 60_000,
+      bank: { accountNumber: BANK.bankAccountNumber },
+      canAttach: true,
+    });
+    expect(await unavailable()).toEqual(['2027-01-20']);
+    expect((await home(token)).source).toBe('web');
+    at('2027-01-10T12:15:00+07:00');
+    expect(await view(token)).toMatchObject({ state: 'expired', bank: null, datesStillFree: true });
+    expect(await unavailable()).toEqual([]);
+  });
+
+  test('จองดึกก็ 15 นาที ไม่เลื่อนไปเช้า', async () => {
+    at('2027-01-10T23:50:00+07:00');
+    expect((await view(await reserve())).holdLeft).toBe(15 * 60_000);
+  });
+
+  test('จองคืนเดียวกันพร้อมกัน 10 คน ได้คนเดียว', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => post('/bookings', form({ phone: `08200000${10 + i}` }))),
+    );
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(new Set(results.filter((r) => r.status !== 201).map((r) => r.body.error.code))).toEqual(
+      new Set(['night_taken']),
+    );
+  });
+
+  test('ส่งรหัสสุ่มเดิมซ้ำได้การจองเดิม ทั้งพร้อมกันและส่งทีหลัง', async () => {
+    const same = form();
+    const ip = newAddress();
+    const results = await Promise.all(Array.from({ length: 5 }, () => post('/bookings', same, ip)));
+    expect(new Set(results.map((r) => r.body.token)).size).toBe(1);
+    // เกินจำนวนครั้งต่อชั่วโมงแล้วก็ยังได้รายการเดิม
+    for (let i = 0; i < 5; i++) expect((await post('/bookings', same, ip)).status).toBe(201);
+    expect((await admin('GET', '/bookings')).body).toHaveLength(1);
+  });
+
+  test('เดารหัสผิดไม่พบ และข้อมูลที่ส่งกลับไม่มีชื่อ เบอร์ โน้ต หรือประวัติ', async () => {
+    const token = await reserve();
+    const b = await home(token);
+    await admin('PATCH', `/bookings/${b.id}`, { version: b.version, note: 'โน้ตภายใน' });
+    for (const wrong of [b.id, 'x'.repeat(32), `${token}x`, '%27or%271'])
+      expect((await guest(`/bookings/${wrong}`)).body).not.toHaveProperty('state');
+    expect((await guest(`/bookings/${'x'.repeat(32)}`)).status).toBe(404);
+    const text = JSON.stringify(await view(token));
+    for (const secret of ['ลูกค้าเว็บ', '0811111111', '1111', 'โน้ตภายใน', 'activity', 'slips', token])
+      expect(text).not.toContain(secret);
+    // ลิงก์ของลูกค้าไม่หลุดไปที่หลังบ้านด้วย
+    expect(JSON.stringify(await home(token))).not.toContain(token);
+  });
+
+  test('ส่งส่วนลด ยกเว้นมัดจำ หรือที่มามาเองไม่ได้ และราคาไม่ตรงต้องดูใหม่', async () => {
+    for (const extra of [
+      { adjustment: -500 },
+      { waiveDeposit: true },
+      { source: 'phone' },
+      { note: 'x' },
+      { status: 'confirmed' },
+    ])
+      expect((await post('/bookings', form(extra))).status).toBe(400);
+    expect((await post('/bookings', form({ total: 1 }))).body.error.code).toBe('stale');
+    expect(await unavailable()).toEqual([]);
+  });
+
+  test('คิดราคาให้ดูก่อนโดยไม่กันวัน และไม่รับวันที่จองบนเว็บไม่ได้', async () => {
+    const { guestName, phone, total, requestKey, ...stay } = form();
+    expect((await post('/quote', stay)).body).toEqual({ total: 1000, deposit: 500 });
+    expect(await unavailable()).toEqual([]);
+    for (const bad of [
+      { checkIn: '2027-01-10', checkOut: '2027-01-11' },
+      { checkOut: '2027-01-24' },
+      { checkIn: '2027-08-01', checkOut: '2027-08-02' },
+      { cabin: false, campGuests: 21, adults: 21 },
+      { extraBeds: 1 },
+    ]) {
+      expect((await post('/quote', { ...stay, ...bad })).status).toBe(400);
+      expect((await post('/bookings', form(bad))).status).toBe(400);
+    }
+  });
+});
+
+describe('เปิดและปิดรับจอง', () => {
+  test('ปิดสวิตช์แล้วจองใหม่ไม่ได้ แต่คนที่จองแล้วยังดูและแนบสลิปได้', async () => {
+    const token = await reserve();
+    await setSettings({ webBooking: false });
+    expect((await guest('/site')).body.webBooking).toBeNull();
+    const res = await post(
+      '/bookings',
+      form({ checkIn: '2027-02-01', checkOut: '2027-02-02', phone: '0822222222' }),
+    );
+    expect(res).toMatchObject({ status: 429, body: { error: { code: 'limited' } } });
+    expect((await attach(token, await slipImage('REF0000000000001'))).body.state).toBe('booked');
+  });
+
+  test('เปิดไม่ได้ถ้ายังไม่มีบัญชีหรือจำนวนคนของลาน และเปิดอยู่ลบออกไม่ได้', async () => {
+    expect((await setSettings({ bankAccountNumber: '' })).status).toBe(400);
+    expect((await setSettings({ campMaxGuests: null })).status).toBe(400);
+    await setSettings({ webBooking: false });
+    expect((await setSettings({ bankAccountNumber: '' })).status).toBe(200);
+    expect((await setSettings({ webBooking: true })).body.error.field).toBe('bankAccountNumber');
+  });
+
+  test('เว็บบอกเลขบัญชีเฉพาะในหน้าการจอง ไม่บอกในหน้าแรก', async () => {
+    const site = (await guest('/site')).body;
+    expect(site.webBooking).toEqual({ campMaxGuests: 20, extraBedCount: null, botKey: '' });
+    expect(JSON.stringify(site)).not.toContain(BANK.bankAccountNumber);
+  });
+});
+
+describe('แนบสลิป', () => {
+  test('ทันเวลาและมี QR ของสลิป จองสำเร็จ วันไม่หลุดเอง ที่บ้านรับมัดจำแล้วลูกค้าเห็นเหมือนเดิม', async () => {
+    const token = await reserve();
+    at('2027-01-10T12:14:00+07:00');
+    expect((await attach(token, await slipImage('REF0000000000001'))).body).toMatchObject({
+      state: 'booked',
+      bank: null,
+      holdLeft: null,
+    });
+    at('2027-01-15T12:00:00+07:00');
+    expect((await view(token)).state).toBe('booked');
+    let b = await home(token);
+    expect(b).toMatchObject({ status: 'pending_review', slips: [{ check: 'found' }] });
+    // ยังไม่ตรวจไม่นับเป็นรายรับ และกดเข้าพักไม่ได้
+    expect((await admin('GET', '/today')).body.month.income).toBe(0);
+    expect((await act(b, 'check_in')).status).toBe(409);
+    b = await mustAct(b, 'receive_deposit');
+    expect(b).toMatchObject({ status: 'confirmed', slipAt: null });
+    expect((await view(token)).state).toBe('booked');
+    expect((await attach(token, JPG)).status).toBe(409);
+  });
+
+  test('รูปที่ไม่มี QR ของสลิปไม่ขึ้นว่าจองสำเร็จ แต่เก็บไว้และกันวันให้', async () => {
+    const broken = slipText('REF0000000000001').replace('0000001', '0000002');
+    const images = [
+      JPG,
+      await qrImage(promptPayText),
+      await qrImage('https://line.me/ti/p/example'),
+      await qrImage('https://example.com/slip'),
+      await qrImage(broken),
+    ];
+    for (const [i, image] of images.entries()) {
+      const day = 10 + i * 2;
+      const token = await reserve({
+        checkIn: `2027-02-${day}`,
+        checkOut: `2027-02-${day + 1}`,
+        phone: `083000000${i}`,
+      });
+      expect((await attach(token, image)).body.state).toBe('awaiting_confirmation');
+      const b = await home(token);
+      expect(b).toMatchObject({ status: 'pending_review', slips: [{ check: 'not_found' }] });
+      await mustAct(b, 'receive_deposit');
+    }
+    expect(await unavailable()).toHaveLength(images.length);
+  });
+
+  test('ไฟล์รูปที่บอกขนาดใหญ่ผิดปกติไม่ถูกเปิดอ่าน', async () => {
+    const huge = await slipImage('REF0000000000001');
+    new DataView(huge.buffer).setUint32(16, 60_000);
+    new DataView(huge.buffer).setUint32(20, 60_000);
+    expect((await attach(await reserve(), huge)).body.state).toBe('awaiting_confirmation');
+  });
+
+  test('สลิปที่ใช้กับการจองอื่นแล้วไม่รับ แม้ส่งมาพร้อมกัน ส่วนการจองเดิมแนบซ้ำได้', async () => {
+    const slip = await slipImage('REF0000000000001');
+    const a = await reserve();
+    const b = await reserve({ checkIn: '2027-02-01', checkOut: '2027-02-02', phone: '0822222222' });
+    const results = await Promise.all([attach(a, slip), attach(b, slip)]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    const [winner, loser] = results[0]?.status === 201 ? [a, b] : [b, a];
+    expect((await attach(winner, slip)).status).toBe(201);
+    expect((await view(loser)).state).toBe('awaiting_transfer');
+    expect((await attach(loser, slip)).body.error.message).toContain('ใช้กับการจองอื่น');
+    // แอดมินเห็นเงินเข้าเอง ยังแนบได้แต่มีคำเตือน
+    const id = (await view(loser)).id;
+    const res = await upload(`/bookings/${id}/slips`, slip, 'image/png');
+    expect(res.body.slips).toMatchObject([{ check: 'reused' }]);
+  });
+
+  test('สลิปไม่ถูก ลูกค้าได้เวลาใหม่ แนบใบเดิมไม่ขึ้นว่าสำเร็จ แนบใบใหม่จึงสำเร็จ', async () => {
+    const token = await reserve();
+    const old = await slipImage('REF0000000000001');
+    await attach(token, old);
+    await mustAct(await home(token), 'reject_slip');
+    expect(await view(token)).toMatchObject({
+      state: 'slip_rejected',
+      holdLeft: 3 * 3_600_000,
+      bank: { name: BANK.bankName },
+    });
+    expect((await attach(token, old)).body.state).toBe('awaiting_confirmation');
+    expect((await attach(token, await slipImage('REF0000000000002'))).body.state).toBe('booked');
+  });
+
+  test('แนบได้ไม่เกิน 5 รูป และรับเฉพาะรูป', async () => {
+    const token = await reserve();
+    const html = new TextEncoder().encode('<script>alert(1)</script>');
+    expect((await attach(token, html)).status).toBe(400);
+    for (let i = 0; i < 5; i++) expect((await attach(token, JPG)).status).toBe(201);
+    expect((await view(token)).canAttach).toBe(false);
+    expect((await attach(token, JPG)).status).toBe(409);
+    expect((await attach('x'.repeat(32), JPG)).status).toBe(404);
+  });
+});
+
+describe('แนบสลิปช้า', () => {
+  const lateSlips = async () => (await admin('GET', '/today')).body.lateSlips;
+
+  test('วันยังว่าง ได้วันเดิมคืนและจองสำเร็จ', async () => {
+    const token = await reserve();
+    at('2027-01-10T12:16:00+07:00');
+    expect((await attach(token, await slipImage('REF0000000000001'))).body.state).toBe('booked');
+    expect(await unavailable()).toEqual(['2027-01-20']);
+    expect(await lateSlips()).toEqual([]);
+  });
+
+  test('มีคนจองไปแล้ว เก็บสลิปไว้ให้ที่บ้านเห็น เจอเงินแล้วย้ายวันได้', async () => {
+    const token = await reserve();
+    at('2027-01-10T12:16:00+07:00');
+    const other = await book({ phone: '0899999999' });
+    expect((await view(token)).datesStillFree).toBe(false);
+    expect((await attach(token, await slipImage('REF0000000000001'))).body).toMatchObject({
+      state: 'expired',
+      lateSlip: true,
+    });
+    expect((await admin('GET', `/bookings/${other.id}`)).body.status).toBe('pending_deposit');
+    expect(await lateSlips()).toHaveLength(1);
+    const b = await mustAct(await home(token), 'receive_late', { amount: 500 });
+    expect(await lateSlips()).toEqual([]);
+    const moved = await admin('PATCH', `/bookings/${b.id}`, {
+      version: b.version,
+      checkIn: '2027-02-01',
+      checkOut: '2027-02-02',
+    });
+    expect(moved.body.status).toBe('confirmed');
+    expect(await view(token)).toMatchObject({ state: 'booked', checkIn: '2027-02-01' });
+  });
+
+  test('ช้าเกิน 24 ชม. หรือถึงวันเข้าพักแล้ว ไม่กันวันให้ แต่ยังเก็บสลิปไว้', async () => {
+    const edge = await reserve();
+    at('2027-01-11T12:15:00+07:00');
+    expect((await attach(edge, JPG)).body.state).toBe('awaiting_confirmation');
+    const token = await reserve({
+      checkIn: '2027-01-30',
+      checkOut: '2027-01-31',
+      phone: '0822222222',
+    });
+    at('2027-01-12T12:30:01+07:00');
+    expect(await view(token)).toMatchObject({ state: 'expired', datesStillFree: false });
+    expect((await attach(token, JPG)).body.lateSlip).toBe(true);
+    at('2027-01-12T23:50:00+07:00');
+    const soon = await reserve({
+      checkIn: '2027-01-13',
+      checkOut: '2027-01-14',
+      phone: '0833333333',
+    });
+    at('2027-01-13T00:10:00+07:00');
+    expect((await attach(soon, JPG)).body).toMatchObject({ state: 'expired', lateSlip: true });
+    expect(await unavailable()).toEqual(['2027-01-20']);
+    expect(await lateSlips()).toHaveLength(2);
+  });
+
+  test('ตรวจแล้วไม่พบเงิน เอาออกจากเรื่องที่ต้องทำ และแนบอีกไม่ได้วันคืนเอง', async () => {
+    const token = await reserve();
+    at('2027-01-10T12:16:00+07:00');
+    const other = await book({ phone: '0899999999' });
+    await attach(token, JPG);
+    let b = await home(token);
+    b = await mustAct(b, 'dismiss_slip');
+    expect(b.actions).not.toContain('dismiss_slip');
+    expect((await act(b, 'dismiss_slip')).status).toBe(409);
+    expect(await lateSlips()).toEqual([]);
+    await mustAct(other, 'cancel', { by: 'guest' });
+    expect((await attach(token, JPG)).body).toMatchObject({ state: 'expired', lateSlip: true });
+    expect(await unavailable()).toEqual([]);
+  });
+
+  test('จองใหม่ด้วยเบอร์เดิมไว้แล้ว รายการเก่าไม่กลับมากันวันเพิ่ม', async () => {
+    const old = await reserve();
+    at('2027-01-10T12:16:00+07:00');
+    await reserve({ checkIn: '2027-02-01', checkOut: '2027-02-02' });
+    expect((await attach(old, JPG)).body).toMatchObject({ state: 'expired', lateSlip: true });
+    expect(await unavailable()).toEqual(['2027-02-01']);
+  });
+});
+
+describe('กันคนป่วน', () => {
+  const day = (i: number) => ({
+    checkIn: `2027-02-${String(1 + i * 2).padStart(2, '0')}`,
+    checkOut: `2027-02-${String(2 + i * 2).padStart(2, '0')}`,
+  });
+
+  test('เบอร์เดียวกดพร้อมกัน 10 ครั้งคนละวันได้รายการเดียว แนบรูปมั่วแล้วจองต่อก็ไม่ได้', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => post('/bookings', form(day(i)))),
+    );
+    const won = results.filter((r) => r.status === 201);
+    expect(won).toHaveLength(1);
+    await attach(won[0]?.body.token, JPG);
+    // เขียนเบอร์คนละแบบก็เป็นคนเดิม
+    const again = await post('/bookings', form({ ...day(12), phone: '+66811111111' }));
+    expect(again.status).toBe(429);
+  });
+
+  test('คนละเบอร์จองจนเต็มเพดานทั้งเว็บ เว็บหยุดรับ ตรวจแล้วรับต่อ', async () => {
+    await setSettings({ webOpenMax: 3 });
+    const next = (i: number) => post('/bookings', form({ ...day(i), phone: `084000000${i}` }));
+    const results = await Promise.all([0, 1, 2, 3, 4].map(next));
+    expect(results.filter((r) => r.status === 201)).toHaveLength(3);
+    expect((await guest('/site')).body.webBooking).toBeNull();
+    expect((await admin('GET', '/today')).body.webFull).toBe(true);
+    const [first] = results.filter((r) => r.status === 201);
+    await attach(first?.body.token, JPG);
+    expect((await next(5)).status).toBe(429);
+    await mustAct(await home(first?.body.token), 'receive_deposit');
+    expect((await guest('/site')).body.webBooking).not.toBeNull();
+    expect((await next(6)).status).toBe(201);
+    // ปล่อยให้หมดเวลาก็รับต่อได้
+    at('2027-01-10T12:15:00+07:00');
+    expect((await guest('/site')).body.webBooking).not.toBeNull();
+  });
+
+  test('ที่อยู่เน็ตเดียวจองถี่ไม่ได้ คำตอบเหมือนกับตอนเบอร์ซ้ำ และครบชั่วโมงแล้วจองได้', async () => {
+    const ip = '2001:db8:1:2::1';
+    const bad = form({ total: 1 });
+    for (let i = 0; i < 5; i++) expect((await post('/bookings', bad, ip)).status).toBe(409);
+    const blocked = await post('/bookings', form(), '2001:db8:1:2:ffff::9');
+    await reserve();
+    const samePhone = await post('/bookings', form(day(1)));
+    expect(blocked).toEqual(samePhone);
+    at('2027-01-10T13:00:00+07:00');
+    expect((await post('/bookings', form(), ip)).status).toBe(201);
+  });
+
+  test('แนบสลิปถี่เกินไม่ได้', async () => {
+    const ip = newAddress();
+    for (let i = 0; i < 10; i++) await attach('x'.repeat(32), JPG, ip);
+    expect((await attach(await reserve(), JPG, ip)).status).toBe(429);
+  });
+
+  test('เปิดระบบกันบอตแล้ว ไม่ผ่านจองไม่ได้', async () => {
+    vi.stubEnv('TURNSTILE_SITE_KEY', 'site');
+    vi.stubEnv('TURNSTILE_SECRET_KEY', 'secret');
+    expect((await guest('/site')).body.webBooking.botKey).toBe('site');
+    expect(JSON.stringify((await guest('/site')).body)).not.toContain('secret');
+    expect((await post('/bookings', form())).status).toBe(409);
+    expect((await post('/bookings', form({ botCheck: 'human' }))).status).toBe(201);
+  });
+});
+
+describe('แจ้งเตือน', () => {
+  const tick = () => runJobs(Date.now());
+  const texts = () => line.sent.map((m) => m.text);
+  beforeEach(async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
+    vi.stubEnv('LINE_TO', 'U1');
+    await setSettings({ notifyMorning: false, notifyEvening: false });
+  });
+
+  test('กดจองเฉย ๆ ไม่เตือน มีสลิปเข้าบอกครั้งเดียว ค้างเกิน 24 ชม. เตือนอีกครั้ง', async () => {
+    const token = await reserve();
+    await tick();
+    expect(texts()).toEqual([]);
+    await attach(token, JPG);
+    await attach(token, JPG);
+    await tick();
+    await tick();
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toContain('มีสลิปเข้า: ลูกค้าเว็บ');
+    expect(texts()[0]).toContain('500 บาท');
+    expect(texts()[0]).not.toContain('0811111111');
+    at('2027-01-11T12:00:00+07:00');
+    await tick();
+    await tick();
+    expect(texts()).toHaveLength(2);
+    expect(texts()[1]).toContain('ค้างตรวจเกิน 24 ชม.');
+    // ให้แนบใหม่ เป็นสลิปรอบใหม่ที่ต้องบอกอีก
+    await mustAct(await home(token), 'reject_slip');
+    await attach(token, JPG);
+    await tick();
+    expect(texts()).toHaveLength(3);
+  });
+
+  test('LINE ล่ม จองและแนบสลิปได้ ขึ้นเตือนในแดชบอร์ด กลับมาแล้วส่งให้เอง', async () => {
+    const problems = async () => (await admin('GET', '/today')).body.problems;
+    const token = await reserve();
+    line.status = 500;
+    expect((await attach(token, JPG)).status).toBe(201);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(tick()).rejects.toThrow('LINE');
+    expect(await problems()).toMatchObject([{ key: 'line', at: Date.now() }]);
+    line.status = 200;
+    await tick();
+    expect(texts()).toHaveLength(1);
+    expect(await problems()).toEqual([]);
+  });
+
+  test('แนบช้าและวันไม่ว่าง กับเต็มเพดาน เตือนทาง LINE', async () => {
+    const token = await reserve();
+    at('2027-01-10T12:16:00+07:00');
+    await book({ phone: '0899999999' });
+    await attach(token, JPG);
+    await tick();
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toContain('วันเดิมหลุดไปแล้ว');
+    await setSettings({ webOpenMax: 1 });
+    await reserve({ checkIn: '2027-02-01', checkOut: '2027-02-02' });
+    await tick();
+    await tick();
+    expect(texts()).toHaveLength(2);
+    expect(texts()[1]).toContain('เต็มเพดาน');
+  });
+
+  test('ทุกเย็นส่งคืนที่จองและคืนที่ปิด 14 วัน ครั้งเดียว ไม่มีเบอร์ลูกค้า', async () => {
+    await setSettings({ notifyEvening: true });
+    await reserve({ checkIn: '2027-01-12', checkOut: '2027-01-14', total: 2000 });
+    await admin('POST', '/closures', { from: '2027-01-15', to: '2027-01-15', reason: 'ซ่อม' });
+    await tick();
+    expect(texts()).toEqual([]);
+    at('2027-01-10T12:10:00+07:00');
+    const b = (await admin('GET', '/bookings')).body[0];
+    await mustAct(b, 'waive_deposit');
+    at('2027-01-10T18:00:00+07:00');
+    await tick();
+    await tick();
+    expect(texts()).toHaveLength(1);
+    const rows = String(texts()[0]).split('\n');
+    expect(rows).toHaveLength(15);
+    expect(rows.filter((r) => r.endsWith('ลูกค้าเว็บ'))).toHaveLength(2);
+    expect(rows.filter((r) => r.endsWith('ปิด ซ่อม'))).toHaveLength(1);
+    expect(rows.filter((r) => r.endsWith('ว่าง'))).toHaveLength(11);
+    expect(texts()[0]).not.toContain('0811111111');
+  });
+});
+
+describe('สำรองทุกวัน', () => {
+  let folder = '';
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'rkn-daily-'));
+    vi.stubEnv('BACKUP_DIR', folder);
+  });
+  afterEach(() => rm(folder, { recursive: true, force: true }));
+  const run = () => backupDaily(getDb(), Date.now());
+
+  test('วันละไฟล์ เก็บ 14 ไฟล์ล่าสุด และไม่ลบไฟล์สำรองแบบอื่น', async () => {
+    await writeFile(join(folder, 'before-update-2020-01-01.sql.gz'), '');
+    for (let i = 10; i < 25; i++) await writeFile(join(folder, `daily-2026-12-${i}.sql.gz`), '');
+    await run();
+    await run();
+    const files = (await readdir(folder)).sort();
+    expect(files.filter((f) => f.startsWith('daily-'))).toHaveLength(14);
+    expect(files).toContain('before-update-2020-01-01.sql.gz');
+    expect(files.filter((f) => f.startsWith('daily-2027'))).toHaveLength(1);
+    at('2027-01-11T12:00:00+07:00');
+    await run();
+    expect((await readdir(folder)).filter((f) => f.startsWith('daily-2027'))).toHaveLength(2);
+  });
+
+  test('ลองใหม่หลายรอบในวันเดียว ไฟล์ของวันก่อนยังอยู่', async () => {
+    await writeFile(join(folder, 'daily-2027-01-08-01-00-00.sql.gz'), '');
+    for (let i = 10; i < 24; i++)
+      await writeFile(join(folder, `daily-2027-01-09-${i}-00-00.sql.gz`), '');
+    await run();
+    const files = await readdir(folder);
+    expect(files).toContain('daily-2027-01-08-01-00-00.sql.gz');
+    expect(files.filter((f) => f.startsWith('daily-2027-01-09'))).toEqual([
+      'daily-2027-01-09-23-00-00.sql.gz',
+    ]);
+  });
+
+  test('สำรองไม่ได้ เตือนใน LINE ครั้งเดียวและในแดชบอร์ด แล้วลองใหม่จนสำเร็จ', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
+    vi.stubEnv('LINE_TO', 'U1');
+    const file = join(folder, 'file');
+    await writeFile(file, '');
+    vi.stubEnv('BACKUP_DIR', file);
+    await expect(run()).rejects.toThrow();
+    await expect(run()).rejects.toThrow();
+    expect(line.sent).toHaveLength(1);
+    expect((await admin('GET', '/today')).body.problems).toMatchObject([{ key: 'backup' }]);
+    vi.stubEnv('BACKUP_DIR', folder);
+    await run();
+    expect((await admin('GET', '/today')).body.problems).toEqual([]);
+  });
+
+  test('ส่งออกนอกบ้านไม่ได้ถือว่ายังไม่สำเร็จ', async () => {
+    vi.stubEnv('BACKUP_REMOTE', 'none:x');
+    vi.stubEnv('PATH', '');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(run()).rejects.toThrow('นอกบ้าน');
+    expect((await admin('GET', '/today')).body.problems[0].message).toContain('นอกบ้าน');
+  });
+});

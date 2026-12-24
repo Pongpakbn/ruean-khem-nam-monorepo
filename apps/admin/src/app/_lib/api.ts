@@ -24,49 +24,9 @@ import type {
   TodayView,
   WaterInput,
 } from '@rkn/shared';
+import { ApiError, messageOf, request } from '@rkn/shared/client';
+import { shrink } from '@rkn/shared/image';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { shrink } from './image';
-
-export class ApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly field?: string,
-    readonly bookings?: { id: string; guestName: string }[],
-  ) {
-    super(message);
-  }
-}
-
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, {
-      method,
-      ...(body === undefined
-        ? {}
-        : body instanceof Blob
-          ? { headers: { 'content-type': body.type }, body }
-          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-  } catch {
-    throw new ApiError(
-      'offline',
-      method === 'GET' ? 'ต่ออินเทอร์เน็ตไม่ได้' : 'ต่ออินเทอร์เน็ตไม่ได้ ยังไม่ได้บันทึก',
-    );
-  }
-  const data = (await res.json().catch(() => null)) as
-    | (T & { error?: { code: string; message: string; field?: string; bookings?: [] } })
-    | null;
-  if (res.ok && data) return data;
-  const e = data?.error;
-  throw new ApiError(
-    e?.code ?? 'internal',
-    e?.message ?? 'ระบบขัดข้อง ลองใหม่อีกครั้ง',
-    e?.field,
-    e?.bookings,
-  );
-}
 
 const query = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
@@ -199,7 +159,11 @@ export const useCheckStay = (id: string) =>
   useSave((input: CheckInput) => request('POST', `/bookings/${id}/check`, input));
 
 export const useLine = () =>
-  useQuery({ queryKey: ['line'], queryFn: () => request<{ ready: boolean }>('GET', '/line') });
+  useQuery({
+    queryKey: ['line'],
+    queryFn: () =>
+      request<{ ready: boolean; quota: { limit: number; used: number } | null }>('GET', '/line'),
+  });
 export const useTestLine = () =>
   useMutation({ mutationFn: () => request('POST', '/line/test', {}) });
 export const usePeople = () =>
@@ -209,5 +173,4 @@ export const usePhotos = () =>
 export const useSavePhotos = () =>
   useSave((list: SitePhoto[]) => request<SitePhoto[]>('PUT', '/photos', list));
 
-export const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : 'ระบบขัดข้อง ลองใหม่อีกครั้ง';
+export { ApiError, messageOf };

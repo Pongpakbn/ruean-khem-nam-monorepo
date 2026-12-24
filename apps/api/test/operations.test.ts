@@ -200,6 +200,58 @@ describe('เงิน', () => {
     });
   });
 
+  describe('เงินเข้าหลังยกเลิก', () => {
+    /** ไม่เจอเงินจึงยกเลิก แล้วมีคนอื่นได้วันนั้นไป */
+    const cancelledAndResold = async () => {
+      const b = await book();
+      await upload(`/bookings/${b.id}/slips`, JPG);
+      const cancelled = await mustAct(await ok('GET', `/bookings/${b.id}`), 'cancel', {
+        by: 'us',
+        reason: 'ไม่พบเงิน',
+      });
+      await book({ phone: '0899999999' });
+      return cancelled;
+    };
+
+    test('บันทึกเงินได้แม้วันเดิมมีคนจองแล้ว แล้วคืนเงินได้', async () => {
+      let b = await cancelledAndResold();
+      expect((await act(b, 'receive_late', { amount: 1001 })).status).toBe(400);
+      b = await mustAct(b, 'receive_late', { amount: 500 });
+      expect(b).toMatchObject({ status: 'expired', paid: 500, cancelledBy: null, refundDue: null });
+      expect(await unavailable()).toEqual(['2027-01-20']);
+      expect((await ok('GET', '/today')).refunds).toMatchObject([{ id: b.id }]);
+      b = await mustAct(b, 'pay_refund');
+      expect(b).toMatchObject({ paid: 0, depositPaid: 0 });
+      const today = await ok('GET', '/today');
+      expect(today.refunds).toEqual([]);
+      expect(today.month.income).toBe(0);
+    });
+
+    test('ย้ายไปวันอื่นด้วยเงินก้อนนั้นได้', async () => {
+      const b = await mustAct(await cancelledAndResold(), 'receive_late', { amount: 500 });
+      expect((await act(b, 'restore')).body.error.code).toBe('night_taken');
+      const moved = await ok('PATCH', `/bookings/${b.id}`, {
+        version: b.version,
+        checkIn: '2027-02-01',
+        checkOut: '2027-02-02',
+      });
+      expect(moved).toMatchObject({ status: 'confirmed', paid: 500, balance: 500 });
+      expect(await unavailable()).toEqual(['2027-01-20', '2027-02-01']);
+    });
+
+    test('รายการที่รับเงินไว้ก่อนยกเลิก ใช้ทางนี้ไม่ได้ ยอดที่คืนตามกติกาจึงไม่เปลี่ยน', async () => {
+      at('2027-01-17T12:00:00+07:00');
+      const b = await mustAct(await confirmed(), 'cancel', { by: 'guest' });
+      expect(b).toMatchObject({ paid: 500, refundDue: 0 });
+      expect(b.actions).not.toContain('receive_late');
+      expect((await act(b, 'receive_late', { amount: 500 })).status).toBe(409);
+      expect(await ok('GET', `/bookings/${b.id}`)).toMatchObject({
+        status: 'cancelled',
+        paid: 500,
+      });
+    });
+  });
+
   test('คืนมัดจำแล้วนำการจองกลับมา ต้องมัดจำใหม่', async () => {
     let b = await mustAct(await confirmed(), 'cancel', { by: 'us', reason: 'น้ำหลาก' });
     const kept = await mustAct(b, 'restore');
@@ -558,12 +610,16 @@ describe('วันนี้และ LINE', () => {
       at(`2027-01-${day}T07:05:00+07:00`);
       await runJobs(Date.now());
     }
-    expect(line.sent).toHaveLength(2);
-    for (const { text } of line.sent) expect(text).toContain('สลิปรอตรวจ: ลูกค้า ก มัดจำ 500 บาท');
+    const summaries = line.sent.filter((s) => s.text.includes('สลิปรอตรวจ'));
+    expect(summaries).toHaveLength(2);
+    for (const { text } of summaries) expect(text).toContain('ลูกค้า ก มัดจำ 500 บาท');
+    // วันที่สองค้างเกิน 24 ชม. แล้ว มีข้อความตามแยกอีกหนึ่ง
+    expect(line.sent.filter((s) => s.text.includes('ค้างตรวจเกิน 24 ชม.'))).toHaveLength(1);
+    expect(line.sent).toHaveLength(3);
     await mustAct(await ok('GET', `/bookings/${id}`), 'receive_deposit');
     at('2027-01-13T07:05:00+07:00');
     await runJobs(Date.now());
-    expect(line.sent).toHaveLength(2);
+    expect(line.sent).toHaveLength(3);
   });
 
   test('คนที่เข้าใช้ มาจากประวัติ ไม่รวมระบบ', async () => {

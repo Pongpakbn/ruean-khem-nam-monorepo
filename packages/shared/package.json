@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./api-proxy": "./src/api-proxy.ts"
+    "./api-proxy": "./src/api-proxy.ts",
+    "./client": "./src/client.ts",
+    "./image": "./src/image.ts"
   },
   "scripts": {
     "typecheck": "tsc"

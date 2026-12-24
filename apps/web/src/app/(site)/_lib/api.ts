@@ -1,4 +1,4 @@
-import type { PublicCalendar, PublicSite } from '@rkn/shared';
+import type { GuestBooking, PublicCalendar, PublicSite } from '@rkn/shared';
 import { cache } from 'react';
 
 /** เรียก API จากฝั่งเซิร์ฟเวอร์ ต่อไม่ได้คืน null หน้าเว็บต้องเปิดได้เสมอ */
@@ -19,3 +19,5 @@ async function read<T>(path: string): Promise<T | null> {
 export const loadSite = cache(() => read<PublicSite>('/site'));
 export const loadCalendar = (from: string, to: string) =>
   read<PublicCalendar>(`/calendar?from=${from}&to=${to}`);
+export const loadBooking = (token: string) =>
+  read<GuestBooking>(`/bookings/${encodeURIComponent(token)}`);

@@ -5,6 +5,7 @@ import {
   HEARD_FROM,
   PAYMENT_KINDS,
   PAYMENT_METHODS,
+  SLIP_CHECKS,
   WATER_LEVELS,
 } from '@rkn/shared';
 import { sql } from 'drizzle-orm';
@@ -20,6 +21,7 @@ import {
   jsonb,
   pgTable,
   text,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 // เงินเป็นจำนวนเต็มบาท วันที่เป็น YYYY-MM-DD ตามเวลาไทย เวลาเป็นมิลลิวินาที
@@ -66,6 +68,14 @@ export const bookings = pgTable(
     depositWaived: boolean('deposit_waived').notNull().default(false),
     depositPaid: integer('deposit_paid').notNull().default(0),
     holdExpiresAt: time('hold_expires_at'),
+    /** หมดเวลาโอนเมื่อไร ใช้นับว่าแนบสลิปช้าไปแค่ไหน */
+    expiredAt: time('expired_at'),
+    /** มีสลิปรอที่บ้านตรวจตั้งแต่เมื่อไร */
+    slipAt: time('slip_at'),
+    /** รหัสลับในลิงก์ของลูกค้า มีเฉพาะรายการจากเว็บ ไม่ใช้เลขที่จองเพราะสั้นและบอกกันทางโทรศัพท์ */
+    publicToken: text('public_token').unique(),
+    /** รหัสสุ่มที่เว็บส่งมากับการกดจอง กันกดซ้ำ */
+    requestKey: text('request_key').unique(),
     originalCheckIn: date('original_check_in').notNull(),
     /** จำนวนครั้งที่เลื่อนในช่วงที่ยกเลิกแล้วไม่ได้เงินคืน */
     lateMoves: integer('late_moves').notNull().default(0),
@@ -81,6 +91,10 @@ export const bookings = pgTable(
     index('bookings_check_in').on(t.checkIn),
     index('bookings_status_hold').on(t.status, t.holdExpiresAt),
     index('bookings_customer').on(t.customerId),
+    // ลูกค้าหนึ่งคนมีรายการจากเว็บที่ยังไม่จบได้รายการเดียว
+    uniqueIndex('bookings_web_open')
+      .on(t.customerId)
+      .where(sql`${t.source} = 'web' and ${t.status} in ('pending_deposit', 'pending_review')`),
     check('booking_version', sql`${t.version} > 0`),
     check('booking_dates', sql`${t.checkOut} > ${t.checkIn}`),
     check('booking_money', sql`${t.total} >= 0 and ${t.deposit} >= 0 and ${t.depositPaid} >= 0`),
@@ -136,6 +150,8 @@ export const files = pgTable(
     data: bytea('data').notNull(),
     /** เฉพาะสลิป */
     bookingId: text('booking_id').references(() => bookings.id),
+    /** ผลอ่าน QR ของสลิป null คือแนบไว้ก่อนมีระบบอ่าน */
+    slipCheck: text('slip_check', { enum: SLIP_CHECKS }),
     createdAt: time('created_at').notNull(),
     createdBy: text('created_by').notNull(),
   },
@@ -143,6 +159,21 @@ export const files = pgTable(
     index('files_booking').on(t.bookingId),
     check('slip_booking', sql`(${t.kind} = 'slip') = (${t.bookingId} is not null)`),
   ],
+);
+
+/** เลขอ้างอิงของสลิปที่ใช้แล้ว แยกจากรูป เพราะรูปถูกลบหลังลูกค้าออก 90 วันแต่ยังต้องกันสลิปซ้ำ */
+export const slipRefs = pgTable(
+  'slip_refs',
+  {
+    ref: text('ref').primaryKey(),
+    bookingId: text('booking_id')
+      .notNull()
+      .references(() => bookings.id),
+    /** ที่บ้านตรวจแล้วว่าใบนี้ไม่ถูก แนบซ้ำมาจะไม่ขึ้นว่าจองสำเร็จ */
+    rejected: boolean('rejected').notNull().default(false),
+    createdAt: time('created_at').notNull(),
+  },
+  (t) => [index('slip_refs_booking').on(t.bookingId)],
 );
 
 /** เงินที่รับและคืนจริง ยอดเป็นบวกเสมอ kind บอกทิศทาง */
@@ -249,4 +280,13 @@ export const sitePhotos = pgTable('site_photos', {
 export const notices = pgTable('notices', {
   key: text('key').primaryKey(),
   at: time('at').notNull(),
+});
+
+/** ผลล่าสุดของงานเบื้องหลัง ทำไม่สำเร็จจะขึ้นเตือนบนแดชบอร์ด */
+export const systemHealth = pgTable('system_health', {
+  key: text('key', { enum: ['line', 'backup'] }).primaryKey(),
+  okAt: time('ok_at'),
+  /** null คือครั้งล่าสุดสำเร็จ */
+  failedAt: time('failed_at'),
+  message: text('message').notNull().default(''),
 });

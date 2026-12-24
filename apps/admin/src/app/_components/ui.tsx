@@ -26,7 +26,7 @@ import {
   Skeleton,
   toast,
 } from '@pongpakbn/ui';
-import { type BookingStatus, STATUS_LABEL } from '@rkn/shared';
+import { type BookingSource, type BookingStatus, STATUS_LABEL } from '@rkn/shared';
 import Link from 'next/link';
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import { fileUrl, messageOf } from '../_lib/api';
@@ -107,6 +107,10 @@ export const StatusBadge = ({ status }: { status: BookingStatus }) => (
     {STATUS_LABEL[status]}
   </Badge>
 );
+
+/** ลูกค้าจองเอง ที่บ้านยังไม่เคยคุยด้วย */
+export const WebBadge = ({ source }: { source: BookingSource }) =>
+  source === 'web' && <Badge tone="info">จากเว็บ</Badge>;
 
 /** รายการมีเส้นคั่นระหว่างแถว */
 export const ruled = 'flex flex-col divide-y divide-border-subtle';

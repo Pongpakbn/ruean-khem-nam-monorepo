@@ -13,7 +13,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { useBooking, useBookingAction, useItems } from '../_lib/api';
-import { baht } from '../_lib/format';
+import { baht, dateTime } from '../_lib/format';
 import type { Asking } from '../_lib/nextStep';
 import { SlipButton } from './Slips';
 import { AmountField, Choices, done, FormDialog, Muted } from './ui';
@@ -95,12 +95,19 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       button: 'ยืนยันการจอง',
       body: (
         <>
-          <p>เช็กยอดเข้าบัญชีก่อนกด</p>
+          <p>
+            เช็กยอดเข้าบัญชีก่อนกด
+            {b.slipAt !== null && ` ลูกค้าแนบสลิปเมื่อ ${dateTime(b.slipAt)} เวลาโอนต้องใกล้กัน`}
+          </p>
           <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
           {methodField}
           <div className="flex flex-wrap items-center justify-between gap-inline-sm">
             <Muted>
-              {b.slips.length > 0 ? `แนบสลิปแล้ว ${b.slips.length} รูป` : 'เก็บรูปสลิปไว้ด้วยก็ได้ ไม่บังคับ'}
+              {b.slips.length > 0
+                ? `แนบสลิปแล้ว ${b.slips.length} รูป`
+                : b.source === 'web'
+                  ? 'ลูกค้ายังไม่ได้แนบสลิป'
+                  : 'เก็บรูปสลิปไว้ด้วยก็ได้ ไม่บังคับ'}
             </Muted>
             <SlipButton b={b} />
           </div>
@@ -114,7 +121,7 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       blocked: Number(amount) < 1,
     },
     receive_late: {
-      title: 'ลูกค้าโอนมาหลังหมดเวลา',
+      title: 'ลูกค้าโอนมาหลังวันหลุดไปแล้ว',
       button: 'บันทึกเงินที่โอนมา',
       body: (
         <>

@@ -1,5 +1,5 @@
 import { bookings, expenses, files, items, notices, sitePhotos } from '@rkn/db/schema';
-import { addDays, todayInThailand } from '@rkn/shared';
+import { addDays, type SlipCheck, todayInThailand } from '@rkn/shared';
 import { and, eq, lt, ne, notInArray, sql } from 'drizzle-orm';
 import type { Context as HonoContext } from 'hono';
 import type { Context } from './context.ts';
@@ -36,7 +36,7 @@ export async function readImage(c: HonoContext): Promise<Image> {
 
 export const insertFile = (
   { db, user, now }: Context,
-  o: Image & { id: string; kind: FileKind; bookingId?: string },
+  o: Image & { id: string; kind: FileKind; bookingId?: string; slipCheck?: SlipCheck },
 ) => db.insert(files).values({ ...o, createdAt: now, createdBy: user });
 
 export async function saveFile(ctx: Context, kind: Exclude<FileKind, 'slip'>, image: Image) {

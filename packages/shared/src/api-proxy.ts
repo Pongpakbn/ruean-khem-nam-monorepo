@@ -1,5 +1,6 @@
 /** ส่งต่อเท่าที่ API ใช้ หัวข้ออื่นที่ผู้เรียกแนบมาเองจะไม่ถึง API */
-const PASS = ['content-type', 'cf-access-jwt-assertion'];
+// cf-connecting-ip คือที่อยู่เน็ตของลูกค้า Cloudflare ใส่ทับให้เสมอ API ใช้จำกัดจำนวนครั้งที่จอง
+const PASS = ['content-type', 'cf-access-jwt-assertion', 'cf-connecting-ip'];
 
 /**
  * ส่งคำขอที่ /api ของเว็บต่อไปที่ apps/api หน้าจอกับ API จึงอยู่ที่อยู่เดียวกัน
