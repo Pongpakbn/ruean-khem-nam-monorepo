@@ -1,4 +1,12 @@
-import { activityLog, bookings, itemChecks, items, repairs, waterReports } from '@rkn/db/schema';
+import {
+  activityLog,
+  bookings,
+  itemChecks,
+  items,
+  nights,
+  repairs,
+  waterReports,
+} from '@rkn/db/schema';
 import {
   BOOKING_STATUSES,
   CLEARED_TEXT,
@@ -8,10 +16,12 @@ import {
   type TextList,
   type TextRow,
   type TextSource,
+  todayInThailand,
 } from '@rkn/shared';
-import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { Context } from './context.ts';
-import { type Db, logActivity, runBatch, type Transaction } from './db.ts';
+import { logActivity, runBatch, type Transaction } from './db.ts';
 import { AppError } from './http.ts';
 import { saveDetails } from './mentions.ts';
 
@@ -26,11 +36,14 @@ const SKIPPED = ['settings', 'set_holiday', 'remove_holiday', 'water', 'clear_te
 const BLANK = sql`('', ${CLEARED_TEXT}, ${ERASED_NAME})`;
 
 const FINISHED = BOOKING_STATUSES.filter((s) => !canEdit(s));
-/** ตารางงานซ่อมมีแค่วันที่ ใช้เที่ยงคืนตามเวลาไทย */
-const reportedAt = sql`(extract(epoch from ${repairs.reportedOn}::timestamp at time zone 'Asia/Bangkok') * 1000)::bigint`;
+/** ตารางที่มีแค่วันที่ ใช้เที่ยงคืนตามเวลาไทย */
+const midnight = (date: AnyPgColumn) =>
+  sql`(extract(epoch from ${date}::timestamp at time zone 'Asia/Bangkok') * 1000)::bigint`;
+const reportedAt = midnight(repairs.reportedOn);
+const closedAt = midnight(nights.night);
 
 /** ทุกข้อความที่ล้างได้ คอลัมน์: source, id, stamp, at, actor, action, booking_id, text */
-const ALL = sql`
+const allTexts = (today: string) => sql`
   select 'activity' as source, id::text as id, at::text as stamp, at, actor, action, booking_id,
     (select string_agg(part.text, ', ')
       from json_each(${activityLog.detail}) as field (key, value)
@@ -58,15 +71,18 @@ const ALL = sql`
     from ${itemChecks}
   union all
   select 'item', id::text, created_at::text, created_at, null, null, null, note
-    from ${items} where archived_at is not null`;
+    from ${items} where archived_at is not null
+  union all
+  select 'closure', night::text, ${closedAt}::text, ${closedAt}, null, null, null, closed_reason
+    from ${nights} where closed_reason is not null and night < ${today}`;
 
 /** ค้นได้จากข้อความ เลขที่จอง และคนที่พิมพ์ */
-export async function listTexts(db: Db, q = ''): Promise<TextList> {
+export async function listTexts({ db, now }: Context, q = ''): Promise<TextList> {
   const has = (column: SQL) => sql`strpos(lower(coalesce(${column}, '')), lower(${q})) > 0`;
   const { rows } = await db.execute<
     Omit<TextRow, 'at' | 'bookingId'> & Record<string, unknown>
   >(sql`
-    select source, id, stamp, at, actor, action, booking_id, text from (${ALL}) as texts
+    select source, id, stamp, at, actor, action, booking_id, text from (${allTexts(todayInThailand(now))}) as texts
     where coalesce(text, '') not in ${BLANK}
       ${q ? sql`and (${has(sql`text`)} or ${has(sql`booking_id`)} or ${has(sql`actor`)})` : sql``}
     order by at desc, id desc limit ${MAX_ROWS + 1}`);
@@ -145,6 +161,13 @@ const CLEAR: Record<
       .set({ note: '' })
       .where(and(eq(items.id, Number(id)), eq(items.createdAt, stamp)))
       .returning({ id: items.id }),
+  // ช่องนี้ว่างไม่ได้ เพราะเป็นตัวบอกว่าคืนนั้นปิดอยู่
+  closure: (tx, id, stamp) =>
+    tx
+      .update(nights)
+      .set({ closedReason: CLEARED_TEXT })
+      .where(and(eq(nights.night, id), isNotNull(nights.closedReason), sql`${closedAt} = ${stamp}`))
+      .returning({ id: nights.night }),
 };
 
 /** จำนวนและปัญหาของที่เช็กยังอยู่ หายแค่ข้อความ */
@@ -152,7 +175,7 @@ export const withoutNotes = sql`coalesce((select jsonb_agg(issue || '{"note": ""
   from jsonb_array_elements(${itemChecks.issues}) issue), '[]')`;
 
 /** รายการที่ยังมีหน้าจอให้แก้ ห้ามล้างจากหน้านี้ */
-async function isOpen(tx: Transaction, { source, id }: ClearText): Promise<boolean> {
+async function isOpen(tx: Transaction, { source, id }: ClearText, now: number) {
   if (source === 'booking')
     return (
       (await tx.$count(bookings, and(eq(bookings.id, id), notInArray(bookings.status, FINISHED)))) >
@@ -162,6 +185,8 @@ async function isOpen(tx: Transaction, { source, id }: ClearText): Promise<boole
     return (await tx.$count(repairs, and(eq(repairs.id, Number(id)), isNull(repairs.doneOn)))) > 0;
   if (source === 'item')
     return (await tx.$count(items, and(eq(items.id, Number(id)), isNull(items.archivedAt)))) > 0;
+  // วันนี้เป็นต้นไปกดเปิดรับจองแล้วปิดใหม่ในปฏิทินได้
+  if (source === 'closure') return id >= todayInThailand(now);
   return false;
 }
 
@@ -176,7 +201,7 @@ export const clearRow = async (tx: Transaction, { source, id, stamp }: ClearText
 export const clearText = ({ db, user, now }: Context, input: ClearText) =>
   runBatch(db, [
     async (tx) => {
-      if ((await isOpen(tx, input)) || !(await clearRow(tx, input)))
+      if ((await isOpen(tx, input, now)) || !(await clearRow(tx, input)))
         throw new AppError('not_found', 'ไม่พบรายการนี้แล้ว เปิดหน้านี้ใหม่');
     },
     logActivity(db, {

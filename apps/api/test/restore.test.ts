@@ -109,6 +109,19 @@ test('ล้างข้อความไปแล้ว กู้ไฟล์�
   expect(await ok('GET', '/items')).toHaveLength(1);
 });
 
+test('ล้างเหตุผลปิดวันไปแล้ว กู้ไฟล์เก่า เหตุผลเดิมไม่กลับมา แม้ตอนสำรองวันนั้นยังมาไม่ถึง', async () => {
+  await ok('POST', '/closures', { from: '2027-01-10', to: '2027-01-11', reason: 'แดงมาพัก' });
+  const file = await backup(url, 'rkn', folder);
+  vi.setSystemTime(new Date('2027-01-20T12:00:00+07:00'));
+  const { rows } = await ok('GET', '/texts?q=แดง');
+  expect(rows).toHaveLength(3);
+  for (const { source, id, stamp } of rows) await ok('POST', '/texts/clear', { source, id, stamp });
+  expect(await readErasedList(backupFolder())).toHaveLength(3);
+  await restoreBackup(url, file);
+  expect(await everything()).not.toContain('แดง');
+  expect(await unavailable()).toEqual(['2027-01-10', '2027-01-11']);
+});
+
 test('รายการที่จดไว้ไม่มีชื่อ เบอร์ หรือข้อความ และเปิดได้เฉพาะเจ้าของเครื่อง', async () => {
   const b = await cancel(await mine());
   await erase(b.customerId);

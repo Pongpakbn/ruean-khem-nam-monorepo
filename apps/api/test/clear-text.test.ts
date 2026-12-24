@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { adminApi } from '../src/admin.ts';
 import { getDb } from '../src/db.ts';
 import { admin, book, mustAct } from './client.ts';
@@ -109,4 +109,36 @@ test('ไม่ได้ล็อกอินดูหรือล้างไ�
   for (const bad of [{ source: 'expenses' }, { id: 'K-ABC' }, { id: '1 or 1=1' }, { stamp: 'x' }])
     expect((await clear({ ...row, ...bad })).status).toBe(400);
   expect(await dump('activity_log')).toBe(before);
+});
+
+test('เหตุผลปิดวันที่ผ่านไปแล้วล้างได้ วันยังปิดอยู่ ส่วนวันที่ยังเปิดรับจองใหม่ได้ไม่ขึ้น', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2027-01-10T12:00:00+07:00'));
+    await ok('POST', '/closures', { from: '2027-01-10', to: '2027-01-12', reason: 'แดงมาพัก' });
+    const closures = async () => (await list('แดง')).filter((r) => r.source === 'closure');
+    expect(await closures()).toEqual([]);
+    vi.setSystemTime(new Date('2027-01-12T00:30:00+07:00'));
+    const rows = await closures();
+    // คืนวันที่ 12 ยังกดเปิดรับจองในปฏิทินได้
+    expect(rows.map((r) => r.id)).toEqual(['2027-01-11', '2027-01-10']);
+    const first = rows[1] as Row;
+    const open = {
+      ...first,
+      id: '2027-01-12',
+      stamp: String(Number(first.stamp) + 2 * 86_400_000),
+    };
+    expect((await clear(open)).status).toBe(404);
+    expect((await clear({ ...first, stamp: '1' })).status).toBe(404);
+    for (const bad of [{ id: '5' }, { id: '2027-13-01' }, { source: 'activity' }])
+      expect((await clear({ ...first, ...bad })).status).toBe(400);
+    for (const r of rows) expect((await clear(r)).status).toBe(200);
+    expect(await closures()).toEqual([]);
+    const { nights } = await ok('GET', '/calendar?from=2027-01-10&to=2027-01-12');
+    expect(nights.map((n: { closedReason: string }) => n.closedReason)).toEqual([
+      ...['ล้างข้อความแล้ว', 'ล้างข้อความแล้ว', 'แดงมาพัก'],
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

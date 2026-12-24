@@ -282,7 +282,7 @@ export const adminApi = new Hono<AdminEnv>()
   .get(
     '/texts',
     valid('query', z.object({ q: z.string().trim().max(100).optional() })),
-    async (c) => c.json(await listTexts(getDb(), c.req.valid('query').q)),
+    async (c) => c.json(await listTexts(context(c), c.req.valid('query').q)),
   )
   .post('/texts/clear', valid('json', clearTextSchema), async (c) => {
     const ctx = context(c);
