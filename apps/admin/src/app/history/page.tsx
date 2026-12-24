@@ -53,7 +53,7 @@ const COLUMNS: ListColumn<TextRow>[] = [
     header: 'ข้อความ',
     value: (r) => r.text,
     cell: (r) => (
-      <span className="flex items-start justify-between gap-inline-md">
+      <span className="flex items-center justify-between gap-inline-md">
         <span className="min-w-0 whitespace-pre-line break-words">{r.text}</span>
         <ClearButton row={r} />
       </span>
