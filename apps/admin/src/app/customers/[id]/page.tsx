@@ -114,7 +114,6 @@ function EraseDialog({ customer: c, onClose }: { customer: CustomerDetail; onClo
   const erase = useEraseCustomer(c.id);
   const [typed, setTyped] = useState('');
   const phone = phoneSchema.safeParse(typed).data;
-  const unpaid = c.bookings.filter((b) => b.status === 'checked_out' && b.balance > 0);
   function submit() {
     if (!phone) return;
     erase.mutate(phone, {
@@ -142,11 +141,6 @@ function EraseDialog({ customer: c, onClose }: { customer: CustomerDetail; onClo
         ลิงก์การจองของลูกค้าจะเปิดไม่ได้ เหลือแค่วันที่ ที่พัก และยอดเงินไว้คิดรายรับ ถ้ายังไม่ได้เช็กของหลังลูกค้าออก
         ให้เช็กก่อนลบ
       </Alert>
-      {unpaid.length > 0 && (
-        <Alert tone="warning" title="ลูกค้ายังจ่ายไม่ครบ">
-          ค้าง {baht(unpaid.reduce((sum, b) => sum + b.balance, 0))} ลบแล้วจะตามเก็บไม่ได้
-        </Alert>
-      )}
       <Muted>
         โน้ตที่ไม่ได้อยู่กับการจอง เช่น รายจ่ายหรือเหตุผลปิดวัน ระบบลบให้เฉพาะเบอร์และชื่อที่มีนามสกุล ที่ต้องตรวจเองคือชื่อเล่น
         ชื่อที่พิมพ์ติดกับคำอื่น และชื่อหรือเบอร์ที่ตอนนี้มีลูกค้าอีกคนใช้อยู่ ส่วนข้อความใน LINE และไฟล์สำรองเก่ายังมีข้อมูลนี้อยู่

@@ -236,15 +236,19 @@ describe('ลบข้อมูลลูกค้า', () => {
     expect((await ok('GET', '/today')).water.note).toBe('น้ำขุ่นตั้งแต่เช้า');
   });
 
-  test('จ่ายไม่ครบแล้วลบ ไม่ค้างอยู่ในเรื่องที่ต้องตามเก็บเงิน', async () => {
+  test('ยังจ่ายไม่ครบลบไม่ได้ บอกว่าติดรายการไหน รับเงินครบแล้วจึงลบได้', async () => {
     let b = await mustAct(await mine(), 'receive_deposit');
     at('2027-01-20T14:00:00+07:00');
     b = await mustAct(b, 'check_in');
     at('2027-01-21T11:00:00+07:00');
     b = await mustAct(b, 'check_out');
     expect((await ok('GET', '/today')).unpaid).toHaveLength(1);
+    const blocked = await erase(b.customerId);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.message).toContain(`${b.id} ยังจ่ายไม่ครบ ค้าง 500 บาท`);
+    expect((await ok('GET', `/customers/${b.customerId}`)).name).toBe(NAME);
+    await mustAct(b, 'receive_payment', { kind: 'balance', amount: b.balance, method: 'cash' });
     expect((await erase(b.customerId)).status).toBe(200);
-    expect((await ok('GET', '/today')).unpaid).toEqual([]);
   });
 });
 
@@ -468,7 +472,7 @@ describe('เช็กของหลังลบข้อมูลลูกค�
     const [fan] = await ok('GET', '/items');
     let b = await mustAct(await mine(), 'receive_deposit');
     at('2027-01-20T14:00:00+07:00');
-    b = await mustAct(b, 'check_in');
+    b = await mustAct(b, 'check_in', { payment: { amount: 500, method: 'cash' } });
     at('2027-01-21T11:00:00+07:00');
     b = await mustAct(b, 'check_out');
     const note = `${NAME} ทำตก โทร ${PHONE}`;
