@@ -721,6 +721,42 @@ describe('เบอร์เดิมมีคนอื่นมาจองต�
   });
 });
 
+test('ชื่อเต็มและเบอร์ที่พิมพ์ไว้ในเช็กของของคนอื่น ชื่อของ ที่เก็บ วันหยุด และคำใต้รูป หายด้วย', async () => {
+  await ok('POST', '/items', {
+    ...{ name: `ที่นอนของ ${NAME}`, location: `ห้อง ${NAME}`, quantity: 2, inCheck: true },
+  });
+  const [bed] = await ok('GET', '/items');
+  await ok('PUT', '/holidays', { date: '2027-04-01', name: `งานของ ${NAME}` });
+  const { id } = (await upload('/files?kind=site', await slipImage(REF), 'image/png')).body;
+  await getDb().execute(sql`insert into site_photos (file_id, caption, position)
+    values (${id}, ${`ถ่ายโดย ${NAME}`}, 0)`);
+  let other = await book({ ...OTHER, guestName: 'บี คนอื่น', phone: '0899999999' });
+  other = await mustAct(other, 'receive_deposit');
+  at('2027-02-10T14:00:00+07:00');
+  other = await mustAct(other, 'check_in', { payment: { amount: 500, method: 'cash' } });
+  at('2027-02-11T11:00:00+07:00');
+  other = await mustAct(other, 'check_out');
+  const note = `"${NAME}" ยืมไป\\ โทร 081-000 0001`;
+  await ok('POST', `/bookings/${other.id}/check`, {
+    issues: [{ itemId: bed.id, problem: 'broken', quantity: 1, note }],
+  });
+  const mineToo = await cancelled({
+    guestName: NAME,
+    checkIn: '2027-03-01',
+    checkOut: '2027-03-02',
+  });
+  expect((await erase(mineToo.customerId)).status).toBe(200);
+  const left = await everything();
+  for (const secret of [NAME, '081-000 0001']) expect(left).not.toContain(secret);
+  const { check } = await ok('GET', `/bookings/${other.id}`);
+  expect(check.issues).toEqual([
+    {
+      ...{ itemId: bed.id, problem: 'broken', quantity: 1 },
+      ...{ name: 'ที่นอนของ ลบข้อมูลแล้ว', note: '"ลบข้อมูลแล้ว" ยืมไป\\ โทร ลบข้อมูลแล้ว' },
+    },
+  ]);
+});
+
 describe('เช็กของหลังลบข้อมูลลูกค้า', () => {
   async function leftStay() {
     await ok('POST', '/items', { name: 'พัดลม', quantity: 9, inCheck: true });

@@ -3,16 +3,22 @@ import {
   bookings,
   customers,
   expenses,
+  holidays,
+  itemChecks,
   items,
   nights,
   repairs,
+  sitePhotos,
   waterReports,
 } from '@rkn/db/schema';
 import { ERASED_NAME } from '@rkn/shared';
 import { inArray, or, sql } from 'drizzle-orm';
 import type { Transaction } from './db.ts';
 
-/** ช่องที่พิมพ์อะไรก็ได้และไม่ได้ผูกกับลูกค้า อาจมีคนพิมพ์ชื่อหรือเบอร์ไว้ */
+/**
+ * ช่องที่พิมพ์อะไรก็ได้และไม่ได้ผูกกับลูกค้า อาจมีคนพิมพ์ชื่อหรือเบอร์ไว้ เพิ่มช่องแบบนี้ในตารางไหนต้องเพิ่มตรงนี้ด้วย
+ * ไม่รวมค่าตั้ง เพราะเป็นเบอร์และชื่อบัญชีของที่พัก ถ้าคนในบ้านเคยลงจองไว้ เบอร์บนเว็บจะหาย
+ */
 const FREE_TEXT = [
   [customers, customers.note],
   [bookings, bookings.note],
@@ -21,8 +27,12 @@ const FREE_TEXT = [
   [expenses, expenses.note],
   [repairs, repairs.title],
   [repairs, repairs.note],
+  [items, items.name],
+  [items, items.location],
   [items, items.note],
   [waterReports, waterReports.note],
+  [holidays, holidays.name],
+  [sitePhotos, sitePhotos.caption],
 ] as const;
 
 // ใช้ทั้งใน PostgreSQL (หาแถว) และ JavaScript (แทนข้อความในประวัติ) จึงเขียนเฉพาะแบบที่สองฝั่งเข้าใจตรงกัน
@@ -123,6 +133,13 @@ export async function eraseMentions(
     await tx.execute(sql`update ${table}
       set ${sql.identifier(column.name)} = regexp_replace(${column}, ${pattern}, ${ERASED_NAME}, 'g')
       where ${column} ~ ${pattern}`);
+  const replaced = (key: string) =>
+    sql`regexp_replace(issue ->> ${key}, ${pattern}, ${ERASED_NAME}, 'g')`;
+  await tx.execute(sql`update ${itemChecks} set issues =
+    (select jsonb_agg(issue || jsonb_build_object('name', ${replaced('name')}, 'note', ${replaced('note')}))
+      from jsonb_array_elements(${itemChecks.issues}) as issue)
+    where exists (select 1 from jsonb_array_elements(${itemChecks.issues}) as issue
+      where issue ->> 'name' ~ ${pattern} or issue ->> 'note' ~ ${pattern})`);
   // ค้นใน JSON ทั้งก้อนไม่ได้ เครื่องหมาย " และ \ ในนั้นเขียนไม่เหมือนที่คนพิมพ์ จึงต้องดูทีละค่า
   const logs = await tx
     .select({ id: activityLog.id, detail: activityLog.detail })
