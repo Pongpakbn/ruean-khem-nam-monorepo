@@ -823,10 +823,6 @@
     color: var(--wds-color-text-muted);
     opacity: 0.65;
   }
-  .nights [data-picked] {
-    background: var(--wds-color-action-primary-default);
-    color: var(--wds-color-action-primary-foreground);
-  }
   .nights [data-today] {
     outline: 1.5px solid var(--wabi-gold);
     outline-offset: -2px;

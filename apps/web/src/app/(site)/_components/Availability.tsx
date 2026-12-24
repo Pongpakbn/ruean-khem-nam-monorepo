@@ -5,15 +5,16 @@ import { Alert, Button, IconButton, SectionCard } from '@pongpakbn/ui';
 import {
   addDays,
   addMonths,
-  type NightRange,
   type PublicCalendar,
-  pickNight,
+  type PublicSite,
   WEB_MAX_NIGHTS,
   webCheckInRange,
 } from '@rkn/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { longDate, monthName } from '../_lib/dates';
 import { monthDaysOf, monthEnd, monthOf, type NightState, nightState } from '../_lib/month';
+import { nightsFrom } from '../_lib/stay';
+import { NightDialog } from './NightDialog';
 
 const WEEKDAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 /** ดูล่วงหน้าได้กี่เดือน */
@@ -33,15 +34,13 @@ function Month({
   month,
   today,
   full,
-  range,
   press,
 }: {
   month: string;
   today: string;
   full: Full | null;
-  range?: NightRange | null;
   /** กดคืนนั้นแล้วทำอะไร undefined คือกดไม่ได้ */
-  press: (night: string) => (() => void) | undefined;
+  press: (night: string) => ((button: HTMLButtonElement) => void) | undefined;
 }) {
   const { blanks, nights } = monthDaysOf(month);
   return (
@@ -60,7 +59,6 @@ function Month({
       >
         {nights.map((night, i) => {
           const state = nightState(night, today, full);
-          const picked = !!range && night >= range.from && night <= range.to;
           const onClick = press(night);
           const body = (
             <>
@@ -69,7 +67,7 @@ function Month({
                 {Number(night.slice(8))}
               </b>
               <small className="text-caption" aria-hidden="true">
-                {picked ? 'เลือก' : TEXT[state]}
+                {TEXT[state]}
               </small>
             </>
           );
@@ -78,15 +76,14 @@ function Month({
               key={night}
               data-state={state}
               data-today={night === today || undefined}
-              data-picked={picked || undefined}
               style={i === 0 ? { gridColumnStart: blanks + 1 } : undefined}
             >
               {onClick ? (
                 <button
                   type="button"
-                  aria-pressed={picked}
+                  aria-haspopup="dialog"
                   className="wds-focus-ring"
-                  onClick={onClick}
+                  onClick={(e) => onClick(e.currentTarget)}
                 >
                   {body}
                 </button>
@@ -101,20 +98,17 @@ function Month({
   );
 }
 
-/** ปฏิทินบอกคืนว่างทีละเดือน เปิดรับจองบนเว็บอยู่จะแตะเลือกคืนได้ด้วย */
+/** ปฏิทินบอกคืนว่างทีละเดือน เปิดรับจองบนเว็บอยู่จะแตะคืนว่างเพื่อจองได้ด้วย */
 export function Availability({
   today,
   initial,
-  round,
-  picking,
+  prices,
 }: {
   today: string;
   /** สองเดือนแรกที่เซิร์ฟเวอร์อ่านมาให้แล้ว */
   initial: PublicCalendar | null;
-  /** เปลี่ยนเลขนี้เพื่อโหลดวันว่างใหม่ */
-  round: number;
-  /** ไม่ใส่คือเลือกคืนไม่ได้ */
-  picking?: { range: NightRange | null; onRange: (range: NightRange | null) => void };
+  /** ราคาที่บอกในหน้าต่างจอง ไม่ใส่คือปิดรับจองบนเว็บ แตะคืนไม่ได้ */
+  prices?: PublicSite['prices'];
 }) {
   const first = monthOf(today);
   const [month, setMonth] = useState(first);
@@ -136,15 +130,6 @@ export function Availability({
     setLoaded((all) => ({ ...all, [m]: result }));
   }, []);
 
-  const seen = useRef(round);
-  useEffect(() => {
-    if (seen.current === round) return;
-    seen.current = round;
-    // เดือนอื่นที่โหลดไว้แล้วอาจเก่าด้วย เลื่อนไปดูจะโหลดใหม่เอง
-    setLoaded({});
-    void load(month);
-  }, [round, load, month]);
-
   // เปิดค้างไว้แล้วกลับมาดู ต้องเห็นวันว่างล่าสุด
   useEffect(() => {
     const refresh = () => {
@@ -161,15 +146,25 @@ export function Availability({
   };
   const full = loaded[month];
 
+  const [picked, setPicked] = useState<string | null>(null);
+  /** ปุ่มวันที่ที่แตะ ปิดหน้าต่างแล้วโฟกัสกลับไปที่เดิม */
+  const opener = useRef<HTMLButtonElement | null>(null);
   const { from, to } = webCheckInRange(today);
-  const lastNight = addDays(to, WEB_MAX_NIGHTS - 1);
-  const selectable = (night: string) => {
+  /** ว่างเท่าที่รู้ เดือนที่ยังโหลดไม่ได้ไม่นับว่าว่าง */
+  const free = (night: string) => {
     const known = loaded[monthOf(night)];
-    return known instanceof Set && night >= from && night <= lastNight && !known.has(night);
+    return known instanceof Set && !known.has(night);
   };
+  /** เดือนของคืนสุดท้ายที่อาจพักต่อถึง คืนปลายเดือนจะเป็นเดือนถัดไป */
+  const farMonth = (night: string) => monthOf(addDays(night, WEB_MAX_NIGHTS - 1));
   const press = (night: string) => {
-    if (!picking || !selectable(night)) return undefined;
-    return () => picking.onRange(pickNight(picking.range, night, selectable));
+    // เข้าพักได้ถึง to เท่านั้น ส่วนคืนที่พักต่อเลยไปได้อีก จึงไม่ใช้เงื่อนไขนี้นับจำนวนคืน
+    if (!prices || night < from || night > to || !free(night)) return undefined;
+    return (button: HTMLButtonElement) => {
+      opener.current = button;
+      if (!(loaded[farMonth(night)] instanceof Set)) void load(farMonth(night));
+      setPicked(night);
+    };
   };
 
   return (
@@ -208,13 +203,23 @@ export function Availability({
           โทรถามเราได้เลย
         </Alert>
       )}
-      <Month
-        month={month}
-        today={today}
-        full={full instanceof Set ? full : null}
-        range={picking?.range}
-        press={press}
-      />
+      {prices && <p className="text-label-md">แตะคืนที่ว่างเพื่อจอง</p>}
+      <Month month={month} today={today} full={full instanceof Set ? full : null} press={press} />
+      {prices && picked && (
+        <NightDialog
+          key={picked}
+          night={picked}
+          max={Math.max(1, nightsFrom(picked, free))}
+          checking={loaded[farMonth(picked)] === undefined}
+          prices={prices}
+          onClose={() => setPicked(null)}
+          onCloseAutoFocus={(e) => {
+            // หน้าต่างนี้ไม่มีปุ่มเปิดของตัวเอง ต้องคืนโฟกัสเอง
+            e.preventDefault();
+            opener.current?.focus();
+          }}
+        />
+      )}
     </SectionCard>
   );
 }
