@@ -116,7 +116,7 @@ export async function bookedWith(db: Db, requestKey: string): Promise<{ token: s
 
 export async function bookFromWeb(ctx: Context, input: WebBooking): Promise<{ token: string }> {
   const { db, now } = ctx;
-  const { total, requestKey, botCheck: answer, guestName, phone, ...stay } = input;
+  const { total, requestKey, botCheck: answer, guestName, phone, heardFrom, ...stay } = input;
   const settings = await loadSettings(db);
   if (!isOpen(settings)) throw webBusy();
   checkStay(stay, now, settings);
@@ -126,7 +126,7 @@ export async function bookFromWeb(ctx: Context, input: WebBooking): Promise<{ to
     await createBooking(
       ctx,
       { ...stay, guestName, phone, note: '', adjustment: 0, source: 'other', waiveDeposit: false },
-      { token, requestKey, openMax: settings.webOpenMax, seenTotal: total },
+      { token, requestKey, openMax: settings.webOpenMax, seenTotal: total, heardFrom },
     );
     return { token };
   } catch (error) {

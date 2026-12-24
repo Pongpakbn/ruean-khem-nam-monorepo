@@ -183,6 +183,36 @@ describe('จองจากเว็บ', () => {
   });
 });
 
+describe('รู้จักเราจากไหน', () => {
+  const customerOf = async (token: string) =>
+    (await admin('GET', `/customers/${(await home(token)).customerId}`)).body;
+  /** ลูกค้าที่เคยจองมาแล้ว ยกเลิกรายการเดิมก่อนจึงจองบนเว็บได้อีก */
+  const again = async (first: string, o: object) => {
+    await mustAct(await home(first), 'cancel', { by: 'us', reason: 'ทดสอบ' });
+    return reserve({ checkIn: '2027-01-22', checkOut: '2027-01-23', ...o });
+  };
+
+  test('ลูกค้าใหม่เลือกไว้ถูกบันทึกลงลูกค้า ค่าที่ไม่มีในตัวเลือกไม่รับ', async () => {
+    const res = await post('/bookings', form({ heardFrom: 'radio' }));
+    expect(res.status).toBe(400);
+    const token = await reserve({ heardFrom: 'tiktok' });
+    expect((await customerOf(token)).heardFrom).toBe('tiktok');
+  });
+
+  test('ลูกค้าเก่าที่ยังว่างได้ค่าจากการจองรอบใหม่', async () => {
+    const first = await reserve();
+    expect((await customerOf(first)).heardFrom).toBeNull();
+    const second = await again(first, { heardFrom: 'friend' });
+    expect((await customerOf(second)).heardFrom).toBe('friend');
+  });
+
+  test('ลูกค้าเก่าที่มีค่าแล้วไม่ถูกทับ', async () => {
+    const first = await reserve({ heardFrom: 'facebook' });
+    const second = await again(first, { heardFrom: 'google' });
+    expect((await customerOf(second)).heardFrom).toBe('facebook');
+  });
+});
+
 describe('เปิดและปิดรับจอง', () => {
   test('ปิดสวิตช์แล้วจองใหม่ไม่ได้ แต่คนที่จองแล้วยังดูและแนบสลิปได้', async () => {
     const token = await reserve();

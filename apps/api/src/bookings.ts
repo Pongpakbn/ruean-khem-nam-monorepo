@@ -22,6 +22,7 @@ import {
   daysBetween,
   depositFor,
   type EditBooking,
+  type HeardFrom,
   hasLateMoney,
   hasLateSlip,
   holdUntil,
@@ -53,6 +54,7 @@ import {
   gt,
   gte,
   inArray,
+  isNull,
   ne,
   or,
   type SQLWrapper,
@@ -210,6 +212,7 @@ export interface FromWeb {
   openMax: number;
   /** ยอดที่ลูกค้าเห็นตอนกด */
   seenTotal: number;
+  heardFrom?: HeardFrom;
 }
 
 const OPEN: BookingRow['status'][] = ['pending_deposit', 'pending_review'];
@@ -256,6 +259,15 @@ export async function createBooking(ctx: Context, input: NewBooking, web?: FromW
       ...sweep(now),
       ...(web ? [webRoom(input.phone, web.openMax)] : []),
       ensureCustomer(db, input.guestName, input.phone, now),
+      // เติมเฉพาะช่องที่ยังว่าง ค่าที่ที่บ้านแก้ไว้ไม่ถูกทับ
+      ...(web?.heardFrom
+        ? [
+            db
+              .update(customers)
+              .set({ heardFrom: web.heardFrom })
+              .where(and(eq(customers.phone, input.phone), isNull(customers.heardFrom))),
+          ]
+        : []),
       db.insert(bookings).values({
         id,
         customerId: customerIdOf(input.phone),

@@ -10,9 +10,12 @@ import {
   Radio,
   RadioGroup,
   SectionCard,
+  Select,
 } from '@pongpakbn/ui';
 import {
   baht,
+  HEARD_LABEL,
+  type HeardFrom,
   type PublicSite,
   WEB_HOLD,
   type WebBookingRequest,
@@ -31,6 +34,12 @@ import { BotCheck } from './BotCheck';
 import { NoStay, TAKEN } from './NoStay';
 
 type Kind = 'cabin' | 'camp' | 'both';
+
+const SKIP = 'skip';
+const HEARD = [
+  { value: SKIP, label: 'ไม่ระบุ' },
+  ...Object.entries(HEARD_LABEL).map(([value, label]) => ({ value, label })),
+];
 
 /** อยู่นอกคอมโพเนนต์ จะได้โฟกัสครั้งเดียวตอนหัวเรื่องขึ้นมา */
 const focusOnShow = (el: HTMLElement | null) => el?.focus();
@@ -135,6 +144,7 @@ export function BookingForm({
   const [extraBeds, setExtraBeds] = useState(0);
   const [guestName, setGuestName] = useState('');
   const [phone, setPhone] = useState('');
+  const [heardFrom, setHeardFrom] = useState<HeardFrom>();
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [bot, setBot] = useState<string>();
@@ -186,6 +196,7 @@ export function BookingForm({
     const input: WebBookingRequest = {
       ...fields,
       requestKey: attempt.current.key,
+      heardFrom,
       botCheck: bot,
     };
     // ตรวจด้วยกติกาชุดเดียวกับ api จะได้รู้ก่อนส่ง
@@ -276,6 +287,13 @@ export function BookingForm({
             value={phone}
             autoComplete="tel"
             onChange={(e) => setPhone(e.target.value)}
+          />
+        </Field>
+        <Field label="รู้จักเราจากไหน" hint="ไม่บังคับ">
+          <Select
+            options={HEARD}
+            value={heardFrom ?? SKIP}
+            onValueChange={(v) => setHeardFrom(v === SKIP ? undefined : (v as HeardFrom))}
           />
         </Field>
         <dl
