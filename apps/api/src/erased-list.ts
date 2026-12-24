@@ -1,13 +1,12 @@
-import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backupFolder } from '@rkn/db/backup-files';
 import { ERASED_LIST, readErasedList, writeErasedList } from '@rkn/db/erased-list';
 import { describeError } from '@rkn/db/errors';
-import { activityLog, systemHealth } from '@rkn/db/schema';
+import { activityLog } from '@rkn/db/schema';
 import { type ErasedEntry, erasedEntrySchema, mergeErased } from '@rkn/shared';
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { eraseAgain } from './erase-again.ts';
 import { reportHealth } from './health.ts';
@@ -31,15 +30,19 @@ export async function loggedErasures(db: Pick<Db, 'select'>): Promise<ErasedEntr
 }
 
 /** ทำทีละงาน สองงานอ่านไฟล์เดียวกันแล้วเขียนทับกัน รายการของอีกงานจะหาย */
-let last: Promise<unknown> = Promise.resolve();
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const next = last.then(work);
-  last = next.catch(() => {});
-  return next;
+function queue() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const next = last.then(work);
+    last = next.catch(() => {});
+    return next;
+  };
 }
+const inTurn = queue();
+/** แยกคิวจากไฟล์ในเครื่อง เน็ตช้าแล้วคนที่กดลบจะได้ไม่ต้องรอ */
+const sendInTurn = queue();
 
-/** คืน true ถ้าไฟล์เปลี่ยน */
-async function save(db: Db, folder: string): Promise<boolean> {
+async function save(db: Db, folder: string) {
   const saved = (await readErasedList(folder)) ?? [];
   // จดลงไฟล์หลังลบสำเร็จเสมอ มีในไฟล์แต่ไม่มีในฐานข้อมูลจึงแปลว่าฐานข้อมูลถูกกู้มาจากก่อนลบ
   const logged = await loggedErasures(db);
@@ -52,9 +55,7 @@ async function save(db: Db, folder: string): Promise<boolean> {
     );
   }
   const all = mergeErased(saved, await loggedErasures(db));
-  if (all.length === saved.length) return false;
-  await writeErasedList(folder, all);
-  return true;
+  if (all.length > saved.length) await writeErasedList(folder, all);
 }
 
 const placeOf = (remote: string) =>
@@ -79,24 +80,30 @@ export async function fetchAway(remote: string): Promise<ErasedEntry[]> {
   }
 }
 
-/** เครื่องใหม่มีรายการน้อยกว่าของนอกบ้าน ต้องรวมกันก่อน ส่งทับไปเลยรายการเดิมจะหาย */
-async function sendAway(folder: string, remote: string): Promise<boolean> {
-  const away = await fetchAway(remote);
+/** เครื่องใหม่มีรายการน้อยกว่าของนอกบ้าน ต้องรวมกันก่อน ส่งทับไปเลยรายการเดิมจะหาย คืน true ถ้าในเครื่องได้รายการเพิ่ม */
+async function addToFile(folder: string, away: ErasedEntry[]): Promise<boolean> {
   const saved = (await readErasedList(folder)) ?? [];
   const all = mergeErased(saved, away);
-  const grew = all.length > saved.length;
-  if (grew) await writeErasedList(folder, all);
-  await rclone('copyto', join(folder, ERASED_LIST), placeOf(remote));
-  return grew;
+  if (all.length === saved.length) return false;
+  await writeErasedList(folder, all);
+  return true;
 }
 
-export async function sendErasedList(db: Db, remote: string) {
-  const folder = backupFolder();
-  if (!existsSync(join(folder, ERASED_LIST))) return;
-  const grew = await inTurn(() => sendAway(folder, remote));
-  // ของนอกบ้านมีรายการที่ฐานข้อมูลนี้ยังไม่ได้ลบ
-  if (grew) await inTurn(() => save(db, folder));
-}
+/**
+ * ให้ไฟล์ในเครื่องกับของนอกบ้านตรงกัน ดูของจริงทั้งสองที่ทุกครั้ง ไม่จำว่าเคยส่งแล้ว
+ * เพราะไฟดับระหว่างส่ง หรือกู้ตอนดึงของนอกบ้านไม่ได้ จะไม่มีใครรู้ว่ายังไม่ตรง
+ */
+export const sendErasedList = (db: Db, remote: string) =>
+  sendInTurn(async () => {
+    const folder = backupFolder();
+    const away = await fetchAway(remote);
+    const grew = await inTurn(() => addToFile(folder, away));
+    const all = (await readErasedList(folder)) ?? [];
+    if (all.length > away.length)
+      await rclone('copyto', join(folder, ERASED_LIST), placeOf(remote));
+    // ของนอกบ้านมีรายการที่ฐานข้อมูลนี้ยังไม่ได้ลบ
+    if (grew) await inTurn(() => save(db, folder));
+  });
 
 /** ข้อความบนแดชบอร์ด รายละเอียดจริงอยู่ใน log ของเครื่อง */
 function problem(message: string, error: unknown) {
@@ -105,7 +112,7 @@ function problem(message: string, error: unknown) {
 }
 
 /**
- * ให้ไฟล์ตรงกับที่ลบไปแล้ว และลบซ้ำถ้าฐานข้อมูลถูกกู้มาจากก่อนลบ เรียกหลังลบ ตอนเปิดระบบ และทุกชั่วโมง
+ * ให้ไฟล์ในเครื่องและนอกบ้านตรงกับที่ลบไปแล้ว และลบซ้ำถ้าฐานข้อมูลถูกกู้มาจากก่อนลบ เรียกหลังลบ ตอนเปิดระบบ และทุกชั่วโมง
  * ไม่สำเร็จจะขึ้นเตือนบนแดชบอร์ดจนกว่าจะสำเร็จ listed เป็น false คือยังไม่ได้จดลงไฟล์ในเครื่อง
  * sent คืองานส่งไปนอกบ้าน ใช้เวลานานจึงไม่ให้คนที่กดลบต้องรอ
  */
@@ -114,9 +121,8 @@ export async function syncErasedList(
   now: number,
 ): Promise<{ listed: boolean; sent: Promise<void> }> {
   const folder = backupFolder();
-  let changed: boolean;
   try {
-    changed = await inTurn(() => save(db, folder));
+    await inTurn(() => save(db, folder));
   } catch (error) {
     const message = `ใช้ไฟล์ ${ERASED_LIST} ในโฟลเดอร์สำรองไม่ได้ ถ้าไฟล์เสีย ให้ย้ายไฟล์นี้ออกไปเก็บไว้ที่อื่น ระบบจะสร้างใหม่จากฐานข้อมูลใน 1 ชั่วโมง`;
     await reportHealth(
@@ -127,11 +133,6 @@ export async function syncErasedList(
     );
     return { listed: false, sent: Promise.resolve() };
   }
-  const [failing] = await db
-    .select()
-    .from(systemHealth)
-    .where(and(eq(systemHealth.key, 'erase'), isNotNull(systemHealth.failedAt)));
-  if (!changed && !failing) return { listed: true, sent: Promise.resolve() };
   const remote = process.env.BACKUP_REMOTE;
   // ไม่มีใครรอ sent ถ้าจดผลไม่ได้แล้วปล่อย error หลุดไป API จะดับทั้งตัว
   const sent = (remote ? sendErasedList(db, remote) : Promise.resolve())
@@ -142,7 +143,7 @@ export async function syncErasedList(
           db,
           'erase',
           now,
-          problem('จดรายการลบในเครื่องแล้ว แต่ส่งไปเก็บนอกบ้านไม่ได้ ระบบจะลองใหม่ทุกชั่วโมง', error),
+          problem('จดรายการลบในเครื่องแล้ว แต่ตรวจหรือส่งไปเก็บนอกบ้านไม่ได้ ระบบจะลองใหม่ทุกชั่วโมง', error),
         ),
     )
     .catch((error) => console.error('จดผลการส่งรายการลบไม่ได้', describeError(error)));

@@ -1,4 +1,14 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -552,6 +562,50 @@ describe.skipIf(process.platform === 'win32')('สำเนานอกบ้า
     expect(notes.join()).toMatch(/เตือน.*ดึงรายการลบจากนอกบ้านไม่ได้/);
     expect((await ok('GET', `/bookings/${b.id}`)).erased).toBe(true);
   });
+
+  test('ไฟดับระหว่างส่ง ไฟล์ในเครื่องครบแล้วแต่ของนอกบ้านยังไม่มี รอบถัดไปต้องส่งให้', async () => {
+    const b = await cancel(await mine());
+    await erase(b.customerId);
+    expect(await readErasedList(backupFolder())).toHaveLength(1);
+    const away = await fakeRclone();
+    await (await syncErasedList(getDb(), Date.now())).sent;
+    expect(await readErasedList(away)).toHaveLength(1);
+    // ครบแล้วไม่ส่งทับทุกชั่วโมง
+    await rm(list);
+    await getDb().execute(sql`truncate activity_log, nights, bookings, customers cascade`);
+    await utimes(join(away, ERASED_LIST), 1, 1);
+    await (await syncErasedList(getDb(), Date.now())).sent;
+    expect((await stat(join(away, ERASED_LIST))).mtimeMs).toBe(1000);
+  });
+
+  test.each([false, true])(
+    'กู้ตอนดึงของนอกบ้านไม่ได้ (ในเครื่องไม่มีรายการเลย: %s) ต่อได้แล้วลบซ้ำให้เอง',
+    async (empty) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const path = process.env.PATH;
+      const away = await fakeRclone();
+      const first = await cancel(await mine({ guestName: 'คนแรก ลบก่อน', phone: '0810000002' }));
+      const second = await cancel(await mine());
+      const file = await backup(url, 'rkn', folder);
+      await erase(first.customerId, '0810000002');
+      const old = await readFile(list);
+      at('12:01');
+      await erase(second.customerId);
+      await vi.waitFor(async () => expect(await readErasedList(away)).toHaveLength(2));
+      // เครื่องใหม่ที่มีแค่รายการเก่าหรือไม่มีเลย
+      await getDb().execute(sql`truncate activity_log, nights, bookings, customers cascade`);
+      if (empty) await rm(list);
+      else await writeFile(list, old);
+      const working = process.env.PATH;
+      vi.stubEnv('PATH', '');
+      await restoreBackup(url, file, empty);
+      expect(await everything()).toContain(NAME);
+      vi.stubEnv('PATH', working ?? path);
+      await (await syncErasedList(getDb(), Date.now())).sent;
+      expect(await everything()).not.toContain(NAME);
+      expect(await readErasedList(backupFolder())).toHaveLength(2);
+    },
+  );
 
   test('ส่งไม่ได้ขึ้นเตือน และลองใหม่จนสำเร็จ', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
