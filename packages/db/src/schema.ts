@@ -36,6 +36,8 @@ export const customers = pgTable('customers', {
   /** รู้จักเราจากไหน */
   heardFrom: text('heard_from', { enum: HEARD_FROM }),
   createdAt: time('created_at').notNull(),
+  /** ลบข้อมูลตามที่ลูกค้าขอเมื่อไร แถวยังอยู่เพราะการจองและรายรับอ้างถึง แต่ไม่เหลืออะไรที่บอกว่าเป็นใคร */
+  erasedAt: time('erased_at'),
 });
 
 export const bookings = pgTable(

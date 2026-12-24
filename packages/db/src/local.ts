@@ -97,7 +97,8 @@ export async function startLocal(): Promise<() => Promise<void>> {
     () => false,
   );
   if (!running) {
-    const options = `-p ${LOCAL_PORT} -c listen_addresses=127.0.0.1 -c unix_socket_directories=`;
+    // terse: ไม่อย่างนั้น log ของ PostgreSQL จดทั้งแถวที่ผิดกฎ ซึ่งมีชื่อ เบอร์ และโน้ตของลูกค้า
+    const options = `-p ${LOCAL_PORT} -c listen_addresses=127.0.0.1 -c unix_socket_directories= -c log_error_verbosity=terse`;
     await start(pg_ctl, ['start', '-w', '-s', '-D', DATA, '-l', LOG, '-o', options]).catch(
       async (cause) => {
         const log = await readFile(LOG, 'utf8').catch(() => '');

@@ -86,14 +86,16 @@ export const TextLink = ({ href, children }: { href: string; children: ReactNode
   </Link>
 );
 
-export const PhoneLink = ({ phone }: { phone: string }) => (
-  <a
-    href={`tel:${phone}`}
-    className="wds-focus-ring whitespace-nowrap rounded-control-sm text-text-link underline underline-offset-2"
-  >
-    โทร {phoneText(phone)}
-  </a>
-);
+/** ลบข้อมูลลูกค้าแล้วไม่มีเบอร์ให้โทร */
+export const PhoneLink = ({ phone }: { phone: string }) =>
+  phone && (
+    <a
+      href={`tel:${phone}`}
+      className="wds-focus-ring whitespace-nowrap rounded-control-sm text-text-link underline underline-offset-2"
+    >
+      โทร {phoneText(phone)}
+    </a>
+  );
 
 export const Muted = ({ children }: { children: ReactNode }) => (
   <p className="text-body-sm text-text-secondary">{children}</p>
@@ -189,9 +191,15 @@ export function Waiting({
   return <ErrorState size="sm" live title="โหลดไม่ได้" description={error.message} onRetry={retry} />;
 }
 
-export const Problem = ({ children }: { children: ReactNode }) =>
+export const Problem = ({
+  children,
+  title = 'ยังไม่ได้บันทึก',
+}: {
+  children: ReactNode;
+  title?: string;
+}) =>
   children ? (
-    <Alert tone="danger" role="alert" title="ยังไม่ได้บันทึก">
+    <Alert tone="danger" role="alert" title={title}>
       {children}
     </Alert>
   ) : null;
@@ -204,6 +212,7 @@ export function FormDialog({
   onClose,
   children,
   error,
+  errorTitle,
   start,
   size = 'sm',
   danger = false,
@@ -218,6 +227,7 @@ export function FormDialog({
   onClose: () => void;
   children: ReactNode;
   error?: ReactNode;
+  errorTitle?: string;
   /** ปุ่มฝั่งซ้ายของแถวล่าง เช่น ลบ */
   start?: ReactNode;
   size?: 'sm' | 'md';
@@ -255,7 +265,7 @@ export function FormDialog({
           }
         >
           {children}
-          <Problem>{error}</Problem>
+          <Problem title={errorTitle}>{error}</Problem>
         </ModalForm>
       </ModalContent>
     </Modal>

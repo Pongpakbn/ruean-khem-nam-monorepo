@@ -78,13 +78,14 @@ import { readSlipRef } from './slips.ts';
 // รหัสในลิงก์ของลูกค้าไม่ส่งไปที่หน้าจอหลังบ้าน ใช้แค่ค้นหาการจองจากลิงก์
 const { publicToken, requestKey, ...bookingColumns } = getTableColumns(bookings);
 type BookingRow = Omit<typeof bookings.$inferSelect, 'publicToken' | 'requestKey'>;
-type BookingWithPhone = BookingRow & { phone: string; paid: number };
+type BookingWithPhone = BookingRow & { phone: string; erased: boolean; paid: number };
 
-export const selectBookings = (db: Db) =>
+export const selectBookings = (db: Pick<Db, 'select'>) =>
   db
     .select({
       ...bookingColumns,
-      phone: customers.phone,
+      phone: sql<string>`case when ${customers.erasedAt} is null then ${customers.phone} else '' end`,
+      erased: sql<boolean>`${customers.erasedAt} is not null`,
       paid: sql<number>`coalesce((
         select sum(case when kind = 'refund' then -amount else amount end)
         from payments where booking_id = ${bookings.id} and kind <> 'damage'
@@ -99,8 +100,8 @@ export function present(b: BookingWithPhone, settings: Settings, now: number): B
     ...b,
     balance: b.total - b.paid,
     extraBedPricePending: b.extraBeds > 0 && b.rates.extraBedPrice === null,
-    actions: actionsFor(b),
-    editable: canEdit(b.status) || hasLateMoney(b),
+    actions: b.erased ? [] : actionsFor(b),
+    editable: !b.erased && (canEdit(b.status) || hasLateMoney(b)),
     policy: cancellationPolicy(b, todayInThailand(now), settings),
   };
 }
@@ -110,6 +111,13 @@ async function load(ctx: Context, id: string): Promise<BookingWithPhone> {
   await expireHolds(db, now);
   const [row] = await selectBookings(db).where(eq(bookings.id, id));
   if (!row) throw new AppError('not_found', 'ไม่พบการจองนี้');
+  return row;
+}
+
+/** โหลดเพื่อแก้ รายการที่ลบข้อมูลลูกค้าแล้วแก้ไม่ได้ ยอดเงินที่เก็บไว้จึงไม่เปลี่ยน และไม่มีข้อมูลใหม่เข้ามา */
+async function loadToChange(ctx: Context, id: string): Promise<BookingWithPhone> {
+  const row = await load(ctx, id);
+  if (row.erased) throw new AppError('not_allowed', 'รายการนี้ลบข้อมูลลูกค้าไปแล้ว แก้ไม่ได้');
   return row;
 }
 
@@ -306,7 +314,7 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
   const { db, user, now } = ctx;
   const { version, phone, ...changes } = input;
   const today = todayInThailand(now);
-  const b = await load(ctx, id);
+  const b = await loadToChange(ctx, id);
   const late = hasLateMoney(b);
   if (!canEdit(b.status) && !late)
     throw new AppError('not_allowed', `รายการนี้${STATUS_LABEL[b.status]}แล้ว แก้ไม่ได้`);
@@ -459,7 +467,7 @@ const rejectSlips = (db: Db, id: string) => [
 export async function actOnBooking(ctx: Context, id: string, input: BookingActionInput) {
   const { db, user, now } = ctx;
   const today = todayInThailand(now);
-  const b = await load(ctx, id);
+  const b = await loadToChange(ctx, id);
   if (!canDo(input.action, b.status) || (input.action === 'dismiss_slip' && !hasLateSlip(b)))
     throw new AppError('not_allowed', `รายการนี้สถานะ "${STATUS_LABEL[b.status]}" ทำแบบนี้ไม่ได้`);
 
@@ -692,7 +700,7 @@ export const guestCanAttach = (status: BookingRow['status'], slips: number): boo
 /** แนบสลิปแล้วหยุดนับเวลาโอน รอเราตรวจ byGuest คือลูกค้าแนบเองจากเว็บ */
 export async function attachSlip(ctx: Context, id: string, image: Image, byGuest = false) {
   const { db, user, now } = ctx;
-  const b = await load(ctx, id);
+  const b = await loadToChange(ctx, id);
   if (!byGuest && !canEdit(b.status) && !hasLateMoney(b))
     throw new AppError(
       'not_allowed',

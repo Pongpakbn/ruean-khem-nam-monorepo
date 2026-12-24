@@ -15,6 +15,7 @@ import {
   customerEditSchema,
   dateSchema,
   editBookingSchema,
+  eraseCustomerSchema,
   expenseSchema,
   holidaySchema,
   itemEditSchema,
@@ -61,6 +62,7 @@ import { adminCalendar, closeDays, listHolidays, openDays } from './calendar.ts'
 import { context } from './context.ts';
 import { editCustomer, getCustomer, listCustomers } from './customers.ts';
 import { expireHolds, getDb, loadSettings, logActivity, runBatch } from './db.ts';
+import { eraseCustomer } from './erase.ts';
 import { readImage, saveFile, sendFile } from './files.ts';
 import { AppError, onError, valid } from './http.ts';
 import { lineQuota, lineReady, sendLine } from './line.ts';
@@ -250,6 +252,15 @@ export const adminApi = new Hono<AdminEnv>()
   )
   .put('/customers/:id', valid('param', idParam), valid('json', customerEditSchema), async (c) =>
     c.json(await editCustomer(context(c), c.req.valid('param').id, c.req.valid('json'))),
+  )
+  .post(
+    '/customers/:id/erase',
+    valid('param', idParam),
+    valid('json', eraseCustomerSchema),
+    async (c) => {
+      await eraseCustomer(context(c), c.req.valid('param').id, c.req.valid('json').phone);
+      return c.json({ ok: true });
+    },
   )
 
   .get('/money', valid('query', z.object({ month: monthSchema })), async (c) =>

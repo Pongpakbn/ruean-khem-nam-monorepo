@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import type { ErrorHandler } from 'hono';
 import { type ZodType, z } from 'zod';
 import { th } from 'zod/locales';
@@ -35,7 +36,10 @@ export const onError: ErrorHandler = (err, c) => {
       { error: { code: err.code, message: err.message, ...err.detail } },
       HTTP_STATUS[err.code],
     );
-  console.error(err);
+  // ข้อผิดพลาดของฐานข้อมูลพ่วงค่าที่ส่งไปด้วย พิมพ์ทั้งก้อนแล้วชื่อกับเบอร์ลูกค้าจะไปค้างใน log ซึ่งตามไปลบไม่ได้
+  if (err instanceof DrizzleQueryError)
+    console.error('คำสั่งฐานข้อมูลไม่สำเร็จ', err.query, err.cause?.message);
+  else console.error(err);
   return c.json({ error: { code: 'internal', message: 'ระบบขัดข้อง ลองใหม่อีกครั้ง' } }, 500);
 };
 

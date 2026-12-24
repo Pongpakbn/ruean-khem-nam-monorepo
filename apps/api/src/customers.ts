@@ -1,9 +1,9 @@
 import { bookings, customers } from '@rkn/db/schema';
 import { type Customer, type CustomerDetail, type CustomerEdit, customerStats } from '@rkn/shared';
-import { desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { present, selectBookings } from './bookings.ts';
 import type { Context } from './context.ts';
-import { type Db, expireHolds, loadSettings, logActivity, runBatch } from './db.ts';
+import { type Db, expireHolds, type Guard, loadSettings, logActivity, runBatch } from './db.ts';
 import { AppError } from './http.ts';
 
 const columns = {
@@ -22,12 +22,15 @@ export async function listCustomers({ db, now }: Context, q = ''): Promise<Custo
     .select(columns)
     .from(customers)
     .where(
-      q
-        ? or(
-            sql`strpos(lower(${customers.name}), lower(${q})) > 0`,
-            digits ? sql`strpos(${customers.phone}, ${digits}) > 0` : undefined,
-          )
-        : undefined,
+      and(
+        isNull(customers.erasedAt),
+        q
+          ? or(
+              sql`strpos(lower(${customers.name}), lower(${q})) > 0`,
+              digits ? sql`strpos(${customers.phone}, ${digits}) > 0` : undefined,
+            )
+          : undefined,
+      ),
     );
   const byCustomer = new Map<number, Awaited<ReturnType<typeof selectBookings>>>();
   for (const b of await selectBookings(db).orderBy(desc(bookings.checkIn)))
@@ -42,8 +45,12 @@ export async function listCustomers({ db, now }: Context, q = ''): Promise<Custo
     .map((x) => x.customer);
 }
 
-async function find(db: Db, id: number) {
-  const [row] = await db.select(columns).from(customers).where(eq(customers.id, id));
+/** ลูกค้าที่ลบข้อมูลแล้วถือว่าไม่มี */
+export async function findCustomer(db: Pick<Db, 'select'>, id: number) {
+  const [row] = await db
+    .select(columns)
+    .from(customers)
+    .where(and(eq(customers.id, id), isNull(customers.erasedAt)));
   if (!row) throw new AppError('not_found', 'ไม่พบลูกค้าคนนี้');
   return row;
 }
@@ -51,7 +58,7 @@ async function find(db: Db, id: number) {
 export async function getCustomer({ db, now }: Context, id: number): Promise<CustomerDetail> {
   await expireHolds(db, now);
   const [customer, rows, settings] = await Promise.all([
-    find(db, id),
+    findCustomer(db, id),
     selectBookings(db).where(eq(bookings.customerId, id)).orderBy(desc(bookings.checkIn)),
     loadSettings(db),
   ]);
@@ -64,18 +71,22 @@ export async function getCustomer({ db, now }: Context, id: number): Promise<Cus
 
 export async function editCustomer(ctx: Context, id: number, input: CustomerEdit) {
   const { db, user, now } = ctx;
-  const before = await find(db, id);
+  const before = await findCustomer(db, id);
   const changed = (['name', 'phone', 'note', 'heardFrom'] as const).filter(
     (k) => before[k] !== input[k],
   );
+  // มีคนกดลบข้อมูลไปก่อนระหว่างที่เปิดฟอร์มค้างไว้ บันทึกทับแล้วชื่อกับเบอร์จะกลับมา
+  const stillThere: Guard = async (tx) => void (await findCustomer(tx, id));
   if (changed.length > 0)
     await runBatch(db, [
+      stillThere,
       db.update(customers).set(input).where(eq(customers.id, id)),
       logActivity(db, {
         at: now,
         actor: user,
         action: 'edit_customer',
         detail: {
+          customerId: id,
           name: input.name,
           ...Object.fromEntries(changed.map((k) => [k, { from: before[k], to: input[k] }])),
         },

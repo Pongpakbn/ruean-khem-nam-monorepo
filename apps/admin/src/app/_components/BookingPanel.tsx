@@ -163,6 +163,12 @@ const refundText = (b: BookingDetail) =>
 
 /** เรื่องที่ต้องเตือนของการจองนี้ ไม่มีก็เป็น null */
 function noticeOf(b: BookingDetail, now: number) {
+  if (b.erased)
+    return (
+      <Alert tone="info" variant="outline" title="ลบข้อมูลลูกค้าแล้ว">
+        เหลือวันที่และยอดเงินไว้คิดรายรับ แก้รายการนี้ไม่ได้อีก
+      </Alert>
+    );
   if (b.status === 'pending_deposit' && b.holdExpiresAt)
     return (
       <Alert tone="warning" title={`รอมัดจำ ${baht(b.deposit)}`}>
@@ -308,7 +314,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
   const refundable = can('pay_refund') && needsRefund(b);
   const toCheck = b.status === 'checked_out' && !b.check && items.data?.some((i) => i.inCheck);
   const checkStay = { label: 'เช็กของ', href: `/bookings/${b.id}/check` };
-  const unpaid = b.status === 'checked_out' && b.balance > 0;
+  const unpaid = b.status === 'checked_out' && b.balance > 0 && !b.erased;
   // ขั้นต่อไปของรายการนี้เป็นปุ่มหลักปุ่มเดียว โอนช้ามี 3 ทางให้เลือกเท่ากัน จึงไม่มีปุ่มหลัก
   const next: { label: string; onClick?: () => void; href?: string } | undefined = can(
     'receive_deposit',
@@ -483,7 +489,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
             b.balance < 0 ? 'รับเกิน' : 'เก็บอีก',
             <b key="balance">{baht(Math.abs(b.balance))}</b>,
           ],
-          [
+          !b.erased && [
             'ลูกค้า',
             <TextLink key="customer" href={`/customers/${b.customerId}`}>
               {visits || noShows

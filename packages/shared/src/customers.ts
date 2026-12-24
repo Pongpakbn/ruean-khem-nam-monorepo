@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { BookingView } from './api.ts';
-import type { BookingStatus } from './booking.ts';
+import { type BookingStatus, canEdit, hasLateSlip, STATUS_LABEL } from './booking.ts';
 import { phoneSchema } from './schemas.ts';
+import { needsRefund } from './today.ts';
 
 export const HEARD_LABEL = {
   facebook: 'Facebook',
@@ -21,6 +22,22 @@ export const customerEditSchema = z.strictObject({
   heardFrom: z.enum(HEARD_FROM).nullable(),
 });
 export type CustomerEdit = z.infer<typeof customerEditSchema>;
+
+/** ขึ้นแทนชื่อของลูกค้าที่ลบข้อมูลแล้ว */
+export const ERASED_NAME = 'ลบข้อมูลแล้ว';
+
+/** ลบแล้วกู้ไม่ได้ ต้องพิมพ์เบอร์ของลูกค้าคนนั้นยืนยัน กันลบผิดคน */
+export const eraseCustomerSchema = z.strictObject({ phone: phoneSchema });
+
+/** เรื่องที่ยังต้องใช้ชื่อหรือเบอร์ติดต่อลูกค้า ต้องจัดการให้จบก่อนลบข้อมูล ไม่มีคืน null */
+export function eraseBlocker(
+  b: Parameters<typeof needsRefund>[0] & Pick<BookingView, 'slipAt'>,
+): string | null {
+  if (canEdit(b.status)) return `สถานะ "${STATUS_LABEL[b.status]}" ยังไม่จบ`;
+  if (hasLateSlip(b)) return 'มีสลิปที่ยังไม่ได้ตรวจ';
+  if (needsRefund(b)) return 'ยังไม่ได้คืนเงิน';
+  return null;
+}
 
 export interface CustomerStats {
   visits: number;

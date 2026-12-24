@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Alert,
   Button,
   EmptyState,
   Field,
@@ -14,10 +15,12 @@ import {
   type CustomerDetail,
   type CustomerEdit,
   customerEditSchema,
+  eraseBlocker,
   HEARD_LABEL,
   type HeardFrom,
+  phoneSchema,
 } from '@rkn/shared';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { BookingList } from '../../_components/BookingList';
 import {
@@ -25,13 +28,15 @@ import {
   done,
   Facts,
   FormDialog,
+  Muted,
   Page,
   RouterLink,
   Split,
+  TextLink,
   Waiting,
 } from '../../_components/ui';
-import { messageOf, useCustomer, useEditCustomer } from '../../_lib/api';
-import { baht, longDate, phoneText, useNow } from '../../_lib/format';
+import { messageOf, useCustomer, useEditCustomer, useEraseCustomer } from '../../_lib/api';
+import { baht, longDate, phoneText, shortDate, useNow } from '../../_lib/format';
 
 const UNKNOWN = 'unknown';
 const HEARD = [
@@ -103,6 +108,99 @@ function EditDialog({ customer: c, onClose }: { customer: CustomerDetail; onClos
   );
 }
 
+/** ลบแล้วกู้ไม่ได้ จึงให้พิมพ์เบอร์ที่ลูกค้าบอกมาเทียบก่อน กันลบผิดคน */
+function EraseDialog({ customer: c, onClose }: { customer: CustomerDetail; onClose: () => void }) {
+  const router = useRouter();
+  const erase = useEraseCustomer(c.id);
+  const [typed, setTyped] = useState('');
+  const phone = phoneSchema.safeParse(typed).data;
+  const unpaid = c.bookings.filter((b) => b.status === 'checked_out' && b.balance > 0);
+  function submit() {
+    if (!phone) return;
+    erase.mutate(phone, {
+      onSuccess: () => {
+        done('ลบข้อมูลลูกค้าแล้ว');
+        router.replace('/customers');
+      },
+    });
+  }
+  return (
+    <FormDialog
+      title={`ลบข้อมูลของ ${c.name}`}
+      submit="ลบถาวร"
+      size="md"
+      danger
+      onSubmit={submit}
+      onClose={onClose}
+      blocked={phone !== c.phone}
+      busy={erase.isPending}
+      error={erase.error && messageOf(erase.error)}
+      errorTitle="ยังไม่ได้ลบ"
+    >
+      <Alert tone="danger" title="ลบแล้วเอากลับมาไม่ได้">
+        ชื่อ เบอร์ โน้ต รูปสลิป และเลขอ้างอิงการโอนจะหายจากทั้ง {c.bookings.length} การจอง
+        ลิงก์การจองของลูกค้าจะเปิดไม่ได้ เหลือแค่วันที่ ที่พัก และยอดเงินไว้คิดรายรับ
+      </Alert>
+      {unpaid.length > 0 && (
+        <Alert tone="warning" title="ลูกค้ายังจ่ายไม่ครบ">
+          ค้าง {baht(unpaid.reduce((sum, b) => sum + b.balance, 0))} ลบแล้วจะตามเก็บไม่ได้
+        </Alert>
+      )}
+      <Muted>
+        โน้ตที่ไม่ได้อยู่กับการจอง เช่น รายจ่ายหรือเหตุผลปิดวัน ระบบลบให้เฉพาะเบอร์และชื่อที่มีนามสกุล
+        ถ้าเคยพิมพ์ชื่อเล่นไว้ต้องลบเอง ส่วนข้อความใน LINE และไฟล์สำรองเก่ายังมีข้อมูลนี้อยู่
+      </Muted>
+      <Field label="พิมพ์เบอร์ของลูกค้าคนนี้เพื่อยืนยัน" hint="ถามเบอร์ที่ใช้จองจากคนที่ขอให้ลบ">
+        <Input
+          type="tel"
+          autoComplete="off"
+          value={typed}
+          onChange={(e) => {
+            erase.reset();
+            setTyped(e.target.value);
+          }}
+        />
+      </Field>
+    </FormDialog>
+  );
+}
+
+function Erase({ customer: c }: { customer: CustomerDetail }) {
+  const [asking, setAsking] = useState(false);
+  const blocked = c.bookings.flatMap((b) => {
+    const reason = eraseBlocker(b);
+    return reason ? [{ id: b.id, checkIn: b.checkIn, reason }] : [];
+  });
+  return (
+    <SectionCard title="ลบข้อมูลตามที่ลูกค้าขอ">
+      {blocked.length > 0 ? (
+        <Alert tone="info" variant="outline" title="ยังลบไม่ได้ จัดการรายการนี้ให้จบก่อน">
+          <ul>
+            {blocked.map((b) => (
+              <li key={b.id}>
+                <TextLink href={`/bookings/${b.id}`}>{b.id}</TextLink> เข้าพัก {shortDate(b.checkIn)}{' '}
+                {b.reason}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      ) : (
+        <Muted>ลบทุกอย่างที่บอกว่าเป็นใคร เหลือวันที่และยอดเงินไว้คิดรายรับ</Muted>
+      )}
+      <Button
+        variant="danger"
+        size="sm"
+        className="self-start"
+        disabled={blocked.length > 0}
+        onClick={() => setAsking(true)}
+      >
+        ลบข้อมูลลูกค้า
+      </Button>
+      {asking && <EraseDialog customer={c} onClose={() => setAsking(false)} />}
+    </SectionCard>
+  );
+}
+
 export default function CustomerPage() {
   const { id } = useParams<{ id: string }>();
   const now = useNow();
@@ -158,6 +256,7 @@ export default function CustomerPage() {
                 ]}
               />
             </SectionCard>
+            <Erase customer={c} />
           </Column>
         </Split>
       )}

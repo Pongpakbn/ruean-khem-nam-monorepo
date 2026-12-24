@@ -126,6 +126,8 @@ export const useCustomer = (id: string) =>
   });
 export const useEditCustomer = (id: number) =>
   useSave((input: CustomerEdit) => request<CustomerDetail>('PUT', `/customers/${id}`, input));
+export const useEraseCustomer = (id: number) =>
+  useSave((phone: string) => request('POST', `/customers/${id}/erase`, { phone }));
 
 export const useMoney = (month: string) =>
   useQuery({

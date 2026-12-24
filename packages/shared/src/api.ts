@@ -19,7 +19,10 @@ export interface BookingView extends Stay, People {
   status: BookingStatus;
   source: BookingSource;
   guestName: string;
+  /** ว่างเมื่อลบข้อมูลลูกค้าแล้ว */
   phone: string;
+  /** ลบข้อมูลลูกค้าแล้ว ดูได้อย่างเดียว */
+  erased: boolean;
   note: string;
   rates: Rates;
   /** ยอดที่ตกลงกันนอกราคาปกติ รวมอยู่ใน total แล้ว ติดลบคือลดให้ */

@@ -160,6 +160,7 @@ const ACTION_TEXT: Record<string, string> = {
   pay_refund: 'คืนเงินแล้ว',
   void_payment: 'เอารายการเงินออก',
   edit_customer: 'แก้ข้อมูลลูกค้า',
+  erase_customer: 'ลบข้อมูลลูกค้าตามที่ขอ',
   add_expense: 'ลงรายจ่าย',
   edit_expense: 'แก้รายจ่าย',
   remove_expense: 'ลบรายจ่าย',

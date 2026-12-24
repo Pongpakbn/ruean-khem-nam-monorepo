@@ -45,7 +45,7 @@ export interface TodayView {
   refunds: BookingView[];
   /** แนบสลิปมาหลังวันหลุด และได้วันเดิมคืนไม่ได้ */
   lateSlips: BookingView[];
-  /** ออกแล้วแต่ยังเก็บเงินไม่ครบ */
+  /** ออกแล้วแต่ยังเก็บเงินไม่ครบ ลบข้อมูลลูกค้าแล้วไม่รู้จะตามใครจึงไม่นับ */
   unpaid: BookingView[];
   /** ออกแล้วแต่ยังไม่ได้เช็กของ */
   unchecked: BookingView[];
@@ -85,7 +85,7 @@ export function sortToday(
     overdue: of('confirmed', (b) => b.checkIn < today),
     refunds: bookings.filter(needsRefund),
     lateSlips: bookings.filter(hasLateSlip),
-    unpaid: of('checked_out', (b) => b.balance > 0),
+    unpaid: of('checked_out', (b) => b.balance > 0 && !b.erased),
     unchecked: o.hasChecklist
       ? of('checked_out', (b) => b.checkOut >= addDays(today, -14) && !o.checked.has(b.id))
       : [],
