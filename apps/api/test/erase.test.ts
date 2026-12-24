@@ -20,7 +20,8 @@ async function ok(method: string, path: string, body?: unknown) {
   if (res.status >= 300) throw new Error(JSON.stringify(res));
   return res.body;
 }
-const erase = (id: number, phone = PHONE) => admin('POST', `/customers/${id}/erase`, { phone });
+const erase = (id: number, phone = PHONE, others: object[] = []) =>
+  admin('POST', `/customers/${id}/erase`, { phone, others });
 const mine = (o: object = {}) => book({ guestName: NAME, phone: PHONE, ...o });
 const edit = async (b: { id: string; version: number }, o: object) =>
   ok('PATCH', `/bookings/${b.id}`, { version: b.version, ...o });
@@ -306,7 +307,8 @@ describe('ลบให้หมดแม้เคยเปลี่ยนเบ�
     await put(b.customerId, { name: 'เอ', phone: '0810000009', note: 'โน้ตของเบอร์เดิม' });
     b = await edit(b, { phone: PHONE });
     await mustAct(b, 'cancel', { by: 'guest' });
-    expect((await erase(b.customerId)).status).toBe(200);
+    const keep = [{ id: 1, same: false, name: 'เอ', note: 'โน้ตของเบอร์เดิม' }];
+    expect((await erase(b.customerId, PHONE, keep)).status).toBe(200);
     const [log] = (await ok('GET', '/activity')).filter(
       (a: { action: string }) => a.action === 'edit_customer',
     );
@@ -463,6 +465,191 @@ describe('ลบแล้วไม่กระทบข้อความขอ�
     await book({ ...OTHER, guestName: other, phone: '0820000001' });
     const notes = [guestName, other, `คุณ${guestName}`];
     expect(await notesAfterErasing(guestName, notes)).toEqual(notes);
+  });
+});
+
+describe('เบอร์เดิมมีคนอื่นมาจองต่อ', () => {
+  const OLD_PHONE = '0810000009';
+  const old = (id: number, same: number[] = []) =>
+    ok('GET', `/customers/${id}/old?same=${same.join(',')}`);
+
+  /** ก จองด้วยเบอร์เดิม ย้ายไปเบอร์ใหม่ผ่านการจอง แล้วมีคนใหม่มาจองด้วยเบอร์เดิม */
+  async function handedOver() {
+    at('2027-01-10T12:01:00+07:00');
+    let a = await mine({ phone: OLD_PHONE });
+    const oldId = a.customerId;
+    at('2027-01-10T12:02:00+07:00');
+    await put(oldId, { name: NAME, phone: OLD_PHONE, note: 'ก แพ้ถั่ว' });
+    at('2027-01-10T12:03:00+07:00');
+    a = await edit(a, { phone: PHONE });
+    a = await mustAct(a, 'cancel', { by: 'guest' });
+    at('2027-01-10T12:04:00+07:00');
+    const b = await book({ ...OTHER, guestName: 'บี มาใหม่', phone: OLD_PHONE, note: 'บีมาค่ำ' });
+    expect(b.customerId).toBe(oldId);
+    return { a, b, oldId };
+  }
+  const row = (id: number) => ok('GET', `/customers/${id}`);
+
+  test('หน้าต่างลบได้รายชื่อเดิม พร้อมการจองและชื่อที่ควรใช้ต่อ', async () => {
+    const { a, b, oldId } = await handedOver();
+    expect(await old(a.customerId)).toEqual([
+      {
+        id: oldId,
+        name: NAME,
+        phone: OLD_PHONE,
+        note: 'ก แพ้ถั่ว',
+        bookings: [
+          { id: b.id, guestName: 'บี มาใหม่', checkIn: b.checkIn, status: 'pending_deposit' },
+        ],
+        blocked: [`${b.id} สถานะ "รอมัดจำ" ยังไม่จบ`],
+        suggested: { name: 'บี มาใหม่', note: '' },
+      },
+    ]);
+    // คนใหม่ไม่ได้มาจากรายชื่อไหน
+    expect(await old(oldId)).toEqual([]);
+  });
+
+  test('ไม่บอกว่าคนเดียวกันหรือคนละคน หรือส่งรายชื่ออื่นมา ลบไม่ได้', async () => {
+    const { a, oldId } = await handedOver();
+    const stranger = await book({
+      ...{ checkIn: '2027-02-20', checkOut: '2027-02-21' },
+      ...{ guestName: 'ไม่เกี่ยว', phone: '0820000001' },
+    });
+    const same = { id: oldId, same: true };
+    const wrong = [
+      [],
+      [{ id: stranger.customerId, same: true }],
+      [same, { id: stranger.customerId, same: true }],
+      [{ id: a.customerId, same: true }],
+      [same, same],
+    ];
+    const before = await everything();
+    for (const others of wrong)
+      expect((await erase(a.customerId, PHONE, others)).status, JSON.stringify(others)).toBe(409);
+    expect((await erase(a.customerId, PHONE, [{ id: oldId }])).status).toBe(400);
+    expect((await erase(a.customerId, PHONE, [{ id: oldId, same: false }])).status).toBe(400);
+    expect(await everything()).toBe(before);
+  });
+
+  test('คนละคน: ของ ก หายหมด ส่วนการจอง โน้ต และประวัติของคนใหม่อยู่ครบ', async () => {
+    const { a, b, oldId } = await handedOver();
+    at('2027-01-10T12:05:00+07:00');
+    await put(oldId, { name: NAME, phone: OLD_PHONE, note: 'บีชอบเงียบ' });
+    at('2027-01-10T12:06:00+07:00');
+    await put(oldId, { name: 'บี มาใหม่', phone: OLD_PHONE, note: 'บีชอบเงียบมาก' });
+    at('2027-01-10T12:09:00+07:00');
+    const [{ suggested }] = await old(a.customerId);
+    expect(suggested).toEqual({ name: 'บี มาใหม่', note: 'บีชอบเงียบมาก' });
+    const booking = await ok('GET', `/bookings/${b.id}`);
+    expect(
+      (await erase(a.customerId, PHONE, [{ id: oldId, same: false, ...suggested }])).status,
+    ).toBe(200);
+
+    const left = await everything();
+    for (const secret of [NAME, 'สมมติ', 'ก แพ้ถั่ว', PHONE]) expect(left).not.toContain(secret);
+    expect(await row(oldId)).toMatchObject({
+      ...{ name: 'บี มาใหม่', phone: OLD_PHONE, note: 'บีชอบเงียบมาก' },
+      bookings: [{ id: b.id, guestName: 'บี มาใหม่', note: 'บีมาค่ำ', erased: false }],
+    });
+    expect(await ok('GET', `/bookings/${b.id}`)).toEqual(booking);
+    const edits = (await ok('GET', '/activity'))
+      .filter((l: { action: string }) => l.action === 'edit_customer')
+      .map((l: { detail: object }) => l.detail);
+    expect(edits).toEqual([
+      {
+        customerId: oldId,
+        name: { from: 'ลบข้อมูลแล้ว', to: 'บี มาใหม่' },
+        note: { from: 'บีชอบเงียบ', to: 'บีชอบเงียบมาก' },
+      },
+      {
+        customerId: oldId,
+        name: 'ลบข้อมูลแล้ว',
+        note: { from: 'ลบข้อมูลแล้ว', to: 'บีชอบเงียบ' },
+      },
+      { customerId: a.customerId },
+    ]);
+  });
+
+  test('คนละคน: ใช้ชื่อและโน้ตที่เจ้าของกรอก แม้รายชื่อเดิมยังเป็นของ ก ทั้งหมด', async () => {
+    const { a, b, oldId } = await handedOver();
+    const keep = { id: oldId, same: false, name: 'คุณบี', note: '' };
+    expect((await erase(a.customerId, PHONE, [keep])).status).toBe(200);
+    expect(await row(oldId)).toMatchObject({ name: 'คุณบี', note: '', phone: OLD_PHONE });
+    expect((await ok('GET', `/bookings/${b.id}`)).guestName).toBe('บี มาใหม่');
+    expect(await everything()).not.toMatch(/สมมติ|แพ้ถั่ว/);
+  });
+
+  test('ก เคยยืมเบอร์ของคนที่เป็นลูกค้าอยู่ก่อน ชื่อ โน้ต และประวัติของเจ้าของเบอร์ไม่หาย', async () => {
+    at('2027-01-10T12:01:00+07:00');
+    const b = await book({ ...OTHER, guestName: 'บี เจ้าของเบอร์', phone: OLD_PHONE });
+    at('2027-01-10T12:02:00+07:00');
+    await put(b.customerId, { name: 'บี เจ้าของเบอร์', phone: OLD_PHONE, note: 'โน้ตของบี' });
+    at('2027-01-10T12:03:00+07:00');
+    const a = await mustAct(
+      await edit(await mine({ phone: OLD_PHONE }), { phone: PHONE }),
+      'cancel',
+      {
+        by: 'guest',
+      },
+    );
+    const [{ id, suggested }] = await old(a.customerId);
+    expect(suggested).toEqual({ name: 'บี เจ้าของเบอร์', note: 'โน้ตของบี' });
+    const before = await row(b.customerId);
+    expect((await erase(a.customerId, PHONE, [{ id, same: false, ...suggested }])).status).toBe(
+      200,
+    );
+    expect(await row(b.customerId)).toEqual(before);
+    const [log] = (await ok('GET', '/activity')).filter(
+      (l: { action: string }) => l.action === 'edit_customer',
+    );
+    expect(log.detail).toMatchObject({ name: 'บี เจ้าของเบอร์', note: { to: 'โน้ตของบี' } });
+    expect(await everything()).not.toContain(NAME);
+  });
+
+  test('คนเดียวกัน: ลบทั้งสองรายชื่อ และติดการจองที่ยังไม่จบของรายชื่อเดิมด้วย', async () => {
+    const { a, b, oldId } = await handedOver();
+    const same = [{ id: oldId, same: true }];
+    const blocked = await erase(a.customerId, PHONE, same);
+    expect(blocked).toMatchObject({ status: 409, body: { error: { code: 'not_allowed' } } });
+    expect(blocked.body.error.message).toContain(b.id);
+    await mustAct(b, 'cancel', { by: 'guest' });
+    expect((await erase(a.customerId, PHONE, same)).status).toBe(200);
+    const left = await everything();
+    for (const secret of [NAME, 'แพ้ถั่ว', PHONE, OLD_PHONE, 'บี มาใหม่', 'บีมาค่ำ'])
+      expect(left).not.toContain(secret);
+    expect((await admin('GET', `/customers/${oldId}`)).status).toBe(404);
+  });
+
+  test('ย้ายเบอร์มาหลายทอด เลือกว่ารายชื่อกลางเป็นคนเดียวกันแล้วจึงถามรายชื่อก่อนหน้า', async () => {
+    const night = (day: string) => ({ checkIn: `2027-02-${day}1`, checkOut: `2027-02-${day}2` });
+    const first = await mine({ ...night('0'), phone: '0810000001' });
+    const second = await edit(first, { phone: '0810000002' });
+    await mine({ ...night('1'), phone: '0810000001' });
+    const third = await edit(await mine({ ...night('2'), phone: '0810000002' }), {
+      phone: '0810000003',
+    });
+    const ids = async (same: number[] = []) =>
+      (await old(third.customerId, same)).map((o: { id: number }) => o.id);
+    expect(await ids()).toEqual([second.customerId]);
+    expect(await ids([first.customerId])).toEqual([second.customerId]);
+    expect(await ids([second.customerId])).toEqual([second.customerId, first.customerId]);
+    const answer = [{ id: second.customerId, same: true }];
+    expect((await erase(third.customerId, '0810000003', answer)).body.error.code).toBe('stale');
+  });
+
+  test.each(['ใหม่', 'เก่า'])('รายชื่อเดิมเปลี่ยนเบอร์ไปแล้ว ประวัติแบบ%sยังหาเจอ', async (kind) => {
+    const { a, oldId } = await handedOver();
+    at('2027-01-10T12:05:00+07:00');
+    await put(oldId, { name: 'บี มาใหม่', phone: '0820000002' });
+    if (kind === 'เก่า') {
+      await forgetIds();
+      await getDb().execute(sql`update activity_log
+          set detail = (detail::jsonb - 'fromCustomer')::json where action = 'edit'`);
+    }
+    at('2027-01-10T12:06:00+07:00');
+    // คนที่ได้เบอร์นี้ไปทีหลังไม่เกี่ยวกับ ก
+    await book({ checkIn: '2027-02-20', checkOut: '2027-02-21', phone: OLD_PHONE });
+    expect((await old(a.customerId)).map((o: { id: number }) => o.id)).toEqual([oldId]);
   });
 });
 

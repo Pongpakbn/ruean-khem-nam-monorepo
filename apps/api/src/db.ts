@@ -36,7 +36,7 @@ export function sweep(now: number): SQL[] {
 }
 
 export const logActivity = (
-  db: Db,
+  db: Pick<Db, 'insert'>,
   { detail = {}, ...entry }: Omit<typeof activityLog.$inferInsert, 'detail'> & { detail?: object },
 ) => db.insert(activityLog).values({ ...entry, detail: detail as Record<string, unknown> });
 
@@ -62,7 +62,7 @@ const RULES: Record<string, string> = {
   bookings_web_open: 'ลูกค้าคนนี้มีการจองบนเว็บที่ยังไม่จบอยู่แล้ว จัดการรายการนั้นก่อน',
 };
 
-type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
+export type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** ด่านที่ต้องตรวจหลังได้คิวเขียนแล้ว ตรวจก่อนหน้านั้นคนที่กดพร้อมกันจะหลุดไปได้ โยน AppError ถ้าไม่ผ่าน */
 export type Guard = (tx: Transaction) => Promise<void>;
 

@@ -10,6 +10,7 @@ import type {
   CustomerDetail,
   CustomerEdit,
   EditBooking,
+  EraseCustomer,
   ExpenseInput,
   Holiday,
   Item,
@@ -17,6 +18,7 @@ import type {
   ItemInput,
   MoneyView,
   NewBooking,
+  OldCustomer,
   Person,
   Repair,
   RepairInput,
@@ -134,7 +136,15 @@ export const useCustomer = (id: string) =>
 export const useEditCustomer = (id: number) =>
   useSave((input: CustomerEdit) => request<CustomerDetail>('PUT', `/customers/${id}`, input));
 export const useEraseCustomer = (id: number) =>
-  useSave((phone: string) => request('POST', `/customers/${id}/erase`, { phone }));
+  useSave((input: EraseCustomer) => request('POST', `/customers/${id}/erase`, input));
+/** รายชื่อเดิมที่ต้องเลือกก่อนลบ same คือที่เลือกแล้วว่าเป็นคนเดียวกัน อาจมีรายชื่อก่อนหน้านั้นเพิ่ม */
+export const useOldCustomers = (id: number, same: number[]) =>
+  useQuery({
+    queryKey: ['old-customers', id, ...same],
+    queryFn: () =>
+      request<OldCustomer[]>('GET', `/customers/${id}/old?${query({ same: String(same) })}`),
+    placeholderData: (previous) => previous,
+  });
 
 export const useMoney = (month: string) =>
   useQuery({

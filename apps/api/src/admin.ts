@@ -62,7 +62,7 @@ import { adminCalendar, closeDays, listHolidays, openDays } from './calendar.ts'
 import { context } from './context.ts';
 import { editCustomer, getCustomer, listCustomers } from './customers.ts';
 import { expireHolds, getDb, loadSettings, logActivity, runBatch } from './db.ts';
-import { eraseCustomer } from './erase.ts';
+import { eraseCustomer, oldCustomers } from './erase.ts';
 import { readImage, saveFile, sendFile } from './files.ts';
 import { botCheckState } from './guest.ts';
 import { AppError, onError, valid } from './http.ts';
@@ -76,6 +76,14 @@ const listSchema = bookingFilterSchema.extend({
   when: z.enum(['upcoming', 'past']).default('upcoming'),
 });
 const idParam = z.object({ id: z.coerce.number().int().min(1) });
+/** เลขรายชื่อที่เลือกว่าเป็นคนเดียวกัน คั่นด้วยจุลภาค */
+const sameSchema = z.object({
+  same: z
+    .string()
+    .regex(/^(\d{1,9}(,\d{1,9})*)?$/)
+    .default('')
+    .transform((text) => text.split(',').filter(Boolean).map(Number)),
+});
 const fileParam = z.object({ id: z.uuid() });
 const photosSchema = z
   .array(z.strictObject({ id: z.uuid(), caption: z.string().trim().max(200) }))
@@ -260,12 +268,15 @@ export const adminApi = new Hono<AdminEnv>()
   .put('/customers/:id', valid('param', idParam), valid('json', customerEditSchema), async (c) =>
     c.json(await editCustomer(context(c), c.req.valid('param').id, c.req.valid('json'))),
   )
+  .get('/customers/:id/old', valid('param', idParam), valid('query', sameSchema), async (c) =>
+    c.json(await oldCustomers(getDb(), c.req.valid('param').id, c.req.valid('query').same)),
+  )
   .post(
     '/customers/:id/erase',
     valid('param', idParam),
     valid('json', eraseCustomerSchema),
     async (c) => {
-      await eraseCustomer(context(c), c.req.valid('param').id, c.req.valid('json').phone);
+      await eraseCustomer(context(c), c.req.valid('param').id, c.req.valid('json'));
       return c.json({ ok: true });
     },
   )

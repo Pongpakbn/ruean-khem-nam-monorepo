@@ -28,7 +28,38 @@ export type CustomerEdit = z.infer<typeof customerEditSchema>;
 export const ERASED_NAME = 'ลบข้อมูลแล้ว';
 
 /** ลบแล้วกู้ไม่ได้ ต้องพิมพ์เบอร์ของลูกค้าคนนั้นยืนยัน กันลบผิดคน */
-export const eraseCustomerSchema = z.strictObject({ phone: phoneSchema });
+export const eraseCustomerSchema = z.strictObject({
+  phone: phoneSchema,
+  /** รายชื่อเดิมทุกคนที่ระบบถาม ว่าเป็นคนเดียวกันหรือคนละคน ระบบไม่เลือกให้ */
+  others: z
+    .array(
+      z.discriminatedUnion('same', [
+        z.strictObject({ id: z.number().int().min(1), same: z.literal(true) }),
+        z.strictObject({
+          id: z.number().int().min(1),
+          same: z.literal(false),
+          /** ชื่อและโน้ตของคนใหม่ที่จะเก็บไว้ในรายชื่อนั้น */
+          name: customerEditSchema.shape.name,
+          note: customerEditSchema.shape.note,
+        }),
+      ]),
+    )
+    .default([]),
+});
+export type EraseCustomer = z.input<typeof eraseCustomerSchema>;
+
+/** รายชื่อที่การจองของลูกค้าคนนี้เคยอยู่ก่อนเปลี่ยนเบอร์ และตอนนี้ยังมีการจองอื่นใช้อยู่ */
+export interface OldCustomer {
+  id: number;
+  name: string;
+  phone: string;
+  note: string;
+  bookings: Pick<BookingView, 'id' | 'guestName' | 'checkIn' | 'status'>[];
+  /** ถ้าเป็นคนเดียวกัน ต้องจัดการเรื่องเหล่านี้ก่อนจึงลบได้ */
+  blocked: string[];
+  /** ถ้าเป็นคนละคน ชื่อและโน้ตที่น่าจะเป็นของคนใหม่ ให้เจ้าของแก้ได้ก่อนลบ */
+  suggested: { name: string; note: string };
+}
 
 /** เรื่องที่ยังต้องใช้ชื่อหรือเบอร์ติดต่อลูกค้า รวมเงินที่ค้างกันอยู่ ต้องจัดการให้จบก่อนลบข้อมูล ไม่มีคืน null */
 export function eraseBlocker(

@@ -418,6 +418,8 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
         bookingId: id,
         detail: {
           ...Object.fromEntries(changed.map((f) => [f, { from: b[f], to: next[f] }])),
+          // รายชื่อเดิมอาจยังมีข้อมูลของคนนี้ ตอนลบข้อมูลต้องตามไปถึง
+          ...(changed.includes('phone') ? { fromCustomer: b.customerId } : {}),
           ...(values.total !== undefined && values.total !== b.total
             ? { total: { from: b.total, to: values.total } }
             : {}),
