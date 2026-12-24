@@ -50,6 +50,13 @@
       "when": 1798087496868,
       "tag": "0006_erase_customer",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798090766264,
+      "tag": "0007_write_off",
+      "breakpoints": true
     }
   ]
 }

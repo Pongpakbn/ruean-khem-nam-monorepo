@@ -16,7 +16,7 @@ import {
 } from '@rkn/shared';
 import { and, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { selectBookings } from './bookings.ts';
+import { balanceOf, selectBookings } from './bookings.ts';
 import { withoutNotes } from './clear-text.ts';
 import type { Context } from './context.ts';
 import {
@@ -47,7 +47,7 @@ export const bookingsOf = (db: Pick<Db, 'select'>, customerIds: number[]): Promi
 /** เรื่องที่ต้องจัดการให้จบก่อนลบ */
 const blockersOf = (rows: BookingRow[]): string[] =>
   rows.flatMap((b) => {
-    const reason = eraseBlocker({ ...b, balance: b.total - b.paid });
+    const reason = eraseBlocker({ ...b, balance: balanceOf(b) });
     return reason ? [`${b.id} ${reason}`] : [];
   });
 

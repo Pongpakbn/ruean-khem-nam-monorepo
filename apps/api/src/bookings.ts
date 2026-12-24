@@ -95,13 +95,18 @@ export const selectBookings = (db: Pick<Db, 'select'>) =>
     .from(bookings)
     .innerJoin(customers, eq(customers.id, bookings.customerId));
 
+/** ยอดที่ยังต้องเก็บ ติดลบคือรับเกิน */
+export const balanceOf = (b: { total: number; paid: number; writtenOff: number }): number =>
+  b.total - b.paid - b.writtenOff;
+
 /** ข้อมูลที่หน้าจอต้องใช้ รวมปุ่มที่กดได้และผลของกติกายกเลิกวันนี้ */
 export function present(b: BookingWithPhone, settings: Settings, now: number): BookingView {
+  const balance = balanceOf(b);
   return {
     ...b,
-    balance: b.total - b.paid,
+    balance,
     extraBedPricePending: b.extraBeds > 0 && b.rates.extraBedPrice === null,
-    actions: b.erased ? [] : actionsFor(b),
+    actions: b.erased ? [] : actionsFor({ ...b, balance }),
     editable: !b.erased && (canEdit(b.status) || hasLateMoney(b)),
     policy: cancellationPolicy(b, todayInThailand(now), settings),
   };
@@ -508,7 +513,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     Object.assign(detail, { amount, method });
   };
   const collect = (amount: number, method: PaymentMethod) => {
-    const left = b.total - b.paid;
+    const left = balanceOf(b);
     if (amount > left)
       throw new AppError(
         'invalid',
@@ -606,6 +611,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         cancelledBy: null,
         cancelReason: null,
         refundDue: null,
+        writtenOff: 0,
       };
       detail.from = b.status;
       release = 'all';
@@ -617,8 +623,25 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       else pay('damage', input.amount, input.method);
       detail.kind = input.kind;
       break;
+    case 'write_off': {
+      const balance = balanceOf(b);
+      if (balance <= 0) throw new AppError('not_allowed', 'ไม่มียอดค้างให้ยก');
+      if (input.amount !== balance)
+        throw new AppError(
+          'stale',
+          `ยอดค้างตอนนี้คือ ${balance.toLocaleString('th-TH')} บาท ไม่ตรงกับยอดที่ยืนยัน ตรวจแล้วกดใหม่`,
+        );
+      values = { writtenOff: b.writtenOff + balance };
+      detail.amount = balance;
+      break;
+    }
+    case 'undo_write_off':
+      if (b.writtenOff === 0) throw new AppError('not_allowed', 'รายการนี้ไม่มียอดที่ยกไว้');
+      values = { writtenOff: 0 };
+      detail.amount = b.writtenOff;
+      break;
     case 'pay_refund': {
-      const owed = refundOwed({ ...b, balance: b.total - b.paid });
+      const owed = refundOwed({ ...b, balance: balanceOf(b) });
       if (owed === 0) throw new AppError('not_allowed', 'ไม่มียอดต้องคืน');
       // refundedOn ใช้กับยอดคืนตอนยกเลิกเท่านั้น คืนเงินที่รับเกินดูจากรายการเงิน
       if (b.refundDue) values = { refundedOn: today };

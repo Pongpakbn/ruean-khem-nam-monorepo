@@ -44,7 +44,8 @@ test('เวลาโอนไม่หมดกลางดึก เลื่�
 });
 
 test('ปุ่มที่กดได้ขึ้นกับสถานะ', () => {
-  expect(actionsFor({ status: 'confirmed', paid: 500, slipAt: null })).toEqual([
+  const none = { balance: 0, writtenOff: 0 };
+  expect(actionsFor({ ...none, status: 'confirmed', paid: 500, slipAt: null })).toEqual([
     'check_in',
     'cancel',
     'no_show',
@@ -53,10 +54,20 @@ test('ปุ่มที่กดได้ขึ้นกับสถานะ',
     'void_payment',
   ]);
   const late = ['receive_late', 'restore', 'pay_refund', 'void_payment'];
-  expect(actionsFor({ status: 'expired', paid: 0, slipAt: null })).toEqual(late);
-  expect(actionsFor({ status: 'cancelled', paid: 0, slipAt: null })).toEqual(late);
-  expect(actionsFor({ status: 'cancelled', paid: 500, slipAt: null })).toEqual(late.slice(1));
-  expect(actionsFor({ status: 'expired', paid: 0, slipAt: 1 })).toEqual([...late, 'dismiss_slip']);
+  expect(actionsFor({ ...none, status: 'expired', paid: 0, slipAt: null })).toEqual(late);
+  expect(actionsFor({ ...none, status: 'cancelled', paid: 0, slipAt: null })).toEqual(late);
+  expect(actionsFor({ ...none, status: 'cancelled', paid: 500, slipAt: null })).toEqual(
+    late.slice(1),
+  );
+  expect(actionsFor({ ...none, status: 'expired', paid: 0, slipAt: 1 })).toEqual([
+    ...late,
+    'dismiss_slip',
+  ]);
+  const out = { status: 'checked_out', paid: 500, slipAt: null } as const;
+  const money = ['restore', 'receive_payment', 'pay_refund', 'void_payment'];
+  expect(actionsFor({ ...none, ...out })).toEqual(money);
+  expect(actionsFor({ ...none, ...out, balance: 500 })).toEqual([...money, 'write_off']);
+  expect(actionsFor({ ...none, ...out, writtenOff: 500 })).toEqual([...money, 'undo_write_off']);
 });
 
 test('เบอร์โทรเขียนต่างกันได้ค่าเดียวกัน', () => {

@@ -50,6 +50,8 @@ export const BOOKING_ACTIONS = [
   'pay_refund',
   'void_payment',
   'dismiss_slip',
+  'write_off',
+  'undo_write_off',
 ] as const;
 export type BookingAction = (typeof BOOKING_ACTIONS)[number];
 
@@ -74,6 +76,9 @@ const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   void_payment: ['confirmed', 'checked_in', 'checked_out', 'expired', 'cancelled', 'no_show'],
   // แนบสลิปมาหลังวันหลุดไปแล้ว ตรวจแล้วไม่พบเงิน
   dismiss_slip: ['expired'],
+  // ลูกค้าออกแล้วและจะไม่จ่ายส่วนที่เหลือ ปิดยอดโดยไม่ต้องลงว่ารับเงิน
+  write_off: ['checked_out'],
+  undo_write_off: ['checked_out'],
 };
 
 export const canDo = (action: BookingAction, status: BookingStatus): boolean =>
@@ -93,11 +98,15 @@ export const hasLateSlip = (b: { status: BookingStatus; slipAt: number | null })
 export const actionsFor = (b: {
   status: BookingStatus;
   paid: number;
+  balance: number;
+  writtenOff: number;
   slipAt: number | null;
 }): BookingAction[] =>
   BOOKING_ACTIONS.filter((a) => {
     if (a === 'receive_late') return canReceiveLate(b);
     if (a === 'dismiss_slip') return hasLateSlip(b);
+    if (a === 'write_off' && b.balance <= 0) return false;
+    if (a === 'undo_write_off' && b.writtenOff === 0) return false;
     return canDo(a, b.status);
   });
 

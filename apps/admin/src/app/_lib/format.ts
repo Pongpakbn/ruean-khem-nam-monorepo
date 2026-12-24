@@ -159,6 +159,8 @@ const ACTION_TEXT: Record<string, string> = {
   dismiss_slip: 'ตรวจสลิปที่แนบช้าแล้ว ไม่พบเงิน',
   receive_payment: 'รับเงิน',
   pay_refund: 'คืนเงินแล้ว',
+  write_off: 'ยกยอดค้าง',
+  undo_write_off: 'เปิดยอดค้างที่ยกไว้',
   void_payment: 'เอารายการเงินออก',
   edit_customer: 'แก้ข้อมูลลูกค้า',
   erase_customer: 'ลบข้อมูลลูกค้าตามที่ขอ',

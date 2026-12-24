@@ -221,7 +221,8 @@ const REMIND_DAYS = 3;
 function progress(b: BookingDetail, now: number): string {
   if (b.status === 'expired') return 'หมดเวลาโอน วันกลับมาว่างแล้ว';
   if (b.status === 'no_show') return 'ลูกค้าไม่มา วันกลับมาว่างแล้ว';
-  if (b.status === 'checked_out') return 'เก็บเงินครบแล้ว';
+  if (b.status === 'checked_out')
+    return b.writtenOff > 0 ? `ยกยอดค้างแล้ว ${baht(b.writtenOff)}` : 'เก็บเงินครบแล้ว';
   return nextStep(b, now);
 }
 
@@ -349,6 +350,18 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
           {
             label: b.balance > 0 ? 'รับเงิน' : 'เก็บค่าเสียหาย',
             onSelect: () => setAsking('receive_payment'),
+          },
+        ]
+      : []),
+    ...(can('write_off')
+      ? [{ label: 'ลูกค้าไม่จ่าย ยกยอดค้าง', onSelect: () => setAsking('write_off') }]
+      : []),
+    ...(can('undo_write_off')
+      ? [
+          {
+            label: 'เปิดยอดค้างที่ยกไว้',
+            onSelect: () =>
+              send({ action: 'undo_write_off', version }, 'เปิดยอดค้างแล้ว รับเงินได้ตามปกติ'),
           },
         ]
       : []),
@@ -490,6 +503,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
             b.balance < 0 ? 'รับเกิน' : 'เก็บอีก',
             <b key="balance">{baht(Math.abs(b.balance))}</b>,
           ],
+          b.writtenOff > 0 && ['ยกยอดค้าง', baht(b.writtenOff)],
           !b.erased && [
             'ลูกค้า',
             <TextLink key="customer" href={`/customers/${b.customerId}`}>

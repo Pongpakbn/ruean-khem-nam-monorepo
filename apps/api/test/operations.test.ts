@@ -84,6 +84,97 @@ describe('เงิน', () => {
     expect((await ok('GET', `/bookings/${b.id}`)).paid).toBe(600);
   });
 
+  describe('ยกยอดค้าง', () => {
+    const load = (b: { id: string }) => ok('GET', `/bookings/${b.id}`);
+    const money = async () => (await ok('GET', '/money?month=2027-01')) as object;
+
+    test('ปิดยอดได้โดยไม่นับเป็นรายรับ จดคนกดและยอด แล้วหายจากเรื่องที่ต้องทำ', async () => {
+      let b = await checkedOut();
+      expect(b).toMatchObject({ balance: 500, writtenOff: 0 });
+      expect(b.actions).toContain('write_off');
+      const before = await money();
+      b = await mustAct(b, 'write_off', { amount: 500 });
+      expect(b).toMatchObject({ balance: 0, writtenOff: 500, paid: 500, total: 1000 });
+      expect(b.payments).toHaveLength(1);
+      expect(b.activity[0]).toMatchObject({
+        ...{ actor: 'a@example.com', action: 'write_off', at: Date.now() },
+        detail: { amount: 500 },
+      });
+      expect(await money()).toEqual(before);
+      const today = await ok('GET', '/today');
+      expect([today.unpaid, today.refunds]).toEqual([[], []]);
+      expect(today.month.income).toBe(500);
+      const customer = await ok('GET', `/customers/${b.customerId}`);
+      expect(customer).toMatchObject({ spent: 500, bookings: [{ balance: 0 }] });
+      // ไม่มียอดให้รับหรือยกแล้ว
+      expect(b.actions).not.toContain('write_off');
+      expect((await act(b, 'write_off', { amount: 500 })).status).toBe(409);
+      expect((await act(b, 'receive_payment', { kind: 'balance', amount: 1 })).status).toBe(400);
+    });
+
+    test('ต้องออกแล้ว มียอดค้าง ยอดตรง และล็อกอิน', async () => {
+      const early = await confirmed();
+      expect(early.actions).not.toContain('write_off');
+      expect((await act(early, 'write_off', { amount: 500 })).status).toBe(409);
+      const b = await checkedOut({ checkIn: '2027-01-22', checkOut: '2027-01-23' });
+      for (const amount of [499, 501])
+        expect(await act(b, 'write_off', { amount })).toMatchObject({
+          ...{ status: 409, body: { error: { message: expect.stringContaining('500 บาท') } } },
+        });
+      for (const o of [{}, { amount: 0 }, { amount: -500 }, { amount: 500, reason: 'แดงไม่จ่าย' }])
+        expect((await act(b, 'write_off', o)).status).toBe(400);
+      const path = `/bookings/${b.id}/actions`;
+      const body = { action: 'write_off', version: b.version, amount: 500 };
+      expect((await admin('POST', path, body, 'fake')).status).toBe(401);
+      expect(await load(b)).toMatchObject({ balance: 500, writtenOff: 0 });
+      const paid = await mustAct(b, 'receive_payment', { kind: 'balance', amount: 500 });
+      expect(paid.actions).not.toContain('write_off');
+      expect((await act(paid, 'write_off', { amount: 500 })).status).toBe(409);
+    });
+
+    test('กดซ้ำหรือกดพร้อมรับเงิน สำเร็จอย่างเดียว ยอดไม่เพี้ยน', async () => {
+      const b = await checkedOut();
+      const results = await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          i % 2
+            ? act(b, 'write_off', { amount: 500 })
+            : act(b, 'receive_payment', { kind: 'balance', amount: 500, method: 'cash' }),
+        ),
+      );
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409, 409, 409]);
+      const after = await load(b);
+      expect(after.balance).toBe(0);
+      expect(after.paid + after.writtenOff).toBe(1000);
+    });
+
+    test('กดผิดหรือลูกค้ากลับมาจ่าย เปิดยอดค้างอีกครั้งแล้วรับเงินตามปกติ', async () => {
+      let b = await mustAct(await checkedOut(), 'write_off', { amount: 500 });
+      expect(b.actions).toContain('undo_write_off');
+      b = await mustAct(b, 'undo_write_off');
+      expect(b).toMatchObject({ balance: 500, writtenOff: 0 });
+      expect(b.activity[0]).toMatchObject({ action: 'undo_write_off', detail: { amount: 500 } });
+      expect((await act(b, 'undo_write_off')).status).toBe(409);
+      // จ่ายมาบางส่วน ที่เหลือยกได้
+      b = await mustAct(b, 'receive_payment', { kind: 'balance', amount: 300, method: 'cash' });
+      b = await mustAct(b, 'write_off', { amount: 200 });
+      expect(b).toMatchObject({ balance: 0, paid: 800, writtenOff: 200 });
+      // เอารายการเงินที่ลงผิดออก ยอดที่ยกไว้ไม่เปลี่ยน ส่วนที่ขาดกลับมาค้าง
+      b = await mustAct(b, 'void_payment', { paymentId: b.payments.at(-1).id });
+      expect(b).toMatchObject({ balance: 300, paid: 500, writtenOff: 200 });
+      b = await mustAct(b, 'write_off', { amount: 300 });
+      expect(b).toMatchObject({ balance: 0, writtenOff: 500 });
+    });
+
+    test('ย้อนไปก่อนเข้าพัก ยอดที่ยกไว้กลับมาต้องเก็บ', async () => {
+      let b = await confirmed({ checkOut: '2027-01-23' });
+      at('2027-01-20T14:00:00+07:00');
+      b = await mustAct(await mustAct(b, 'check_in'), 'check_out');
+      b = await mustAct(b, 'write_off', { amount: b.balance });
+      b = await mustAct(b, 'restore');
+      expect(b).toMatchObject({ status: 'confirmed', writtenOff: 0, balance: b.total - 500 });
+    });
+  });
+
   test('ยกเลิกแล้วคืนเงิน และคืนซ้ำไม่ได้', async () => {
     let b = await confirmed();
     b = await mustAct(b, 'receive_payment', { kind: 'balance', amount: 300, method: 'transfer' });

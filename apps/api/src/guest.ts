@@ -188,7 +188,7 @@ export async function viewBooking(ctx: Context, token: string): Promise<GuestBoo
     children: b.children,
     total: b.total,
     deposit: b.deposit,
-    dueAtCheckIn: b.total - (b.paid || b.deposit),
+    dueAtCheckIn: b.total - b.writtenOff - (b.paid || b.deposit),
     holdLeft: b.holdExpiresAt === null ? null : Math.max(0, b.holdExpiresAt - now),
     bank: toPay
       ? {

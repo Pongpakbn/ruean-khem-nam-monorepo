@@ -251,6 +251,19 @@ describe('ลบข้อมูลลูกค้า', () => {
     await mustAct(b, 'receive_payment', { kind: 'balance', amount: b.balance, method: 'cash' });
     expect((await erase(b.customerId)).status).toBe(200);
   });
+
+  test('ยกยอดค้างแล้วลบได้ ยอดเงินอยู่ครบ และลบแล้วเปิดยอดกลับมาไม่ได้', async () => {
+    let b = await mustAct(await mine(), 'receive_deposit');
+    at('2027-01-20T14:00:00+07:00');
+    b = await mustAct(b, 'check_in');
+    at('2027-01-21T11:00:00+07:00');
+    b = await mustAct(b, 'check_out');
+    b = await mustAct(b, 'write_off', { amount: b.balance });
+    expect((await erase(b.customerId)).status).toBe(200);
+    const after = await ok('GET', `/bookings/${b.id}`);
+    expect(after).toMatchObject({ erased: true, balance: 0, writtenOff: 500, total: 1000 });
+    expect((await act(after, 'undo_write_off')).status).toBe(409);
+  });
 });
 
 test('ฐานข้อมูลขัดข้องระหว่างจอง ชื่อและเบอร์ไม่ไปอยู่ใน log', async () => {

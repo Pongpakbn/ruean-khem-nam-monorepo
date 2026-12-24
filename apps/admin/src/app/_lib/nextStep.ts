@@ -12,7 +12,7 @@ import { baht, shortDate, timeLeft } from './format';
 /** ปุ่มที่ต้องถามต่อในหน้าต่างก่อนบันทึก */
 export type Asking = Exclude<
   BookingAction,
-  'reject_slip' | 'dismiss_slip' | 'extend_hold' | 'restore' | 'void_payment'
+  'reject_slip' | 'dismiss_slip' | 'extend_hold' | 'restore' | 'void_payment' | 'undo_write_off'
 >;
 
 /** สิ่งที่ต้องรู้หรือทำต่อกับรายการนี้ */
@@ -35,6 +35,7 @@ export function nextStep(b: BookingView, now: number): string {
   if (owed > 0) return settle;
   if (b.refundedOn) return `คืนเงินแล้ว ${baht(b.refundDue ?? 0)}`;
   if (b.status === 'checked_out' && b.balance > 0) return `ยังเก็บไม่ครบ ขาด ${baht(b.balance)}`;
+  if (b.writtenOff > 0) return `ยกยอดค้างแล้ว ${baht(b.writtenOff)}`;
   return `ยอดรวม ${baht(b.total)}`;
 }
 

@@ -69,6 +69,8 @@ export const bookings = pgTable(
     deposit: integer('deposit').notNull(),
     depositWaived: boolean('deposit_waived').notNull().default(false),
     depositPaid: integer('deposit_paid').notNull().default(0),
+    /** ยอดค้างที่ยกให้หลังลูกค้าออก ไม่อยู่ในตารางเงินเพราะไม่ใช่เงินที่รับ */
+    writtenOff: integer('written_off').notNull().default(0),
     holdExpiresAt: time('hold_expires_at'),
     /** หมดเวลาโอนเมื่อไร ใช้นับว่าแนบสลิปช้าไปแค่ไหน */
     expiredAt: time('expired_at'),
@@ -100,6 +102,7 @@ export const bookings = pgTable(
     check('booking_version', sql`${t.version} > 0`),
     check('booking_dates', sql`${t.checkOut} > ${t.checkIn}`),
     check('booking_money', sql`${t.total} >= 0 and ${t.deposit} >= 0 and ${t.depositPaid} >= 0`),
+    check('booking_written_off', sql`${t.writtenOff} >= 0`),
   ],
 );
 

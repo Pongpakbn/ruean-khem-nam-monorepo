@@ -183,6 +183,28 @@ describe('อัปเดตโปรแกรมที่ต้องปรั�
     expect(await appliedMigration(old)).toBe(await appliedMigration(url));
   });
 
+  test('กู้ไฟล์ก่อนมีการยกยอดค้าง การจองเดิมไม่เปลี่ยน และยังไม่มียอดที่ยก', async () => {
+    const BEFORE_WRITE_OFF = 1798087496868;
+    await migrateTo(old, BEFORE_WRITE_OFF);
+    await run(
+      old,
+      "insert into customers (name, phone, created_at) values ('เดิม', '0810000001', 1)",
+    );
+    await run(
+      old,
+      `insert into bookings (id, customer_id, guest_name, check_in, check_out, cabin, camp_guests,
+        extra_beds, status, source, rates, total, deposit, original_check_in, created_at, updated_at)
+      values ('K-OLD', 1, 'เดิม', '2026-01-01', '2026-01-02', true, 0,
+        0, 'checked_out', 'phone', '{}', 1000, 500, '2026-01-01', 1, 1)`,
+    );
+    const [{ row: before }] = await run(old, 'select to_jsonb(b) as row from bookings b');
+    const file = await backup(old, 'rkn', folder);
+    await run(old, 'delete from bookings');
+    await restore(old, file);
+    const [{ row: after }] = await run(old, 'select to_jsonb(b) as row from bookings b');
+    expect(after).toEqual({ ...before, written_off: 0 });
+  });
+
   test('ฐานข้อมูลใหม่ที่ยังว่าง สร้างตารางได้โดยไม่มีไฟล์สำรองเปล่า', async () => {
     expect(await appliedMigration(old)).toBeNull();
     expect(await upgradeDatabase(old, folder)).toBeNull();

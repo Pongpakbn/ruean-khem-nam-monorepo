@@ -33,6 +33,9 @@ export interface BookingView extends Stay, People {
   depositPaid: number;
   /** ค่าที่พักที่รับแล้วทั้งหมด หักยอดที่คืนไป ไม่รวมค่าเสียหาย */
   paid: number;
+  /** ยอดค้างที่ยกให้ ไม่ใช่รายรับ */
+  writtenOff: number;
+  /** ยอดที่ยังต้องเก็บ หักยอดที่ยกให้แล้ว ติดลบคือรับเกิน */
   balance: number;
   holdExpiresAt: number | null;
   /** หมดเวลาโอนเมื่อไร */

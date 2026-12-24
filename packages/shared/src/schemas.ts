@@ -107,6 +107,9 @@ export const bookingActionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('pay_refund'), version, method }),
   z.strictObject({ action: z.literal('void_payment'), version, paymentId: z.int().min(1) }),
   z.strictObject({ action: z.literal('dismiss_slip'), version }),
+  /** amount คือยอดที่คนกดเห็น ต้องตรงกับยอดค้างตอนนั้น */
+  z.strictObject({ action: z.literal('write_off'), version, amount: amountSchema }),
+  z.strictObject({ action: z.literal('undo_write_off'), version }),
 ]);
 export type BookingActionInput = z.infer<typeof bookingActionSchema>;
 /** แบบที่หน้าจอส่ง ค่าเริ่มต้นไม่ต้องใส่ */

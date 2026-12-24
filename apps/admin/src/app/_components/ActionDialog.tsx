@@ -208,6 +208,21 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       ),
       submit: () => send({ action: 'pay_refund', version, method }, 'บันทึกการคืนเงินแล้ว'),
     },
+    write_off: {
+      title: 'ยกยอดค้าง',
+      button: `ยกยอด ${baht(b.balance)}`,
+      body: (
+        <>
+          <p>
+            {b.guestName} จะไม่จ่ายส่วนที่เหลือ <b>{baht(b.balance)}</b>
+          </p>
+          <Muted>
+            ยอดนี้ไม่นับเป็นรายรับ และไม่ต้องตามเก็บอีก กดผิดหรือลูกค้ากลับมาจ่าย เปิดยอดค้างกลับมาได้จนกว่าจะลบข้อมูลลูกค้า
+          </Muted>
+        </>
+      ),
+      submit: () => send({ action: 'write_off', version, amount: b.balance }, 'ยกยอดค้างแล้ว'),
+    },
     no_show: {
       title: 'ลูกค้าไม่มา',
       button: 'บันทึกว่าไม่มา',
@@ -261,7 +276,7 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
       submit={form.button}
       onSubmit={form.submit}
       onClose={onClose}
-      danger={asking === 'cancel' || asking === 'no_show'}
+      danger={['cancel', 'no_show', 'write_off'].includes(asking)}
       busy={act.isPending}
       blocked={form.blocked}
       error={act.error?.message}
