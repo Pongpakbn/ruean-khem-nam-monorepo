@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import type { GuestBooking } from '@rkn/shared';
+import { type GuestBooking, promptPayText as paymentText } from '@rkn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { readBarcodes } from 'zxing-wasm/reader';
 import { backupDaily } from '../src/daily-backup.ts';
 import { getDb } from '../src/db.ts';
 import { runJobs } from '../src/jobs.ts';
@@ -90,6 +91,27 @@ describe('จองจากเว็บ', () => {
     at('2027-01-10T12:15:00+07:00');
     expect(await view(token)).toMatchObject({ state: 'expired', bank: null, datesStillFree: true });
     expect(await unavailable()).toEqual([]);
+  });
+
+  test('ตั้งพร้อมเพย์แล้วหน้าโอนมี QR พร้อมยอด ว่างแล้วไม่มี', async () => {
+    const without = await view(await reserve());
+    expect(without.bank?.qr).toBeNull();
+    expect((await setSettings({ promptPayId: '123' })).status).toBe(400);
+    const saved = await setSettings({ promptPayId: '000-000-0000' });
+    expect(saved.body.promptPayId).toBe('0000000000');
+    const token = await reserve({
+      checkIn: '2027-02-01',
+      checkOut: '2027-02-02',
+      phone: '0822222222',
+    });
+    const qr = (await view(token)).bank?.qr ?? '';
+    const png = Buffer.from(qr.replace('data:image/png;base64,', ''), 'base64');
+    // QR ของเราเองไม่ใช่สลิป แนบกลับมาแล้วต้องรอที่บ้านยืนยัน
+    expect((await attach(token, new Uint8Array(png))).body.state).toBe('awaiting_confirmation');
+    // ตัวอ่านถูกเตรียมไว้ตอนแนบสลิปแล้ว อ่านรูปกลับมาได้ข้อความเดิมและยอดถูก
+    const [code] = await readBarcodes(new Uint8Array(png), { formats: ['QRCode'] });
+    expect(code?.text).toBe(paymentText('0000000000', 500));
+    await setSettings({ promptPayId: '' });
   });
 
   test('จองดึกก็ 15 นาที ไม่เลื่อนไปเช้า', async () => {

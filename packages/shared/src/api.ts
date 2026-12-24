@@ -144,7 +144,13 @@ export interface GuestBooking extends Stay, People {
   /** เวลาที่เหลือ นับจากเซิร์ฟเวอร์ นาฬิกาในเครื่องลูกค้าอาจไม่ตรง */
   holdLeft: number | null;
   /** มีเฉพาะตอนที่ยังต้องโอน */
-  bank: { name: string; accountName: string; accountNumber: string } | null;
+  bank: {
+    name: string;
+    accountName: string;
+    accountNumber: string;
+    /** รูป QR พร้อมเพย์ที่มียอดมัดจำ ไม่ได้ตั้งพร้อมเพย์ไว้คือ null */
+    qr: string | null;
+  } | null;
   canAttach: boolean;
   /** หมดเวลาแล้ว แต่แนบสลิปตอนนี้ยังได้วันเดิม */
   datesStillFree: boolean;

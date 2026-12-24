@@ -144,12 +144,37 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+/** พื้นขาวทั้งธีมสว่างและมืด แอปธนาคารจึงสแกนได้ */
+function PromptPay({ qr, deposit }: { qr: string; deposit: number }) {
+  return (
+    <div className="grid justify-items-center gap-stack-sm">
+      <div className="rounded-container-sm bg-white p-inset-sm">
+        {/* รูปวาดมาจาก API เป็น data URL อยู่แล้ว จึงใช้ img ธรรมดา */}
+        <img
+          src={qr}
+          alt={`QR พร้อมเพย์ ยอด ${baht(deposit)}`}
+          className="w-full max-w-[14rem] [image-rendering:pixelated]"
+        />
+      </div>
+      <p className="text-center text-body-sm text-text-secondary">
+        สแกนด้วยแอปธนาคาร ยอด {baht(deposit)} ขึ้นให้เอง มีมือถือเครื่องเดียว ให้บันทึกรูปแล้วเลือกรูปนี้ในแอปธนาคาร
+      </p>
+      <Button asChild variant="secondary" size="sm">
+        <a href={qr} download={`promptpay-${deposit}.png`}>
+          บันทึกรูป QR
+        </a>
+      </Button>
+    </div>
+  );
+}
+
 function Transfer({ booking, onEnd }: { booking: GuestBooking; onEnd: () => void }) {
   const { bank, deposit, holdLeft } = booking;
   if (!bank) return null;
   return (
     <SectionCard title={`โอนมัดจำ ${baht(deposit)}`}>
       {holdLeft !== null && <TimeLeft left={holdLeft} onEnd={onEnd} />}
+      {bank.qr && <PromptPay qr={bank.qr} deposit={deposit} />}
       <dl className="grid gap-stack-sm">
         <div>
           <dt className="text-body-sm text-text-secondary">ธนาคาร</dt>
