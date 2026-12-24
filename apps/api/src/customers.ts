@@ -3,7 +3,15 @@ import { type Customer, type CustomerDetail, type CustomerEdit, customerStats } 
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { present, selectBookings } from './bookings.ts';
 import type { Context } from './context.ts';
-import { type Db, expireHolds, type Guard, loadSettings, logActivity, runBatch } from './db.ts';
+import {
+  type Db,
+  expireHolds,
+  type Guard,
+  loadSettings,
+  logActivity,
+  runBatch,
+  type Transaction,
+} from './db.ts';
 import { AppError } from './http.ts';
 import { shownPhone } from './unknown-phone.ts';
 
@@ -70,6 +78,15 @@ export async function getCustomer({ db, now }: Context, id: number): Promise<Cus
   };
 }
 
+const justChanged = () => new AppError('stale', 'ข้อมูลเพิ่งเปลี่ยนระหว่างที่เปิดหน้านี้ เปิดใหม่แล้วลองอีกครั้ง');
+
+/** ใส่เบอร์ให้แล้ว หรือการจองย้ายไปหาลูกค้าคนอื่นแล้ว ห้ามบันทึกซ้ำ */
+async function mustBeUnknown(tx: Transaction, id: number) {
+  const { phone } = await findCustomer(tx, id);
+  const left = await tx.$count(bookings, eq(bookings.customerId, id));
+  if (phone !== '' || left === 0) throw justChanged();
+}
+
 /** รายชื่อที่ยังไม่รู้เบอร์ ใส่เบอร์แล้วพบว่าเป็นลูกค้าที่มีอยู่แล้ว ย้ายการจองไปหาคนนั้น */
 async function joinCustomer(
   ctx: Context,
@@ -79,6 +96,17 @@ async function joinCustomer(
   const { db, user, now } = ctx;
   await runBatch(db, [
     async (tx) => {
+      await mustBeUnknown(tx, id);
+      // อีกคนอาจเพิ่งลบเจ้าของเบอร์หรือแก้เบอร์เขา ย้ายไปแล้วการจองจะอยู่กับคนที่ไม่ใช่
+      const stillHolder = await tx.$count(
+        customers,
+        and(
+          eq(customers.id, holder.id),
+          eq(customers.phone, holder.phone),
+          isNull(customers.erasedAt),
+        ),
+      );
+      if (stillHolder === 0) throw justChanged();
       const moved = await tx
         .update(bookings)
         .set({ customerId: holder.id, version: sql`${bookings.version} + 1` })
@@ -111,7 +139,10 @@ export async function editCustomer(ctx: Context, id: number, input: CustomerEdit
     (k) => before[k] !== input[k],
   );
   // มีคนกดลบข้อมูลไปก่อนระหว่างที่เปิดฟอร์มค้างไว้ บันทึกทับแล้วชื่อกับเบอร์จะกลับมา
-  const stillThere: Guard = async (tx) => void (await findCustomer(tx, id));
+  const stillThere: Guard = async (tx) => {
+    if (before.phone === '') await mustBeUnknown(tx, id);
+    else await findCustomer(tx, id);
+  };
   if (changed.length > 0)
     await runBatch(db, [
       stillThere,

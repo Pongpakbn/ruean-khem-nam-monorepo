@@ -284,6 +284,77 @@ describe('ในไฟล์มีการจองของคนอื่น�
   });
 });
 
+describe('ใส่เบอร์ให้รายชื่อที่ยังไม่รู้เบอร์', () => {
+  const OWNER = '0830000003';
+  const form = { name: 'ซี พิมพ์ผิด', phone: OWNER, note: '', heardFrom: null };
+  /** การจองที่แยกออกมาตอนลบซ้ำ ช่องเบอร์เป็นคำแทน */
+  async function unknown(o: object = {}) {
+    const c = await book({ guestName: 'ซี พิมพ์ผิด', phone: '0840000004', ...o });
+    await getDb().execute(sql`update customers
+      set phone = 'unknown-1234567890' where id = ${c.customerId}`);
+    return c;
+  }
+  const FEB = { checkIn: '2027-02-01', checkOut: '2027-02-02' };
+
+  test('พร้อมกับที่อีกคนลบเจ้าของเบอร์ การจองต้องไม่ไปอยู่กับรายชื่อที่ลบแล้ว', async () => {
+    for (let i = 0; i < 10; i++) {
+      const day = String(i + 10);
+      const owner = await cancel(await book({ guestName: 'เจ้าของ เบอร์', phone: OWNER, ...FEB }));
+      const c = await unknown({ checkIn: `2027-03-${day}`, checkOut: `2027-03-${i + 11}` });
+      const [erased, saved] = await Promise.all([
+        admin('POST', `/customers/${owner.customerId}/erase`, { phone: OWNER, others: [] }),
+        admin('PUT', `/customers/${c.customerId}`, form),
+      ]);
+      const after = await ok('GET', `/bookings/${c.id}`);
+      expect(after, `รอบ ${i}`).toMatchObject({ erased: false, guestName: 'ซี พิมพ์ผิด' });
+      if (saved.status !== 200) {
+        expect(saved).toMatchObject({ status: 409, body: { error: { code: 'stale' } } });
+        expect(after).toMatchObject({ phone: '', customerId: c.customerId });
+      }
+      // ย้ายไปก่อน การจองที่ยังไม่จบทำให้ลบเจ้าของเบอร์ไม่ได้
+      if (erased.status !== 200) expect(after.customerId).toBe(owner.customerId);
+      await getDb().execute(sql`truncate activity_log, nights, bookings, customers cascade`);
+    }
+  });
+
+  test('เจ้าของเบอร์เปลี่ยนเบอร์ไปพร้อมกัน การจองต้องไม่ไปอยู่กับคนที่ไม่ได้ใช้เบอร์นั้นแล้ว', async () => {
+    for (let i = 0; i < 10; i++) {
+      const owner = await book({ guestName: 'เจ้าของ เบอร์', phone: OWNER, ...FEB });
+      const c = await unknown();
+      const [, saved] = await Promise.all([
+        ok('PUT', `/customers/${owner.customerId}`, { ...form, phone: '0850000005' }),
+        admin('PUT', `/customers/${c.customerId}`, form),
+      ]);
+      // ย้ายก่อนแล้วเจ้าของค่อยเปลี่ยนเบอร์ การจองตามเจ้าของไปได้ แต่ถ้าเปลี่ยนก่อนต้องไม่ย้าย
+      const { rows } = await getDb().execute(sql`select action from activity_log
+        where action in ('edit', 'edit_customer') order by id`);
+      const movedLate = rows[0]?.action === 'edit_customer' && rows[1]?.action === 'edit';
+      expect(movedLate, `รอบ ${i}`).toBe(false);
+      expect([200, 409]).toContain(saved.status);
+      await getDb().execute(sql`truncate activity_log, nights, bookings, customers cascade`);
+    }
+  });
+
+  test('สองคนใส่คนละเบอร์พร้อมกัน สำเร็จคนเดียว อีกคนรู้ว่าข้อมูลเพิ่งเปลี่ยน', async () => {
+    for (const other of ['0850000005', '0860000006']) {
+      const owner = await book({ guestName: 'เจ้าของ เบอร์', phone: OWNER, ...FEB });
+      if (other === '0850000005')
+        await book({ phone: other, checkIn: '2027-02-05', checkOut: '2027-02-06' });
+      const c = await unknown();
+      const results = await Promise.all(
+        [OWNER, other].map((phone) =>
+          admin('PUT', `/customers/${c.customerId}`, { ...form, phone }),
+        ),
+      );
+      expect(results.map((r) => r.status).sort(), other).toEqual([200, 409]);
+      const won = results[0]?.status === 200 ? OWNER : other;
+      expect((await ok('GET', `/bookings/${c.id}`)).phone).toBe(won);
+      expect((await ok('GET', `/customers/${owner.customerId}`)).phone).toBe(OWNER);
+      await getDb().execute(sql`truncate activity_log, nights, bookings, customers cascade`);
+    }
+  });
+});
+
 describe('รายการหาย เสีย หรือลบซ้ำไม่สำเร็จ ต้องไม่ผ่านไปเงียบ ๆ', () => {
   async function erasedOnce() {
     const b = await cancel(await mine());
