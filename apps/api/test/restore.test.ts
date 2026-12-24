@@ -353,6 +353,17 @@ describe('ใส่เบอร์ให้รายชื่อที่ยั�
       await getDb().execute(sql`truncate activity_log, nights, bookings, customers cascade`);
     }
   });
+
+  test('ค้นด้วยตัวเลข ไม่เจอรายชื่อที่ยังไม่รู้เบอร์ แต่ค้นชื่อเจอ', async () => {
+    const c = await unknown();
+    const other = await book({ guestName: 'เจ้าของ เบอร์', phone: '0831234567', ...FEB });
+    const found = async (path: string, q: string) =>
+      (await ok('GET', `${path}${encodeURIComponent(q)}`)).map((r: { id: unknown }) => r.id);
+    expect(await found('/customers?q=', '234567')).toEqual([other.customerId]);
+    expect(await found('/bookings?when=upcoming&q=', '234567')).toEqual([other.id]);
+    expect(await found('/customers?q=', 'พิมพ์ผิด')).toEqual([c.customerId]);
+    expect(await found('/bookings?when=upcoming&q=', 'พิมพ์ผิด')).toEqual([c.id]);
+  });
 });
 
 describe('รายการหาย เสีย หรือลบซ้ำไม่สำเร็จ ต้องไม่ผ่านไปเงียบ ๆ', () => {

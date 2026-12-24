@@ -36,7 +36,7 @@ export async function listCustomers({ db, now }: Context, q = ''): Promise<Custo
         q
           ? or(
               sql`strpos(lower(${customers.name}), lower(${q})) > 0`,
-              digits ? sql`strpos(${customers.phone}, ${digits}) > 0` : undefined,
+              digits ? sql`strpos(${shownPhone}, ${digits}) > 0` : undefined,
             )
           : undefined,
       ),

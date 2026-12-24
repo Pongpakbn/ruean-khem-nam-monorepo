@@ -1,12 +1,4 @@
-import {
-  activityLog,
-  bookings,
-  customers,
-  files,
-  holidays,
-  settings,
-  sitePhotos,
-} from '@rkn/db/schema';
+import { activityLog, bookings, files, holidays, settings, sitePhotos } from '@rkn/db/schema';
 import {
   bookingActionSchema,
   bookingFilterSchema,
@@ -74,6 +66,7 @@ import { addExpense, editExpense, getMoney, removeExpense } from './money.ts';
 import { WEB_ACTOR } from './public.ts';
 import { listPhotos } from './site.ts';
 import { getToday, reportWater } from './today.ts';
+import { shownPhone } from './unknown-phone.ts';
 
 const listSchema = bookingFilterSchema.extend({
   when: z.enum(['upcoming', 'past']).default('upcoming'),
@@ -167,7 +160,7 @@ export const adminApi = new Hono<AdminEnv>()
               ? or(
                   sql`strpos(lower(${bookings.guestName}), lower(${q})) > 0`,
                   sql`strpos(lower(${bookings.id}), lower(${q})) > 0`,
-                  digits ? sql`strpos(${customers.phone}, ${digits}) > 0` : undefined,
+                  digits ? sql`strpos(${shownPhone}, ${digits}) > 0` : undefined,
                 )
               : undefined,
           ),
