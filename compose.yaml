@@ -1,0 +1,107 @@
+# ใช้บน mini PC วิธีตั้งค่าอยู่ใน README หัวข้อ "ขึ้น mini PC"
+# ไม่มี ports สักบรรทัด คนนอกเข้าได้ทาง Cloudflare Tunnel เท่านั้น
+name: ruean-khem-nam
+
+x-app: &app
+  image: ruean-khem-nam
+  build: .
+  init: true
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: rkn
+      POSTGRES_DB: rkn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ใส่ POSTGRES_PASSWORD ในไฟล์ .env ก่อน}
+    volumes: [postgres:/var/lib/postgresql]
+    networks: [data]
+    healthcheck:
+      # ตอนสร้างฐานข้อมูลครั้งแรกยังไม่รับทาง TCP จึงต้องเช็กทางนี้ ไม่อย่างนั้น API จะเริ่มเร็วไป
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, rkn]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    <<: *app
+    # สำรองข้อมูลเดิมแล้วปรับตารางให้เองก่อนเริ่มทุกครั้ง
+    command: [sh, -c, node packages/db/scripts/migrate.ts && exec node apps/api/src/index.ts]
+    environment:
+      DATABASE_URL: postgres://rkn:${POSTGRES_PASSWORD}@postgres:5432/rkn
+      API_HOST: 0.0.0.0
+      BACKUP_DIR: backups
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      RCLONE_CONFIG: /app/rclone/rclone.conf
+      ACCESS_TEAM_DOMAIN: ${ACCESS_TEAM_DOMAIN:-}
+      ACCESS_AUD: ${ACCESS_AUD:-}
+      LINE_CHANNEL_ACCESS_TOKEN: ${LINE_CHANNEL_ACCESS_TOKEN:-}
+      LINE_TO: ${LINE_TO:-}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+    volumes:
+      # ไม่ให้ Docker สร้างโฟลเดอร์เอง เพราะจะเป็นของ root แล้วเขียนไฟล์สำรองไม่ได้
+      - { type: bind, source: ./backups, target: /app/backups, bind: { create_host_path: false } }
+      - { type: bind, source: ./rclone, target: /app/rclone, bind: { create_host_path: false } }
+    # app ออกเน็ตได้ ใช้ส่ง LINE ตรวจล็อกอิน และส่งไฟล์สำรอง
+    networks: [data, app]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  web:
+    <<: *app
+    working_dir: /app/apps/web
+    command: [node, node_modules/next/dist/bin/next, start, -H, 0.0.0.0, -p, "3000"]
+    environment:
+      API_URL: http://api:4000
+      SITE_URL: ${SITE_URL:-}
+    networks: [app, edge]
+    # API ล่มหน้าเว็บยังต้องเปิดได้และมีเบอร์ให้โทร จึงรอแค่ตอนเริ่ม
+    depends_on: { api: { condition: service_healthy } }
+
+  admin:
+    <<: *app
+    working_dir: /app/apps/admin
+    command: [node, node_modules/next/dist/bin/next, start, -H, 0.0.0.0, -p, "3001"]
+    environment:
+      API_URL: http://api:4000
+    networks: [app, edge]
+    depends_on: { api: { condition: service_healthy } }
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    # เปิดเมื่อตั้ง COMPOSE_PROFILES=tunnel ใน .env ลองในเครื่องก่อนได้โดยไม่ต้องมีโดเมน
+    profiles: [tunnel]
+    restart: unless-stopped
+    logging: *logging
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    # อยู่คนละวงกับ API และฐานข้อมูล ตั้ง tunnel ผิดก็ยังเปิดสองตัวนั้นออกเน็ตไม่ได้
+    networks: [edge]
+
+networks:
+  data: { internal: true }
+  app: {}
+  edge: {}
+
+volumes:
+  postgres: {}
