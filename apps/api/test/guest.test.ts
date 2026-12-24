@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GuestBooking } from '@rkn/shared';
@@ -588,7 +588,8 @@ describe('สำรองทุกวัน', () => {
 
   test('วันละไฟล์ เก็บ 14 ไฟล์ล่าสุด และไม่ลบไฟล์สำรองแบบอื่น', async () => {
     await writeFile(join(folder, 'before-update-2020-01-01.sql.gz'), '');
-    for (let i = 10; i < 25; i++) await writeFile(join(folder, `daily-2026-12-${i}.sql.gz`), '');
+    for (let i = 10; i < 25; i++)
+      await writeFile(join(folder, `daily-2026-12-${i}-01-00-00.sql.gz`), '');
     await run();
     await run();
     const files = (await readdir(folder)).sort();
@@ -609,6 +610,50 @@ describe('สำรองทุกวัน', () => {
     expect(files).toContain('daily-2027-01-08-01-00-00.sql.gz');
     expect(files.filter((f) => f.startsWith('daily-2027-01-09'))).toEqual([
       'daily-2027-01-09-23-00-00.sql.gz',
+    ]);
+  });
+
+  test('กู้อยู่ตอนถึงรอบสำรอง ป้ายไม่ถูกนับเป็นไฟล์สำรอง และไฟล์ที่กำลังใช้ไม่ถูกลบ', async () => {
+    const put = (name: string) => writeFile(join(folder, name), '');
+    const used = 'daily-2026-12-01-01-00-00.sql.gz';
+    await put(used);
+    for (let i = 10; i < 25; i++) await put(`daily-2026-12-${i}-01-00-00.sql.gz`);
+    const latest = 'daily-2026-12-24-01-00-00.sql.gz';
+    const label = async (name: string, at: number) => {
+      await put(`${name}.in-use`);
+      await utimes(join(folder, `${name}.in-use`), new Date(at), new Date(at));
+    };
+    await label(used, Date.now());
+    // เครื่องดับระหว่างกู้ ป้ายค้างอยู่
+    await label(latest, Date.now() - 2 * 86_400_000);
+    await run();
+    const files = await readdir(folder);
+    expect(files).toContain(latest);
+    expect(files).toContain(used);
+    expect(files.filter((f) => /^daily-.*gz$/.test(f))).toHaveLength(15);
+
+    // ป้ายที่ค้างเกินวันไม่กันไฟล์ไว้ตลอดไป และหายไปพร้อมไฟล์
+    at('2027-01-13T12:00:00+07:00');
+    await run();
+    const later = await readdir(folder);
+    expect(later.filter((f) => f.startsWith(used))).toEqual([]);
+    expect(later.filter((f) => /^daily-.*gz$/.test(f))).toHaveLength(14);
+  });
+
+  test('ลบเฉพาะไฟล์ที่ชื่อครบตามที่ระบบตั้ง ไฟล์ที่คนตั้งชื่อเองไม่นับและไม่ลบ', async () => {
+    const own = [
+      'daily-2027-01-10-ก่อนแก้.sql.gz',
+      'daily-note.txt',
+      'daily-2027-01-10-23-59-59.sql',
+    ];
+    for (const name of own) await writeFile(join(folder, name), '');
+    for (const h of ['01', '02'])
+      await writeFile(join(folder, `daily-2026-12-20-${h}-00-00.sql.gz`), '');
+    await run();
+    const files = await readdir(folder);
+    expect(files).toEqual(expect.arrayContaining(own));
+    expect(files.filter((f) => f.startsWith('daily-2026'))).toEqual([
+      'daily-2026-12-20-02-00-00.sql.gz',
     ]);
   });
 

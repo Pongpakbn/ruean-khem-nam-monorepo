@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,6 +122,16 @@ describe('ไฟล์ก่อนอัปเดตและก่อนกู�
     await whileInUse(join(folder, file), async () => {
       expect(await removeOldBefore(folder, Date.now())).toEqual([]);
     });
+    expect(await removeOldBefore(folder, Date.now())).toEqual([file]);
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test('ป้ายที่ค้างหลังเครื่องดับหายไปพร้อมไฟล์', async () => {
+    const file = 'before-restore-2020-01-01-00-00-00.sql.gz';
+    await put(file);
+    await put(`${file}.in-use`);
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    await utimes(join(folder, `${file}.in-use`), old, old);
     expect(await removeOldBefore(folder, Date.now())).toEqual([file]);
     expect(await readdir(folder)).toEqual([]);
   });

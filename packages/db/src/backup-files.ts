@@ -34,20 +34,34 @@ const inUse = (file: string, now: number) =>
     () => false,
   );
 
+/** ลบไฟล์ที่ไม่ได้ใช้กู้อยู่ พร้อมป้ายที่ค้างอยู่ คืนชื่อที่ลบ */
+export async function removeUnused(folder: string, names: string[], now: number) {
+  const removed: string[] = [];
+  for (const name of names) {
+    const file = join(folder, name);
+    if (await inUse(file, now)) continue;
+    await rm(file);
+    await rm(file + IN_USE, { force: true });
+    removed.push(name);
+  }
+  return removed;
+}
+
 /** ลบเฉพาะไฟล์ก่อนอัปเดตและก่อนกู้ที่เก่ากว่า 14 วัน ดูอายุจากชื่อ เพราะคัดลอกไฟล์แล้ววันที่ของไฟล์เปลี่ยน */
 export async function removeOldBefore(folder: string, now: number): Promise<string[]> {
   const entries = await readdir(folder, { withFileTypes: true }).catch((error) => {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
-  const removed: string[] = [];
-  for (const { name } of entries.filter((e) => e.isFile())) {
+  const old = entries.filter(({ name }) => {
     const [, date, hour, minute, second] = BEFORE.exec(name) ?? [];
     // ชื่อที่ไม่ใช่วันเวลาจริงได้ NaN ซึ่งเทียบแล้วไม่เข้าเงื่อนไข จึงไม่ถูกลบ
     const age = now - Date.parse(`${date}T${hour}:${minute}:${second}Z`);
-    if (!(age > KEEP_BEFORE) || (await inUse(join(folder, name), now))) continue;
-    await rm(join(folder, name));
-    removed.push(name);
-  }
-  return removed;
+    return age > KEEP_BEFORE;
+  });
+  return removeUnused(
+    folder,
+    old.filter((e) => e.isFile()).map((e) => e.name),
+    now,
+  );
 }

@@ -1,7 +1,6 @@
-import { readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { backup } from '@rkn/db/backup';
-import { backupFolder } from '@rkn/db/backup-files';
+import { backupFolder, removeUnused } from '@rkn/db/backup-files';
 import { systemHealth } from '@rkn/db/schema';
 import { databaseUrl } from '@rkn/db/url';
 import { todayInThailand } from '@rkn/shared';
@@ -14,6 +13,8 @@ import { lineReady, sendOnce } from './line.ts';
 import { rclone } from './rclone.ts';
 
 const PREFIX = 'daily';
+/** ชื่อเต็มที่ระบบตั้งเท่านั้น ป้าย .in-use ตอนกู้ขึ้นต้นเหมือนกัน นับด้วยแล้วไฟล์จริงของวันนั้นจะหาย */
+const DAILY = /^daily-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d\.sql\.gz$/;
 /** ไฟล์ในเครื่องเก็บไว้กี่วันล่าสุด */
 const KEEP_DAYS = 14;
 /** ความยาวของ daily-2026-12-24 ที่ขึ้นต้นชื่อไฟล์ */
@@ -22,11 +23,15 @@ const DAY_LENGTH = `${PREFIX}-2026-12-24`.length;
 const KEEP_REMOTE = '90d';
 
 /** เก็บไฟล์ล่าสุดของแต่ละวัน วันที่ส่งออกนอกบ้านไม่ได้จะมีไฟล์ใหม่ทุกชั่วโมง นับเป็นไฟล์แล้วของวันก่อนจะหาย */
-async function removeOld(folder: string) {
-  const files = (await readdir(folder)).filter((f) => f.startsWith(`${PREFIX}-`)).sort();
+async function removeOld(folder: string, now: number) {
+  const files = (await readdir(folder)).filter((f) => DAILY.test(f)).sort();
   const lastOfDay = new Map(files.map((f) => [f.slice(0, DAY_LENGTH), f]));
   const keep = new Set([...lastOfDay.values()].slice(-KEEP_DAYS));
-  await Promise.all(files.filter((f) => !keep.has(f)).map((f) => rm(join(folder, f))));
+  await removeUnused(
+    folder,
+    files.filter((f) => !keep.has(f)),
+    now,
+  );
 }
 
 /** ส่งไปเก็บนอกบ้านด้วย rclone ปลายทางต้องเป็นแบบเข้ารหัส (crypt) เพราะในไฟล์มีชื่อและเบอร์ลูกค้า */
@@ -56,7 +61,7 @@ export async function backupDaily(db: Db, now: number) {
   if (done) return;
   try {
     const file = await backup(databaseUrl(), PREFIX, folder);
-    await removeOld(folder);
+    await removeOld(folder, now);
     if (remote) await copyAway(db, file, remote);
     await reportHealth(db, 'backup', now);
   } catch (error) {
