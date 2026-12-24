@@ -165,6 +165,36 @@ describe('เงิน', () => {
       expect(b).toMatchObject({ balance: 0, writtenOff: 500 });
     });
 
+    test('ยกยอดแล้วเอารายการคืนเงินที่ลงผิดออก ยอดที่ยกลดลง ไม่กลายเป็นต้องคืนลูกค้า', async () => {
+      let b = await mustAct(await confirmed(), 'cancel', { by: 'us' });
+      b = await mustAct(b, 'pay_refund', { method: 'transfer' });
+      b = await mustAct(await mustAct(b, 'restore'), 'waive_deposit');
+      at('2027-01-20T14:00:00+07:00');
+      b = await mustAct(b, 'check_in');
+      at('2027-01-21T11:00:00+07:00');
+      b = await mustAct(await mustAct(b, 'check_out'), 'write_off', { amount: 1000 });
+      const voided = { paymentId: b.payments.at(-1).id };
+      const results = await Promise.all([1, 2, 3].map(() => act(b, 'void_payment', voided)));
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+      b = await load(b);
+      expect(b).toMatchObject({ total: 1000, paid: 500, writtenOff: 500, balance: 0 });
+      expect((await ok('GET', '/today')).refunds).toEqual([]);
+      expect(b.activity.slice(0, 2)).toMatchObject([
+        { action: 'void_payment', detail: { kind: 'refund', amount: 500 } },
+        { action: 'reduce_write_off', detail: { amount: { from: 1000, to: 500 } } },
+      ]);
+      // เปิดยอดกลับแล้วเก็บได้เท่าที่ขาดจริง
+      expect(await mustAct(b, 'undo_write_off')).toMatchObject({ balance: 500, writtenOff: 0 });
+    });
+
+    test('เอาค่าเสียหายออก ไม่เกี่ยวกับยอดที่ยกไว้', async () => {
+      let b = await mustAct(await checkedOut(), 'write_off', { amount: 500 });
+      b = await mustAct(b, 'receive_payment', { kind: 'damage', amount: 200, method: 'cash' });
+      b = await mustAct(b, 'void_payment', { paymentId: b.payments.at(-1).id });
+      expect(b).toMatchObject({ balance: 0, writtenOff: 500 });
+      expect(b.activity[1].action).toBe('receive_payment');
+    });
+
     test('ย้อนไปก่อนเข้าพัก ยอดที่ยกไว้กลับมาต้องเก็บ', async () => {
       let b = await confirmed({ checkOut: '2027-01-23' });
       at('2027-01-20T14:00:00+07:00');

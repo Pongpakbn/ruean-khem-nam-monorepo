@@ -161,6 +161,7 @@ const ACTION_TEXT: Record<string, string> = {
   pay_refund: 'คืนเงินแล้ว',
   write_off: 'ยกยอดค้าง',
   undo_write_off: 'เปิดยอดค้างที่ยกไว้',
+  reduce_write_off: 'ลดยอดที่ยกไว้ให้เท่ากับที่ขาดจริง',
   void_payment: 'เอารายการเงินออก',
   edit_customer: 'แก้ข้อมูลลูกค้า',
   erase_customer: 'ลบข้อมูลลูกค้าตามที่ขอ',

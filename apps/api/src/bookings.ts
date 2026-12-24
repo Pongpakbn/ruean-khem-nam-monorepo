@@ -661,6 +661,20 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         throw new AppError('not_allowed', 'เอาออกได้เฉพาะรายการเงินล่าสุด');
       extra.push(db.delete(payments).where(eq(payments.id, last.id)));
       Object.assign(detail, { kind: last.kind, amount: last.amount });
+      // เอารายการคืนเงินออก เงินที่รับจริงกลับมามากขึ้น ยอดที่ยกไว้เดิมจะเกินส่วนที่ขาด แล้วกลายเป็นต้องคืนลูกค้า
+      const paid = last.kind === 'damage' ? b.paid : b.paid - signed(last);
+      const writtenOff = Math.min(b.writtenOff, Math.max(0, b.total - paid));
+      if (writtenOff < b.writtenOff)
+        extra.push(
+          db.update(bookings).set({ writtenOff }).where(eq(bookings.id, id)),
+          logActivity(db, {
+            at: now,
+            actor: user,
+            action: 'reduce_write_off',
+            bookingId: id,
+            detail: { amount: { from: b.writtenOff, to: writtenOff } },
+          }),
+        );
       if (b.status === 'expired') {
         // หมดเวลาแล้ว เงินทุกบาทที่ยังอยู่กับเรานับเป็นมัดจำ
         if (last.kind !== 'damage') values = { depositPaid: b.paid - signed(last) };
