@@ -1,11 +1,13 @@
-import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import type { GuestBooking } from '@rkn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { backupDaily } from '../src/daily-backup.ts';
 import { getDb } from '../src/db.ts';
 import { runJobs } from '../src/jobs.ts';
+import { rclone } from '../src/rclone.ts';
 import { act, admin, book, guest, line, mustAct, unavailable, upload } from './client.ts';
 import { promptPayText, qrImage, slipImage, slipText } from './qr.ts';
 
@@ -671,6 +673,71 @@ describe('สำรองทุกวัน', () => {
     await run();
     expect((await admin('GET', '/today')).body.problems).toEqual([]);
   });
+
+  const gone = 'daily-2026-01-01-01-00-00.sql.gz';
+
+  test('สั่งลบถาวรเฉพาะตอนลบสำเนาที่ครบอายุ คำสั่งอื่นไม่ได้ตัวเลือกนี้ และไม่สั่งล้างถังขยะ', async () => {
+    const calls = join(folder, 'calls');
+    await writeFile(join(folder, 'rclone'), `#!/bin/sh\necho "$*" >> '${calls}'\n`, {
+      mode: 0o755,
+    });
+    vi.stubEnv('PATH', `${folder}${delimiter}${process.env.PATH}`);
+    vi.stubEnv('BACKUP_REMOTE', 'backup:');
+    await run();
+    const lines = (await readFile(calls, 'utf8')).trim().split('\n');
+    const permanent = lines.filter((l) => l.includes('trash'));
+    expect(permanent).toHaveLength(1);
+    expect(permanent[0]).toMatch(/^delete backup: .*--min-age 90d .*--drive-use-trash=false$/);
+    expect(lines.join()).not.toMatch(/cleanup|purge/);
+  });
+
+  // ใช้ rclone จริงกับโฟลเดอร์ในเครื่อง เครื่องที่ไม่มี rclone ข้ามข้อนี้
+  test.skipIf(spawnSync('rclone', ['version']).error)(
+    'ผ่าน crypt จริง ลบเฉพาะสำเนาประจำวันที่เกิน 90 วัน ไฟล์อื่นและโฟลเดอร์ย่อยอยู่ครบ',
+    async () => {
+      const away = join(folder, 'away');
+      const source = join(folder, 'source');
+      vi.stubEnv('RCLONE_CONFIG', join(folder, 'rclone.conf'));
+      await rclone(
+        'config',
+        'create',
+        'backup',
+        'crypt',
+        `remote=${away}`,
+        'password=x',
+        '--obscure',
+      );
+      await mkdir(join(source, 'sub'), { recursive: true });
+      const put = async (name: string, days: number) => {
+        await writeFile(join(source, name), 'x');
+        const time = new Date(performance.timeOrigin + performance.now() - days * 86_400_000);
+        await utimes(join(source, name), time, time);
+      };
+      const kept = [
+        'daily-2026-10-01-01-00-00.sql.gz',
+        'daily-2026-01-01-ก่อนแก้.sql.gz',
+        'daily-2026-01-01-01-00-00.sql.gz.txt',
+        'my-daily-2026-01-01-01-00-00.sql.gz',
+        'daily-note.txt',
+        'rkn-2026-01-01-01-00-00.sql.gz',
+        `sub/${gone}`,
+      ];
+      for (const name of kept) await put(name, 200);
+      await put('daily-2026-10-01-01-00-00.sql.gz', 89);
+      await put(gone, 91);
+      const list = { version: 1, entries: [] };
+      await writeFile(join(source, 'erased-list.json'), JSON.stringify(list));
+      await utimes(join(source, 'erased-list.json'), 1, 1);
+      await rclone('copy', source, 'backup:');
+
+      vi.stubEnv('BACKUP_REMOTE', 'backup:');
+      await run();
+      const left = (await rclone('lsf', 'backup:', '-R', '--files-only')).trim().split('\n');
+      const today = left.filter((f) => f.startsWith('daily-2027-01-10'));
+      expect(today).toHaveLength(1);
+      expect(left.sort()).toEqual([...kept, 'erased-list.json', ...today].sort());
+    },
+  );
 
   test('ส่งออกนอกบ้านไม่ได้ถือว่ายังไม่สำเร็จ', async () => {
     vi.stubEnv('BACKUP_REMOTE', 'none:x');

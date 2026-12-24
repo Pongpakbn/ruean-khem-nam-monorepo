@@ -22,6 +22,8 @@ const KEEP_DAYS = 14;
 const DAY_LENGTH = `${PREFIX}-2026-12-24`.length;
 /** ไฟล์นอกบ้านเก็บไว้กี่วัน ในไฟล์มีสลิปที่ระบบลบไปแล้ว จึงไม่เก็บตลอดไป */
 const KEEP_REMOTE = '90d';
+/** ชื่อเต็มแบบเดียวกับ DAILY เขียนตามแบบของ rclone เครื่องหมาย / ข้างหน้าคือเฉพาะโฟลเดอร์ปลายทาง */
+const DAILY_REMOTE = String.raw`/{{daily-\d\d\d\d-\d\d-\d\d-\d\d-\d\d-\d\d\.sql\.gz}}`;
 
 /** เก็บไฟล์ล่าสุดของแต่ละวัน วันที่ส่งออกนอกบ้านไม่ได้จะมีไฟล์ใหม่ทุกชั่วโมง นับเป็นไฟล์แล้วของวันก่อนจะหาย */
 async function removeOld(folder: string, now: number) {
@@ -35,13 +37,27 @@ async function removeOld(folder: string, now: number) {
   );
 }
 
+/**
+ * หน้านโยบายบอกว่าลบเมื่อครบ 90 วัน Google Drive ปกติย้ายลงถังขยะและเก็บต่ออีก 30 วัน จึงต้องสั่งลบถาวร
+ * ตัวเลือกนี้มีผลผ่าน crypt ด้วย และที่เก็บยี่ห้ออื่นไม่สนใจ
+ */
+const removeOldAway = (remote: string) =>
+  rclone(
+    'delete',
+    remote,
+    ...['--include', DAILY_REMOTE],
+    ...['--max-depth', '1'],
+    ...['--min-age', KEEP_REMOTE],
+    '--drive-use-trash=false',
+  );
+
 /** ส่งไปเก็บนอกบ้านด้วย rclone ปลายทางต้องเป็นแบบเข้ารหัส (crypt) เพราะในไฟล์มีชื่อและเบอร์ลูกค้า */
 async function copyAway(db: Db, file: string, remote: string) {
   try {
     await rclone('copy', file, remote);
     // เครื่องพังแล้วกู้บนเครื่องใหม่ ต้องรู้ว่าเคยลบใครไปแล้ว
     await sendErasedList(db, remote);
-    await rclone('delete', remote, '--include', `${PREFIX}-*`, '--min-age', KEEP_REMOTE);
+    await removeOldAway(remote);
   } catch (error) {
     console.error('ส่งไฟล์สำรองออกนอกบ้านไม่ได้', describeError(error));
     throw new AppError('not_allowed', 'สำรองในเครื่องได้ แต่ส่งไปเก็บนอกบ้านไม่ได้');
