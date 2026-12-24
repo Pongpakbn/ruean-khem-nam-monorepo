@@ -73,7 +73,7 @@ export function NightDialog({
 
   // คืนปลายเดือนพักต่อไปเดือนถัดไปได้ โหลดไว้ล่วงหน้าจะได้เลือกได้เลย
   const next = addMonths(month, 1);
-  const nextMissing = monthData(next) === undefined;
+  const nextMissing = month < monthOf(last) && monthData(next) === undefined;
   useEffect(() => {
     if (nextMissing) load(next);
   }, [nextMissing, next, load]);
@@ -91,13 +91,20 @@ export function NightDialog({
   }
 
   function down(e: PointerEvent) {
+    // นิ้วที่สองไม่นับ จะได้ไม่แย่งการลากของนิ้วแรก
+    if (!e.isPrimary) return;
     setDragged(false);
     const at = nightAt(e.target as Element);
     if (e.button === 0 && at) drag.current = { anchor: at, over: at };
   }
   function move(e: PointerEvent<HTMLDivElement>) {
     const d = drag.current;
-    if (!d) return;
+    if (!d || !e.isPrimary) return;
+    // ปล่อยเมาส์นอกปฏิทินก่อนจับตัวชี้ไว้ ไม่มีเหตุการณ์บอก กลับเข้ามาโดยไม่ได้กดต้องไม่ลากต่อ
+    if (e.buttons === 0) {
+      drag.current = null;
+      return;
+    }
     const at = nightAt(document.elementFromPoint(e.clientX, e.clientY));
     if (!at || at === d.over) return;
     d.over = at;
@@ -107,9 +114,12 @@ export function NightDialog({
     const picked = dragNights(d.anchor, at, free);
     if (picked) choose(picked);
   }
-  const up = () => {
+  function up(e: PointerEvent) {
+    if (!e.isPrimary) return;
     drag.current = null;
-  };
+    // การกดที่ตามหลังการลากมาถึงก่อนรอบนี้ หลังจากนั้นต้องกดได้ตามปกติ รวมถึงกดด้วยโปรแกรมอ่านจอ
+    setTimeout(() => setDragged(false));
+  }
 
   const shown = monthData(month);
   const checkOut = range && addDays(range.to, 1);
@@ -175,11 +185,13 @@ export function NightDialog({
               today={today}
               full={shown instanceof Set ? shown : null}
               picked={range}
-              press={(n) =>
-                n >= from && n <= last && free(n)
-                  ? () => choose(tapNight(range, n, free))
-                  : undefined
-              }
+              press={(n) => {
+                if (n < from || n > last || !free(n)) return undefined;
+                const picked = tapNight(range, n, free);
+                // คืนท้าย ๆ ใช้พักต่อได้อย่างเดียว กดแล้วจะไม่เกิดอะไรก็ไม่ให้เป็นปุ่ม
+                if (picked && picked !== 'long' && picked.from > to) return undefined;
+                return () => choose(picked);
+              }}
             />
           </div>
           <p role="status" className="text-body-sm text-text-secondary empty:hidden">

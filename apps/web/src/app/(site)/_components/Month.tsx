@@ -60,7 +60,11 @@ export function Month({
           const onClick = press(night);
           const place = placeIn(picked, night);
           // เชื่อมกับคืนถัดไปในแถวเดียวกัน วันเสาร์คือช่องสุดท้ายของแถว
-          const joins = !!placeIn(picked, addDays(night, 1)) && !!place && (blanks + i) % 7 < 6;
+          const joins =
+            !!place &&
+            i < nights.length - 1 &&
+            (blanks + i) % 7 < 6 &&
+            !!placeIn(picked, addDays(night, 1));
           const body = (
             <>
               <span className="sr-only">{`${longDate(night)} ${SPOKEN[state]}`}</span>

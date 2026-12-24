@@ -285,6 +285,7 @@ function AttachSlip({
       // วางในช่องเลือกไฟล์ ช่องรับไฟล์ไปแล้ว
       if (e.defaultPrevented && file) return;
       e.preventDefault();
+      if (sending.current) return;
       if (file) void choose(file);
       else setFailed('ลากรูปจากแอปนั้นมาไม่ได้ บันทึกรูปลงเครื่องก่อน แล้วกดช่องเพื่อเลือกไฟล์');
     };
