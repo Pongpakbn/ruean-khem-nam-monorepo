@@ -396,6 +396,70 @@ describe('ลบแล้วไม่กระทบข้อความขอ�
     expect(after.activity[0].detail.guestName).toEqual({ from: 'บี', to: NAME });
     expect(await everything()).toContain(`${NAME} ฝากซื้อน้ำแข็ง`);
   });
+
+  test.each(['คุณ แดง', 'พี่ แดง', 'นาง ฟ้า', 'คุณ น้องแดง'])(
+    'ชื่อเล่นที่มีคำนำหน้า "%s" ไม่นับเป็นชื่อเต็ม ข้อความถึงคนชื่อเดียวกันไม่ถูกแทน',
+    async (guestName) => {
+      const b = await cancelled({ guestName });
+      const text = `เพื่อนฝากบอก ${guestName} โทร 0820000001`;
+      const other = await book({ ...OTHER, guestName: 'แดง', phone: '0820000001', note: text });
+      await ok('POST', '/closures', { from: '2027-04-01', to: '2027-04-01', reason: text });
+      expect((await erase(b.customerId)).status).toBe(200);
+      expect((await ok('GET', `/bookings/${other.id}`)).note).toBe(text);
+      const [night] = await getDb()
+        .execute(sql`select closed_reason from nights where closed_reason is not null`)
+        .then((r) => r.rows);
+      expect(night).toEqual({ closed_reason: text });
+      expect(await everything()).not.toContain(PHONE);
+    },
+  );
+
+  /** ลบลูกค้าชื่อนี้ แล้วคืนโน้ตรายจ่ายที่พิมพ์ไว้ก่อนลบ */
+  async function notesAfterErasing(guestName: string, notes: string[]): Promise<string[]> {
+    const b = await cancelled({ guestName });
+    for (const note of notes) await spend(note);
+    expect((await erase(b.customerId)).status).toBe(200);
+    const { expenses } = await ok('GET', '/money?month=2027-01');
+    return expenses.map((e: { note: string }) => e.note).reverse();
+  }
+
+  test.each(['คุณสมชาย ใจดี', 'คุณ สมชาย ใจดี', 'นายสมชาย  ใจดี', 'พี่สมชาย ใจดี', 'สมชาย ใจดี'])(
+    'ชื่อเต็มที่กรอกว่า "%s" ถูกแทนไม่ว่าในโน้ตจะใช้คำนำหน้าไหน',
+    async (guestName) => {
+      const notes = ['สมชาย ใจดี', 'พี่สมชาย ใจดี', 'คุณสมชาย ใจดี', 'รับ คุณ สมชาย ใจดี'];
+      expect(await notesAfterErasing(guestName, notes)).toEqual([
+        'ลบข้อมูลแล้ว',
+        'พี่ลบข้อมูลแล้ว',
+        'คุณลบข้อมูลแล้ว',
+        'รับ คุณ ลบข้อมูลแล้ว',
+      ]);
+    },
+  );
+
+  test.each([
+    ['นางฟ้า ใจดี', 'ฟ้า ใจดี'],
+    ['ฟ้า ใจดี', 'นางฟ้า ใจดี'],
+    ['น้องนุช ใจดี', 'นุช ใจดี'],
+    ['คุณากร ใจดี', 'ากร ใจดี'],
+    ['นางสาวิตรี ใจดี', 'สาวิตรี ใจดี'],
+  ])('ลบ "%s" แล้วไม่แตะ "%s" เพราะอาจเป็นคนละคน', async (guestName, kept) => {
+    expect(await notesAfterErasing(guestName, [guestName, `คุณ${guestName}`, kept])).toEqual([
+      'ลบข้อมูลแล้ว',
+      'คุณลบข้อมูลแล้ว',
+      kept,
+    ]);
+  });
+
+  test.each([
+    ['คุณสมชาย ใจดี', 'สมชาย  ใจดี'],
+    ['สมชาย ใจดี', 'พี่ สมชาย ใจดี'],
+    ['นางฟ้า ใจดี', 'ฟ้า ใจดี'],
+    ['ฟ้า ใจดี', 'นางฟ้า ใจดี'],
+  ])('ลบ "%s" แต่ลูกค้าอีกคนชื่อ "%s" ข้อความที่พูดถึงไม่ถูกแทน', async (guestName, other) => {
+    await book({ ...OTHER, guestName: other, phone: '0820000001' });
+    const notes = [guestName, other, `คุณ${guestName}`];
+    expect(await notesAfterErasing(guestName, notes)).toEqual(notes);
+  });
 });
 
 describe('เช็กของหลังลบข้อมูลลูกค้า', () => {

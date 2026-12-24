@@ -42,7 +42,23 @@ const FREE_TEXT = [
 
 // ใช้ทั้งใน PostgreSQL (หาแถว) และ JavaScript (แทนข้อความในประวัติ) จึงเขียนเฉพาะแบบที่สองฝั่งเข้าใจตรงกัน
 const LETTER = '[a-zA-Z0-9ก-๙]';
-const TITLE = '(?:คุณ|นาย|นาง|นางสาว|พี่|น้อง)';
+/** คำนำหน้าที่พิมพ์ติดกับชื่อแล้วยังถือว่าเป็นคำนำหน้า */
+const CLEAR_TITLE = '(?:คุณ|นางสาว|นาย|พี่)';
+/** ถ้าพิมพ์ติดกับชื่อจะแยกไม่ออกจากชื่อจริง เช่น "นางฟ้า" "น้องนุช" */
+const UNCLEAR_TITLE = '(?:นาง|น้อง)';
+/** ตัวที่ขึ้นต้นคำได้ กัน "คุณากร" กับ "นายิกา" ถูกมองว่ามีคำนำหน้า */
+const WORD_START = '(?=[a-zA-Zก-ฮเ-ไ])';
+const SPACED_TITLE = `(?:${CLEAR_TITLE}|${UNCLEAR_TITLE})\\s+`;
+const CLEAR_TITLES = new RegExp(`^(?:${SPACED_TITLE}|${CLEAR_TITLE}${WORD_START})+`);
+const ALL_TITLES = new RegExp(
+  `^(?:${SPACED_TITLE}|(?:${CLEAR_TITLE}|${UNCLEAR_TITLE})${WORD_START})+`,
+);
+
+const tidy = (name: string) => name.trim().replace(/\s+/g, ' ');
+/** ชื่อที่ใช้ค้น ตัดเฉพาะคำนำหน้าที่แน่ใจ */
+const withoutTitle = (name: string) => tidy(name).replace(CLEAR_TITLES, '');
+/** ชื่อที่ใช้เทียบว่าอาจเป็นคนเดียวกับลูกค้าอีกคน ตัดทุกคำที่อาจเป็นคำนำหน้า สงสัยไว้ก่อนจะได้ไม่แก้ข้อความของเขา */
+const comparable = (name: string) => tidy(name).replace(ALL_TITLES, '');
 
 /** เบอร์เดียวกันแม้เว้นวรรค มีขีด หรือขึ้นต้นด้วย +66 */
 function phonePattern(phone: string): string {
@@ -57,15 +73,17 @@ function phonePattern(phone: string): string {
  * เลือกปล่อยไว้ให้คนตรวจเอง ดีกว่าแก้ข้อความของคนอื่นแล้วเอากลับมาไม่ได้
  */
 function namePattern(name: string): string {
-  const words = name
-    .trim()
-    .split(/\s+/)
-    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return `(?:(?<!${LETTER})|(?<=${TITLE}))${words.join('\\s+')}(?!${LETTER})`;
+  return `(?:(?<!${LETTER})|(?<=${CLEAR_TITLE}))${wordsPattern(name)}(?!${LETTER})`;
 }
 
-/** ชื่อคำเดียว เช่น "น้ำ" ไม่ค้น เพราะจะไปลบคำธรรมดาในข้อความอื่น */
-const isFullName = (name: string) => /\S\s+\S/.test(name);
+const wordsPattern = (name: string) =>
+  name
+    .split(' ')
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('\\s+');
+
+/** ชื่อคำเดียว เช่น "น้ำ" ไม่ค้น เพราะจะไปลบคำธรรมดาในข้อความอื่น ต้องตัดคำนำหน้าก่อน "คุณ แดง" ไม่ใช่ชื่อเต็ม */
+const isFullName = (name: string) => name.includes(' ');
 
 /**
  * ลบทุกอย่างที่บอกได้ว่าลูกค้าเป็นใคร แต่เก็บวันที่ ที่พัก และยอดเงินไว้ รายรับทุกเดือนจึงเท่าเดิม
@@ -121,7 +139,9 @@ export async function eraseCustomer({ db, user, now }: Context, id: number, phon
             ...own.map((b) => b.guestName),
             ...logs.flatMap((l) => textsIn(l.detail.guestName)),
             ...past.names,
-          ].filter(isFullName),
+          ]
+            .map(withoutTitle)
+            .filter(isFullName),
         }),
       );
     },
@@ -264,25 +284,26 @@ async function notUsedByOthers(
   id: number,
   { names, phones }: { names: string[]; phones: string[] },
 ): Promise<string> {
+  // ให้ฐานข้อมูลคัดเฉพาะชื่อที่ลงท้ายเหมือนกันมาก่อน แล้วค่อยตัดคำนำหน้าเทียบกัน
+  const endings = sql.param(names.map((name) => `${wordsPattern(comparable(name))}\\s*$`));
   const others = await tx
     .select({ name: customers.name, phone: customers.phone })
     .from(customers)
     .where(
       and(
         ne(customers.id, id),
-        or(inArray(customers.name, names), inArray(customers.phone, phones)),
+        or(sql`${customers.name} ~ any(${endings}::text[])`, inArray(customers.phone, phones)),
       ),
     );
   const guests = await tx
     .select({ name: bookings.guestName })
     .from(bookings)
-    .where(and(ne(bookings.customerId, id), inArray(bookings.guestName, names)));
-  const taken = new Set([
-    ...others.flatMap((c) => [c.name, c.phone]),
-    ...guests.map((b) => b.name),
-  ]);
-  const free = (list: string[]) => [...new Set(list)].filter((text) => !taken.has(text));
-  return [...free(phones).map(phonePattern), ...free(names).map(namePattern)].join('|');
+    .where(and(ne(bookings.customerId, id), sql`${bookings.guestName} ~ any(${endings}::text[])`));
+  const takenPhones = new Set(others.map((c) => c.phone));
+  const takenNames = new Set([...others, ...guests].map((c) => comparable(c.name)));
+  const freePhones = phones.filter((phone) => !takenPhones.has(phone));
+  const freeNames = names.filter((name) => !takenNames.has(comparable(name)));
+  return [...new Set([...freePhones.map(phonePattern), ...freeNames.map(namePattern)])].join('|');
 }
 
 /** แทนเฉพาะค่าที่เป็นข้อความ ชื่อช่อง ตัวเลข และลำดับอยู่เหมือนเดิม */
