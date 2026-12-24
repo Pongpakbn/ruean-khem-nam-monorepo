@@ -4,15 +4,21 @@ import { backup, restore } from '@rkn/db/backup';
 import { backupFolder, whileInUse } from '@rkn/db/backup-files';
 import { ERASED_LIST, readErasedList, writeErasedList } from '@rkn/db/erased-list';
 import { appliedMigration } from '@rkn/db/migrate';
-import { type ErasedEntry, mergeErased } from '@rkn/shared';
+import { type ErasedEntry, mergeErased, TIME_ZONE } from '@rkn/shared';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import type { Db } from './db.ts';
 import { eraseAgain } from './erase-again.ts';
-import { loggedErasures } from './erased-list.ts';
+import { fetchAway, loggedErasures } from './erased-list.ts';
 import { unknownPhones } from './unknown-phone.ts';
 
 export const WITHOUT_LIST = '--no-erased-list';
+
+const dateTime = new Intl.DateTimeFormat('th-TH', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: TIME_ZONE,
+});
 
 async function withDb<T>(url: string, work: (db: Db) => Promise<T>): Promise<T> {
   const pool = new pg.Pool({ connectionString: url, connectionTimeoutMillis: 5_000 });
@@ -50,6 +56,18 @@ export const restoreBackup = (url: string, file: string, withoutList = false) =>
   whileInUse(file, async (): Promise<string[]> => {
     const { lists, damaged } = await findLists(file, withoutList);
     const notes: string[] = [];
+    const remote = process.env.BACKUP_REMOTE;
+    if (remote)
+      try {
+        // รายการในเครื่องอ่านได้แต่อาจเก่า ของนอกบ้านมีรายการที่ส่งไปทันทีที่ลบ
+        const away = await fetchAway(remote);
+        if (away.length > 0) lists.push(away);
+      } catch (error) {
+        console.error('ดึงรายการลบจากนอกบ้านไม่ได้', error);
+        notes.push(
+          `เตือน: ดึงรายการลบจากนอกบ้านไม่ได้ จึงใช้เฉพาะที่มีในเครื่องนี้ ซึ่งอาจเก่าหรือไม่ครบ คนที่ลบไปแล้วอาจกลับมา ดูวันที่ของรายการล่าสุดข้างล่าง แก้การต่อกับที่เก็บนอกบ้านแล้วกู้ใหม่ก่อนเปิดใช้งาน`,
+        );
+      }
     // เครื่องใหม่ที่ยังว่างไม่มีอะไรให้สำรอง
     const inUse = (await appliedMigration(url)) !== null;
     const current = inUse ? await withDb(url, loggedErasures) : [];
@@ -76,6 +94,12 @@ export const restoreBackup = (url: string, file: string, withoutList = false) =>
         const unknown = await unknownPhones(db);
         if (unknown) notes.push(unknown.message);
         entries = mergeErased(entries, logged);
+        const latest = entries.at(-1);
+        notes.push(
+          latest
+            ? `รายการลบล่าสุดที่มีคือ ${dateTime.format(latest.at)} ถ้าเคยลบใครหรือล้างข้อความหลังจากนั้น ต้องลบซ้ำเอง`
+            : 'ไม่มีรายการลบเลย ถ้าเคยลบใคร ต้องลบซ้ำเอง',
+        );
       }),
     );
     for (const path of damaged) {

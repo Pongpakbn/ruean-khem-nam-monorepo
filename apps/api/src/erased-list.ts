@@ -56,9 +56,11 @@ async function save(db: Db, folder: string): Promise<boolean> {
   return true;
 }
 
-/** เครื่องใหม่มีรายการน้อยกว่าของนอกบ้าน ต้องรวมกันก่อน ส่งทับไปเลยรายการเดิมจะหาย */
-async function sendAway(folder: string, remote: string): Promise<boolean> {
-  const at = /[:/]$/.test(remote) ? `${remote}${ERASED_LIST}` : `${remote}/${ERASED_LIST}`;
+const placeOf = (remote: string) =>
+  /[:/]$/.test(remote) ? `${remote}${ERASED_LIST}` : `${remote}/${ERASED_LIST}`;
+
+/** รายการที่เก็บไว้นอกบ้าน ยังไม่เคยส่งไปคืนรายการว่าง */
+export async function fetchAway(remote: string): Promise<ErasedEntry[]> {
   const names = await rclone('lsf', remote, '--files-only', '--include', ERASED_LIST).catch(
     (error) => {
       // rclone ใช้รหัส 3 เมื่อยังไม่มีโฟลเดอร์ปลายทาง
@@ -66,20 +68,24 @@ async function sendAway(folder: string, remote: string): Promise<boolean> {
       throw error;
     },
   );
-  let grew = false;
-  if (names.split('\n').includes(ERASED_LIST)) {
-    const temp = await mkdtemp(join(tmpdir(), 'rkn-erased-'));
-    try {
-      await rclone('copyto', at, join(temp, ERASED_LIST));
-      const saved = (await readErasedList(folder)) ?? [];
-      const all = mergeErased(saved, (await readErasedList(temp)) ?? []);
-      grew = all.length > saved.length;
-      if (grew) await writeErasedList(folder, all);
-    } finally {
-      await rm(temp, { recursive: true, force: true });
-    }
+  if (!names.split('\n').includes(ERASED_LIST)) return [];
+  const temp = await mkdtemp(join(tmpdir(), 'rkn-erased-'));
+  try {
+    await rclone('copyto', placeOf(remote), join(temp, ERASED_LIST));
+    return (await readErasedList(temp)) ?? [];
+  } finally {
+    await rm(temp, { recursive: true, force: true });
   }
-  await rclone('copyto', join(folder, ERASED_LIST), at);
+}
+
+/** เครื่องใหม่มีรายการน้อยกว่าของนอกบ้าน ต้องรวมกันก่อน ส่งทับไปเลยรายการเดิมจะหาย */
+async function sendAway(folder: string, remote: string): Promise<boolean> {
+  const away = await fetchAway(remote);
+  const saved = (await readErasedList(folder)) ?? [];
+  const all = mergeErased(saved, away);
+  const grew = all.length > saved.length;
+  if (grew) await writeErasedList(folder, all);
+  await rclone('copyto', join(folder, ERASED_LIST), placeOf(remote));
   return grew;
 }
 

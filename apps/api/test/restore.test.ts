@@ -439,6 +439,38 @@ describe.skipIf(process.platform === 'win32')('สำเนานอกบ้า
     await vi.waitFor(async () => expect(await readErasedList(backupFolder())).toHaveLength(2));
   });
 
+  test('รายการในเครื่องเก่ากว่าของนอกบ้าน ดึงมารวมก่อนกู้ และบอกวันที่ของรายการล่าสุด', async () => {
+    const away = await fakeRclone();
+    const first = await cancel(await mine());
+    await erase(first.customerId);
+    const old = await readFile(list);
+    at('12:01');
+    const second = await cancel(await mine());
+    const file = await backup(url, 'rkn', folder);
+    at('12:02');
+    await erase(second.customerId);
+    await vi.waitFor(async () => expect(await readErasedList(away)).toHaveLength(2));
+    // เครื่องใหม่ที่เอารายการเก่ามา
+    await getDb().execute(sql`truncate activity_log, nights, bookings, customers cascade`);
+    await writeFile(list, old);
+    const notes = await restoreBackup(url, file);
+    expect(await everything()).not.toContain(NAME);
+    expect(notes.join()).toMatch(/รายการลบล่าสุดที่มีคือ 10 ม\.ค\. 2570 12:02/);
+    expect(await readErasedList(backupFolder())).toHaveLength(2);
+  });
+
+  test('ดึงของนอกบ้านไม่ได้ กู้ต่อแต่เตือนชัดว่ารายการอาจไม่ครบ', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const b = await cancel(await mine());
+    const file = await backup(url, 'rkn', folder);
+    await erase(b.customerId);
+    vi.stubEnv('BACKUP_REMOTE', 'away:');
+    vi.stubEnv('PATH', '');
+    const notes = await restoreBackup(url, file);
+    expect(notes.join()).toMatch(/เตือน.*ดึงรายการลบจากนอกบ้านไม่ได้/);
+    expect((await ok('GET', `/bookings/${b.id}`)).erased).toBe(true);
+  });
+
   test('ส่งไม่ได้ขึ้นเตือน และลองใหม่จนสำเร็จ', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const path = process.env.PATH;
