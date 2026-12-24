@@ -12,6 +12,7 @@ import {
   type Settings,
   STATUS_LABEL,
   shortDate,
+  TEXT_SOURCE_LABEL,
   TIME_ZONE,
   type TodayView,
   WATER_LABEL,
@@ -161,6 +162,7 @@ const ACTION_TEXT: Record<string, string> = {
   void_payment: 'เอารายการเงินออก',
   edit_customer: 'แก้ข้อมูลลูกค้า',
   erase_customer: 'ลบข้อมูลลูกค้าตามที่ขอ',
+  clear_text: 'ล้างข้อความในประวัติ',
   add_expense: 'ลงรายจ่าย',
   edit_expense: 'แก้รายจ่าย',
   remove_expense: 'ลบรายจ่าย',
@@ -238,9 +240,11 @@ function valueText(v: unknown): string {
 const isChange = (v: unknown): v is { from: unknown; to: unknown } =>
   typeof v === 'object' && v !== null && 'from' in v && 'to' in v;
 
+export const actionTitle = (action: string) => ACTION_TEXT[action] ?? action;
+
 export function describeActivity(a: Activity): { title: string; detail: string } {
   const d = a.detail;
-  const title = ACTION_TEXT[a.action] ?? a.action;
+  const title = actionTitle(a.action);
   const changes = Object.entries(d)
     .filter(([, v]) => isChange(v))
     .map(([k, v]) => {
@@ -258,6 +262,7 @@ export function describeActivity(a: Activity): { title: string; detail: string }
     labelIn(WATER_LABEL, d.level),
     labelIn(EXPENSE_LABEL, d.category),
     labelIn(PAYMENT_LABEL, d.kind),
+    labelIn(TEXT_SOURCE_LABEL, d.source),
   ])
     if (text) parts.push(text);
   if (typeof d.amount === 'number') parts.push(baht(d.amount));

@@ -1,6 +1,7 @@
 export * from './api.ts';
 export * from './assets.ts';
 export * from './booking.ts';
+export * from './clear-text.ts';
 export * from './customers.ts';
 export * from './dates.ts';
 export * from './money.ts';

@@ -11,6 +11,7 @@ import {
   bookingActionSchema,
   bookingFilterSchema,
   checkSchema,
+  clearTextSchema,
   closureSchema,
   customerEditSchema,
   dateSchema,
@@ -59,6 +60,7 @@ import {
   selectBookings,
 } from './bookings.ts';
 import { adminCalendar, closeDays, listHolidays, openDays } from './calendar.ts';
+import { clearText, listTexts } from './clear-text.ts';
 import { context } from './context.ts';
 import { editCustomer, getCustomer, listCustomers } from './customers.ts';
 import { expireHolds, getDb, loadSettings, logActivity, runBatch } from './db.ts';
@@ -280,6 +282,16 @@ export const adminApi = new Hono<AdminEnv>()
       return c.json({ ok: true });
     },
   )
+
+  .get(
+    '/texts',
+    valid('query', z.object({ q: z.string().trim().max(100).optional() })),
+    async (c) => c.json(await listTexts(getDb(), c.req.valid('query').q)),
+  )
+  .post('/texts/clear', valid('json', clearTextSchema), async (c) => {
+    await clearText(context(c), c.req.valid('json'));
+    return c.json({ ok: true });
+  })
 
   .get('/money', valid('query', z.object({ month: monthSchema })), async (c) =>
     c.json(await getMoney(context(c), c.req.valid('query').month)),

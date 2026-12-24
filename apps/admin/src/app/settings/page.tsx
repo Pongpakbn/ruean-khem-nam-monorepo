@@ -557,7 +557,10 @@ function RecentHistory() {
   return (
     <SectionCard title="ประวัติการแก้ล่าสุด">
       {activity.data ? (
-        <History activity={activity.data} limit={10} withBooking />
+        <>
+          <History activity={activity.data} limit={10} withBooking />
+          <TextLink href="/history">ล้างข้อความในประวัติ</TextLink>
+        </>
       ) : (
         <Waiting error={activity.error} retry={() => void activity.refetch()} />
       )}

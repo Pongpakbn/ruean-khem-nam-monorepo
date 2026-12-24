@@ -11,6 +11,7 @@ import { ERASED_NAME, eraseBlocker, type eraseCustomerSchema, type OldCustomer }
 import { and, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { selectBookings } from './bookings.ts';
+import { withoutNotes } from './clear-text.ts';
 import type { Context } from './context.ts';
 import {
   type CustomerEditLog,
@@ -267,8 +268,7 @@ async function eraseBookings(tx: Transaction, bookingIds: string[], now: number)
   await tx
     .update(itemChecks)
     .set({
-      issues: sql`coalesce((select jsonb_agg(issue || '{"note": ""}')
-        from jsonb_array_elements(${itemChecks.issues}) issue), '[]')`,
+      issues: withoutNotes,
     })
     .where(inArray(itemChecks.bookingId, bookingIds));
   await tx

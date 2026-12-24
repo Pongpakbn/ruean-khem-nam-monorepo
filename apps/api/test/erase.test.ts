@@ -606,6 +606,20 @@ describe('เบอร์เดิมมีคนอื่นมาจองต�
     expect(await everything()).not.toContain(NAME);
   });
 
+  test('ลบ ก แล้วลบคนใหม่ต่อ ข้อความอื่นไม่เพี้ยน แม้เบอร์ในประวัติถูกแทนไปแล้ว', async () => {
+    const { a, b, oldId } = await handedOver();
+    at('2027-01-10T12:05:00+07:00');
+    await put(oldId, { name: 'บี มาใหม่', phone: '0820000002' });
+    const [{ suggested }] = await old(a.customerId);
+    const keep = [{ id: oldId, same: false, ...suggested }];
+    expect((await erase(a.customerId, PHONE, keep)).status).toBe(200);
+    expect(await everything()).not.toContain(OLD_PHONE);
+    await mustAct(b, 'cancel', { by: 'guest' });
+    await spend('ค่าน้ำแข็ง');
+    expect((await erase(oldId, '0820000002')).status).toBe(200);
+    expect((await ok('GET', '/money?month=2027-01')).expenses[0].note).toBe('ค่าน้ำแข็ง');
+  });
+
   test('คนเดียวกัน: ลบทั้งสองรายชื่อ และติดการจองที่ยังไม่จบของรายชื่อเดิมด้วย', async () => {
     const { a, b, oldId } = await handedOver();
     const same = [{ id: oldId, same: true }];

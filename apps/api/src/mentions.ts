@@ -106,7 +106,8 @@ export async function eraseMentions(
   { names, phones }: { names: string[]; phones: string[] },
 ) {
   const pattern = await notUsedByOthers(tx, {
-    phones,
+    // ช่องเบอร์ในประวัติอาจถูกแทนด้วยข้อความไปแล้ว ถ้าไม่มีตัวเลข รูปแบบที่ได้จะไปตรงกับทุกข้อความ
+    phones: phones.filter((phone) => phone.replace(/\D/g, '').length >= 9),
     names: names.map(withoutTitle).filter(isFullName),
   });
   if (!pattern) return;

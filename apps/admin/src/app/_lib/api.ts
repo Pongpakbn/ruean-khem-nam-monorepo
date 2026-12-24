@@ -6,6 +6,7 @@ import type {
   BookingView,
   BotCheckState,
   CheckInput,
+  ClearText,
   Customer,
   CustomerDetail,
   CustomerEdit,
@@ -24,6 +25,7 @@ import type {
   RepairInput,
   Settings,
   SitePhoto,
+  TextList,
   TodayView,
   WaterInput,
 } from '@rkn/shared';
@@ -73,6 +75,14 @@ export const useHolidays = (from: string, to: string) =>
 export const useActivity = () =>
   useQuery({ queryKey: ['activity'], queryFn: () => request<Activity[]>('GET', '/activity') });
 
+/** ข้อความที่พิมพ์เองและไม่มีหน้าจอให้แก้แล้ว */
+export const useTexts = (q = '') =>
+  useQuery({
+    queryKey: ['texts', q],
+    queryFn: () => request<TextList>('GET', `/texts?${query(q ? { q } : {})}`),
+    placeholderData: (previous) => previous,
+  });
+
 /** ทุกการแก้กระทบหลายหน้า (ปฏิทิน รายการ ประวัติ) จึงโหลดใหม่ทั้งหมด ข้อมูลมีน้อย */
 const refresh = (client: QueryClient) => client.invalidateQueries();
 
@@ -91,6 +101,8 @@ export const useBookingAction = (id: string) =>
   useSave((input: BookingActionRequest) =>
     request<BookingDetail>('POST', `/bookings/${id}/actions`, input),
   );
+export const useClearText = () =>
+  useSave((input: ClearText) => request('POST', '/texts/clear', input));
 export const useCloseDays = () =>
   useSave((input: { from: string; to: string; reason: string }) =>
     request('POST', '/closures', input),
