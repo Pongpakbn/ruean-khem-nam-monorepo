@@ -88,7 +88,7 @@ export function NightDialog({
             <Button variant="secondary">ดูวันอื่น</Button>
           </ModalClose>
           <Button asChild>
-            <Link href={bookingHref(night, nights)}>จองคืนนี้</Link>
+            <Link href={bookingHref(night, nights)}>จองวันที่เลือก</Link>
           </Button>
         </ModalFooter>
       </ModalContent>
