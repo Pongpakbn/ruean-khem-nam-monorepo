@@ -14,8 +14,6 @@ import {
   shortDate,
   TEXT_SOURCE_LABEL,
   TIME_ZONE,
-  type TodayView,
-  WATER_LABEL,
 } from '@rkn/shared';
 import { useEffect, useState } from 'react';
 
@@ -33,6 +31,8 @@ export const longDate = dateFormat({
 });
 export const shortMonth = dateFormat({ month: 'short' });
 export const monthName = dateFormat({ month: 'long', year: 'numeric' });
+/** ชื่อเดือนอย่างเดียว ใช้คู่กับช่องเลือกปี */
+export const monthOnly = dateFormat({ month: 'long' });
 
 const clock = new Intl.DateTimeFormat('th-TH', {
   timeZone: TIME_ZONE,
@@ -119,16 +119,8 @@ export function guestMessage(b: BookingView, s: Settings): string {
   ].join('\n');
 }
 
-const DAY = 86_400_000;
-
-/** ข้อความเตือนก่อนวันเข้าพัก สภาพน้ำเปลี่ยนเร็ว จึงใส่เฉพาะที่อัปเดตใน 1 วัน */
-export function reminderMessage(
-  b: BookingView,
-  s: Settings,
-  water: TodayView['water'],
-  now: number,
-): string {
-  const fresh = water && now - water.at < DAY ? water : null;
+/** ข้อความเตือนก่อนวันเข้าพัก */
+export function reminderMessage(b: BookingView, s: Settings): string {
   return [
     'เรือนเข็มน้ำ แจ้งเตือนก่อนเข้าพัก',
     `ชื่อ ${b.guestName}`,
@@ -136,11 +128,6 @@ export function reminderMessage(
     `ออก ${longDate(b.checkOut)} (${nightsText(b.checkIn, b.checkOut)})`,
     describeStay(b),
     b.balance > 0 ? `ชำระวันเข้าพัก ${baht(b.balance)}` : 'ชำระครบแล้ว',
-    ...(fresh
-      ? [
-          `สภาพน้ำ ${WATER_LABEL[fresh.level]}${fresh.note ? ` ${fresh.note}` : ''} (${dateTime(fresh.at)})`,
-        ]
-      : []),
     ...(s.siteMap ? [`แผนที่ ${s.siteMap}`] : []),
     ...(s.sitePhone ? [`ติดต่อ ${s.sitePhone}`] : []),
   ].join('\n');
@@ -169,6 +156,7 @@ const ACTION_TEXT: Record<string, string> = {
   remove_slip: 'เอารูปสลิปออก',
   reject_slip: 'สลิปไม่ถูก ให้โอนใหม่',
   dismiss_slip: 'ตรวจสลิปที่แนบช้าแล้ว ไม่พบเงิน',
+  no_transfer: 'เช็กแล้ว ลูกค้าไม่ได้โอน',
   receive_payment: 'รับเงิน',
   pay_refund: 'คืนเงินแล้ว',
   write_off: 'ยกยอดค้าง',
@@ -177,7 +165,7 @@ const ACTION_TEXT: Record<string, string> = {
   void_payment: 'เอารายการเงินออก',
   edit_customer: 'แก้ข้อมูลลูกค้า',
   erase_customer: 'ลบข้อมูลลูกค้าตามที่ขอ',
-  clear_text: 'ล้างข้อความในประวัติ',
+  clear_text: 'ล้างข้อความในบันทึก',
   add_expense: 'ลงรายจ่าย',
   edit_expense: 'แก้รายจ่าย',
   remove_expense: 'ลบรายจ่าย',
@@ -258,6 +246,46 @@ const isChange = (v: unknown): v is { from: unknown; to: unknown } =>
 
 export const actionTitle = (action: string) => ACTION_TEXT[action] ?? action;
 
+export type ActivityGroup = 'การจอง' | 'สลิป' | 'การเงิน' | 'ปฏิทิน' | 'ทั่วไป';
+const GROUP_ACTIONS: Record<Exclude<ActivityGroup, 'การจอง' | 'ทั่วไป'>, string[]> = {
+  สลิป: ['attach_slip', 'remove_slip', 'reject_slip', 'dismiss_slip'],
+  การเงิน: [
+    'receive_deposit',
+    'receive_late',
+    'receive_payment',
+    'pay_refund',
+    'write_off',
+    'undo_write_off',
+    'reduce_write_off',
+    'void_payment',
+    'add_expense',
+    'edit_expense',
+    'remove_expense',
+  ],
+  ปฏิทิน: ['close_days', 'open_days', 'set_holiday', 'remove_holiday'],
+};
+const BOOKING_WORK = [
+  'create',
+  'edit',
+  'move',
+  'expire',
+  'waive_deposit',
+  'extend_hold',
+  'check_in',
+  'check_out',
+  'cancel',
+  'no_show',
+  'restore',
+  'no_transfer',
+];
+
+/** หมวดของรายการในบันทึก ไว้กวาดตาหาเรื่องที่สนใจ */
+export function activityGroup(action: string): ActivityGroup {
+  if (BOOKING_WORK.includes(action)) return 'การจอง';
+  const found = Object.entries(GROUP_ACTIONS).find(([, actions]) => actions.includes(action));
+  return (found?.[0] as ActivityGroup | undefined) ?? 'ทั่วไป';
+}
+
 export function describeActivity(a: Activity): { title: string; detail: string } {
   const d = a.detail;
   const title = actionTitle(a.action);
@@ -275,7 +303,6 @@ export function describeActivity(a: Activity): { title: string; detail: string }
   if (typeof d.name === 'string') parts.push(d.name);
   if (typeof d.count === 'number') parts.push(`จำนวน ${d.count}`);
   for (const text of [
-    labelIn(WATER_LABEL, d.level),
     labelIn(EXPENSE_LABEL, d.category),
     labelIn(PAYMENT_LABEL, d.kind),
     labelIn(TEXT_SOURCE_LABEL, d.source),

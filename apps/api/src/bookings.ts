@@ -26,6 +26,8 @@ import {
   hasLateMoney,
   hasLateSlip,
   holdUntil,
+  isAutoBooked,
+  isUncheckedLapse,
   LATE_SLIP,
   MAX_SLIPS,
   type NewBooking,
@@ -184,8 +186,7 @@ function checkCapacity(stay: Stay, settings: Settings) {
     });
 }
 
-const pastCheckIn = (message = 'วันเข้าพักผ่านไปแล้ว') =>
-  new AppError('invalid', message, { field: 'checkIn' });
+const pastCheckIn = () => new AppError('invalid', 'วันเข้าพักผ่านไปแล้ว', { field: 'checkIn' });
 
 function checkTotal(total: number) {
   if (total < 0) throw new AppError('invalid', 'ลดเกินยอดรวม', { field: 'adjustment' });
@@ -236,9 +237,7 @@ const webRoom =
 export async function createBooking(ctx: Context, input: NewBooking, web?: FromWeb) {
   const { db, user, now } = ctx;
   const today = todayInThailand(now);
-  // ลงแขกที่พักอยู่แล้วหรือรายการเก่าจากสมุดได้ แต่กันวันรอโอนย้อนหลังไม่มีความหมาย
-  if (input.checkIn < today && !input.waiveDeposit)
-    throw pastCheckIn('วันเข้าพักผ่านไปแล้ว ลงย้อนหลังได้เฉพาะแบบไม่ต้องมัดจำ');
+  if (input.checkIn < today) throw pastCheckIn();
   const [settings, holidays] = await Promise.all([
     loadSettings(db),
     loadHolidays(db, input.checkIn, input.checkOut),
@@ -567,13 +566,26 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       break;
     }
     case 'reject_slip':
-      values = { status: 'pending_deposit', holdExpiresAt: newHold() };
+      if (b.status === 'confirmed') {
+        if (!isAutoBooked(b))
+          throw new AppError('not_allowed', 'รายการนี้ที่บ้านยืนยันเองแล้ว ให้เอามัดจำออกจากรายการเงินแทน');
+        // เงินที่ระบบลงไว้ตอนยืนยันเองไม่ได้เข้าจริง เอาออกด้วย รายรับจะได้ไม่เกิน
+        extra.push(
+          db.delete(payments).where(and(eq(payments.bookingId, id), eq(payments.kind, 'deposit'))),
+        );
+        detail.amount = b.paid;
+      }
+      values = { status: 'pending_deposit', depositPaid: 0, holdExpiresAt: newHold() };
       extra.push(...rejectSlips(db, id));
       break;
     case 'dismiss_slip':
       // ตรวจแล้วไม่พบเงิน แนบมาอีกจะไม่ได้วันคืนเอง
       values = { expiredAt: null };
       extra.push(...rejectSlips(db, id));
+      break;
+    case 'no_transfer':
+      if (!isUncheckedLapse(b)) throw new AppError('not_allowed', 'รายการนี้เช็กเรื่องโอนไปแล้ว');
+      values = { expiredAt: null };
       break;
     case 'waive_deposit':
       values = { status: 'confirmed', depositWaived: true, deposit: 0, holdExpiresAt: null };
@@ -759,7 +771,10 @@ export const canRetake = (
 export const guestCanAttach = (status: BookingRow['status'], slips: number): boolean =>
   [...OPEN, 'expired'].includes(status) && slips < MAX_SLIPS;
 
-/** แนบสลิปแล้วหยุดนับเวลาโอน รอเราตรวจ byGuest คือลูกค้าแนบเองจากเว็บ */
+/**
+ * แนบสลิปแล้วหยุดนับเวลาโอน พบ QR สลิปที่ไม่เคยใช้ถือว่าจองสำเร็จและลงมัดจำให้เลย
+ * นอกนั้นรอเราตรวจ byGuest คือลูกค้าแนบเองจากเว็บ
+ */
 export async function attachSlip(ctx: Context, id: string, image: Image, byGuest = false) {
   const { db, user, now } = ctx;
   const b = await loadToChange(ctx, id);
@@ -777,6 +792,28 @@ export async function attachSlip(ctx: Context, id: string, image: Image, byGuest
   if (byGuest && check === 'reused')
     throw new AppError('not_allowed', 'สลิปนี้ใช้กับการจองอื่นแล้ว แนบใบอื่นหรือโทรหาเรา');
 
+  const autoDeposit = () => {
+    if (b.deposit === 0) return [];
+    const paid = { amount: b.deposit, method: 'transfer' as const };
+    return [
+      db.insert(payments).values({
+        bookingId: id,
+        kind: 'deposit',
+        ...paid,
+        paidOn: todayInThailand(now),
+        createdAt: now,
+        createdBy: user,
+      }),
+      logActivity(db, {
+        at: now,
+        actor: user,
+        action: 'receive_deposit',
+        bookingId: id,
+        detail: paid,
+      }),
+    ];
+  };
+
   const save = (values: Parameters<typeof updateBooking>[3], retake: string[] = [], room?: Guard) =>
     runBatch(
       db,
@@ -785,6 +822,7 @@ export async function attachSlip(ctx: Context, id: string, image: Image, byGuest
         ...(room ? [room] : []),
         updateBooking(ctx, id, b.version, values),
         ...(retake.length > 0 ? [takeNights(id, retake)] : []),
+        ...(values.status === 'confirmed' ? autoDeposit() : []),
         insertFile(ctx, {
           id: crypto.randomUUID(),
           kind: 'slip',
@@ -813,14 +851,25 @@ export async function attachSlip(ctx: Context, id: string, image: Image, byGuest
       retake,
     );
 
-  const waiting = { status: 'pending_review', holdExpiresAt: null, slipAt: now } as const;
+  // พบ QR ไม่ได้แปลว่าเงินเข้าจริง slipAt ที่ค้างไว้ทำให้ที่บ้านยังแจ้งปัญหาสลิปได้
+  const accepted =
+    check === 'found'
+      ? ({
+          status: 'confirmed',
+          depositPaid: b.deposit,
+          holdExpiresAt: null,
+          slipAt: now,
+        } as const)
+      : ({ status: 'pending_review', holdExpiresAt: null, slipAt: now } as const);
   /** หมดเวลาแล้ว ได้วันเดิมคืนถ้ายังว่างและไม่ช้าเกินไป ไม่ได้ก็เก็บสลิปไว้ให้ที่บ้านติดต่อกลับ */
   const saveLate = async () => {
     const keep = { slipAt: b.slipAt ?? now };
     if (!canRetake(b, now)) return save(keep);
     const { webOpenMax } = await loadSettings(db);
+    // จองสำเร็จแล้วไม่นับเป็นรายการค้าง จึงไม่ต้องติดเพดาน
+    const room = accepted.status === 'confirmed' ? undefined : webRoom(b.phone, webOpenMax);
     try {
-      await save(waiting, nightsOf(b.checkIn, b.checkOut), webRoom(b.phone, webOpenMax));
+      await save(accepted, nightsOf(b.checkIn, b.checkOut), room);
     } catch (error) {
       const lost = error instanceof AppError && ['night_taken', 'limited'].includes(error.code);
       if (!lost) throw error;
@@ -828,7 +877,8 @@ export async function attachSlip(ctx: Context, id: string, image: Image, byGuest
     }
   };
 
-  if (b.status === 'pending_deposit') await save(waiting);
+  if (b.status === 'pending_deposit' || (b.status === 'pending_review' && check === 'found'))
+    await save(accepted);
   else if (byGuest && b.status === 'expired') await saveLate();
   else await save({});
   return getBooking(ctx, id);

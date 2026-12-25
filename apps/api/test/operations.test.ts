@@ -309,6 +309,37 @@ describe('เงิน', () => {
       expect(await mustAct(b, 'restore')).toMatchObject({ status: 'pending_deposit' });
     });
 
+    test('เลยเวลาแล้วเตือนจนกว่าจะเช็ก กดไม่ได้โอนแล้วเงียบ แต่เงินเข้าทีหลังยังรับได้', async () => {
+      const lapsed = async () =>
+        (await ok('GET', '/today')).lapsed.map((x: { id: string }) => x.id);
+      const b = await book();
+      expect(await lapsed()).toEqual([]);
+      expect((await act(b, 'no_transfer')).status).toBe(409);
+      at('2027-01-10T15:00:00+07:00');
+      expect(await lapsed()).toEqual([b.id]);
+      expect(await unavailable()).toEqual([]);
+      // เลยวันเข้าพักไปแล้วก็ยังต้องเช็ก ถ้าโอนมาจริงต้องคืนเงิน
+      at('2027-02-10T12:00:00+07:00');
+      expect(await lapsed()).toEqual([b.id]);
+      const checked = await mustAct(await ok('GET', `/bookings/${b.id}`), 'no_transfer');
+      expect(checked).toMatchObject({ status: 'expired', paid: 0 });
+      expect(checked.activity[0]).toMatchObject({ action: 'no_transfer', actor: 'a@example.com' });
+      expect(await lapsed()).toEqual([]);
+      expect((await act(checked, 'no_transfer')).status).toBe(409);
+      expect(await mustAct(checked, 'receive_late', { amount: 500 })).toMatchObject({ paid: 500 });
+    });
+
+    test('รับเงินที่โอนช้าหรือนำกลับมาแล้ว ไม่เตือนให้เช็กอีก', async () => {
+      await lateBooking();
+      expect((await ok('GET', '/today')).lapsed).toEqual([]);
+      const other = await book({ phone: '0899999999' });
+      at('2027-01-10T18:30:00+07:00');
+      const expired = await ok('GET', `/bookings/${other.id}`);
+      expect((await ok('GET', '/today')).lapsed).toMatchObject([{ id: other.id }]);
+      await mustAct(expired, 'restore');
+      expect((await ok('GET', '/today')).lapsed).toEqual([]);
+    });
+
     test('กดบันทึกพร้อมกัน เงินเข้าครั้งเดียว', async () => {
       const b = await book();
       at('2027-01-10T15:00:00+07:00');
@@ -653,12 +684,11 @@ describe('วันนี้และ LINE', () => {
     at('2027-01-12T12:00:00+07:00');
     await confirmed({ checkIn: '2027-01-12', checkOut: '2027-01-13' });
     await confirmed({ checkIn: '2027-01-13', checkOut: '2027-01-14' });
-    await ok('POST', '/water', { level: 'strong', note: 'ฝนตกบนเขา' });
     const t = await ok('GET', '/today');
     expect([t.arriving, t.tomorrow, t.unpaid, t.leaving].map((l) => l.length)).toEqual([
       1, 1, 1, 0,
     ]);
-    expect(t).toMatchObject({ water: { level: 'strong' }, missingBill: false });
+    expect(t).toMatchObject({ missingBill: false });
     at('2027-02-20T12:00:00+07:00');
     const later = await ok('GET', '/today');
     expect(later).toMatchObject({ missingBill: true, arriving: [] });
@@ -722,6 +752,20 @@ describe('วันนี้และ LINE', () => {
     expect(line.sent).toHaveLength(1);
   });
 
+  test('LINE: สรุปเช้าเตือนรายการที่เลยเวลาโอน จนกว่าจะเช็กเงิน', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
+    vi.stubEnv('LINE_TO', 'U1');
+    const { id } = await book();
+    at('2027-01-11T07:05:00+07:00');
+    await runJobs(Date.now());
+    expect(line.sent).toHaveLength(1);
+    expect(line.sent[0]?.text).toContain('เลยเวลาโอน เช็กว่าเงินเข้าหรือยัง: ลูกค้า ก มัดจำ 500 บาท');
+    await mustAct(await ok('GET', `/bookings/${id}`), 'no_transfer');
+    at('2027-01-12T07:05:00+07:00');
+    await runJobs(Date.now());
+    expect(line.sent).toHaveLength(1);
+  });
+
   test('LINE: สรุปเช้าเตือนสลิปที่ยังไม่ได้ตรวจทุกวัน จนกว่าจะตรวจ', async () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
     vi.stubEnv('LINE_TO', 'U1');
@@ -749,5 +793,16 @@ describe('วันนี้และ LINE', () => {
     await ok('GET', '/bookings');
     expect(await ok('GET', '/people')).toMatchObject([{ actor: 'a@example.com' }]);
     expect((await admin('POST', '/bookings', booking())).status).toBe(201);
+  });
+
+  test('บันทึกการใช้งานเลือกดูเป็นปีหรือเดือน ตัดตามเวลาไทย', async () => {
+    at('2026-12-31T23:30:00+07:00');
+    await ok('PATCH', '/settings', { cabinPrice: 1100 });
+    at('2027-01-01T00:30:00+07:00');
+    await ok('PATCH', '/settings', { cabinPrice: 1200 });
+    expect(await ok('GET', '/activity/months')).toEqual(['2027-01', '2026-12']);
+    expect(await ok('GET', '/activity?year=2026')).toHaveLength(1);
+    expect(await ok('GET', '/activity?year=2027')).toHaveLength(1);
+    expect((await admin('GET', '/activity?year=abc')).status).toBe(400);
   });
 });

@@ -20,6 +20,7 @@ import type {
   MoneyView,
   NewBooking,
   OldCustomer,
+  PaymentMethod,
   Person,
   Repair,
   RepairInput,
@@ -27,7 +28,6 @@ import type {
   SitePhoto,
   TextList,
   TodayView,
-  WaterInput,
 } from '@rkn/shared';
 import { ApiError, messageOf, request } from '@rkn/shared/client';
 import { shrink } from '@rkn/shared/image';
@@ -72,8 +72,18 @@ export const useHolidays = (from: string, to: string) =>
     queryFn: () => request<Holiday[]>('GET', `/holidays?${query({ from, to })}`),
   });
 
-export const useActivity = () =>
-  useQuery({ queryKey: ['activity'], queryFn: () => request<Activity[]>('GET', '/activity') });
+/** บันทึกทั้งปีมีหลายพันรายการได้ จึงไม่ดึงซ้ำทุก 30 วินาทีเหมือนข้อมูลอื่น */
+export const useActivity = (year: number) =>
+  useQuery({
+    queryKey: ['activity', year],
+    queryFn: () => request<Activity[]>('GET', `/activity?year=${year}`),
+    refetchInterval: false,
+  });
+export const useActivityMonths = () =>
+  useQuery({
+    queryKey: ['activity-months'],
+    queryFn: () => request<string[]>('GET', '/activity/months'),
+  });
 
 /** ข้อความที่พิมพ์เองและไม่มีหน้าจอให้แก้แล้ว */
 export const useTexts = (q = '') =>
@@ -101,6 +111,28 @@ export const useBookingAction = (id: string) =>
   useSave((input: BookingActionRequest) =>
     request<BookingDetail>('POST', `/bookings/${id}/actions`, input),
   );
+/** ลงมัดจำของรายการที่เพิ่งสร้าง แล้วแนบสลิปถ้าเลือกรูปไว้ */
+export const useRecordDeposit = () =>
+  useSave(
+    async ({
+      booking: { id, version },
+      method,
+      slip,
+    }: {
+      booking: BookingDetail;
+      method: PaymentMethod;
+      slip: File | null;
+    }) => {
+      const saved = await request<BookingDetail>('POST', `/bookings/${id}/actions`, {
+        action: 'receive_deposit',
+        version,
+        method,
+      });
+      return slip
+        ? request<BookingDetail>('POST', `/bookings/${id}/slips`, await shrink(slip))
+        : saved;
+    },
+  );
 /** listed เป็น false คือลบแล้ว แต่ยังจดรายการไว้ลบซ้ำหลังกู้ไม่ได้ */
 type Listed = { listed: boolean };
 export const useClearText = () =>
@@ -119,8 +151,6 @@ export const useRemoveHoliday = () =>
 
 export const useToday = () =>
   useQuery({ queryKey: ['today'], queryFn: () => request<TodayView>('GET', '/today') });
-export const useReportWater = () =>
-  useSave((input: WaterInput) => request('POST', '/water', input));
 
 export const fileUrl = (id: string) => `/api/files/${id}`;
 export const useUpload = () =>

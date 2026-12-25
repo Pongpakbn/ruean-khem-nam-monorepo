@@ -1,9 +1,10 @@
 'use client';
 
-import { Field, Input } from '@pongpakbn/ui';
+import { Alert, Field, Input } from '@pongpakbn/ui';
 import {
   type BookingActionRequest,
   type BookingDetail,
+  isAutoBooked,
   METHOD_LABEL,
   PAYMENT_LABEL,
   type PaymentMethod,
@@ -249,9 +250,20 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
               ['us', 'น้ำหลากหรือเราปิด'],
             ]}
           />
+          {/* ยังไม่กดรับมัดจำ ระบบจึงไม่รู้ว่ามีเงินต้องคืน ยกเลิกเลยแล้วเงินลูกค้าจะเงียบหาย */}
+          {b.status === 'pending_review' && (
+            <Alert tone="warning" title="ลูกค้าส่งสลิปมาแล้ว เช็กยอดเข้าบัญชีก่อน">
+              ถ้าเงินเข้าแล้ว ให้กดรับมัดจำก่อน แล้วค่อยยกเลิก ระบบจะคิดยอดที่ต้องคืนให้
+            </Alert>
+          )}
+          {isAutoBooked(b) && (
+            <Alert tone="warning" title="ระบบยืนยันจากสลิปให้เอง เช็กยอดเข้าบัญชีก่อน">
+              ถ้าไม่มีเงินเข้า ให้กด “แจ้งปัญหาสลิป” แทนการยกเลิก ไม่อย่างนั้นจะมียอดให้คืนทั้งที่ไม่ได้รับ
+            </Alert>
+          )}
           <p>
             {b.paid === 0 ? (
-              'ยังไม่ได้รับเงิน ไม่มียอดต้องคืน'
+              'ยังไม่ได้บันทึกว่ารับเงิน จึงไม่มียอดต้องคืน'
             ) : refund > 0 ? (
               <>
                 ต้องคืนเงิน <b>{baht(refund)}</b>

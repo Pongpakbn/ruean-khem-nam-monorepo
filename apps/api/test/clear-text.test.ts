@@ -1,3 +1,4 @@
+import { activityLog, waterReports } from '@rkn/db/schema';
 import { sql } from 'drizzle-orm';
 import { expect, test, vi } from 'vitest';
 import { adminApi } from '../src/admin.ts';
@@ -52,12 +53,20 @@ test('ล้างประวัติรายจ่ายทีละรา�
 });
 
 test('โน้ตสภาพน้ำแสดงครั้งเดียว ล้างแล้วหายทั้งจากสภาพน้ำและประวัติ', async () => {
-  await ok('POST', '/water', { level: 'murky', note: 'พี่แดงบอกว่าขุ่น' });
+  // หน้าจอบันทึกสภาพน้ำเอาออกแล้ว แต่ข้อความเก่าในฐานข้อมูลยังต้องลบได้ จึงใส่ตรงเหมือนที่เคยบันทึก
+  const at = Date.now();
+  const old = { level: 'murky' as const, note: 'พี่แดงบอกว่าขุ่น' };
+  await getDb()
+    .insert(waterReports)
+    .values({ ...old, at, actor: 'a@example.com' });
+  await getDb()
+    .insert(activityLog)
+    .values({ at, actor: 'a@example.com', action: 'water', detail: old });
   const row = only(await list('แดง'));
   expect(row.source).toBe('water');
   expect((await clear(row)).status).toBe(200);
   expect(`${await dump('water_reports')}${await dump('activity_log')}`).not.toContain('แดง');
-  expect((await ok('GET', '/today')).water).toMatchObject({ level: 'murky', note: '' });
+  expect(await dump('water_reports')).toContain('murky');
 });
 
 test('ล้างโน้ตของการจองที่จบแล้ว งานซ่อมที่เสร็จ และของที่เอาออก แต่ที่ยังแก้ได้ไม่ขึ้น', async () => {

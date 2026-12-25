@@ -5,8 +5,8 @@ export interface ValueColumn<T> {
   /** ข้อความที่ใช้กรอง ไม่ใส่คือใช้ value */
   text?: (row: T) => string;
 }
-/** ข้อความที่เลือกไว้ของแต่ละคอลัมน์ */
-export type Picked = Record<string, string[]>;
+/** ข้อความที่เลือกไว้ของแต่ละคอลัมน์ ว่างคือไม่กรอง */
+export type Picked = Record<string, string>;
 export interface SortBy {
   id: string;
   descending: boolean;
@@ -31,14 +31,15 @@ export function sortRows<T>(rows: T[], columns: ValueColumn<T>[], by: SortBy | n
 }
 
 /** ตัวเลือกของคอลัมน์จากข้อมูลที่มีจริง ตัวที่เลือกไว้ยังอยู่แม้ค้นหาแล้วไม่มีแถวนั้น */
-export function textsIn<T>(rows: T[], column: ValueColumn<T>, picked: string[] = []): string[] {
+export function textsIn<T>(rows: T[], column: ValueColumn<T>, picked = ''): string[] {
   const sorted = sortRows(rows, [column], { id: column.id, descending: false });
-  return [...new Set([...sorted.map((r) => textIn(column, r)), ...picked])];
+  const texts = sorted.map((r) => textIn(column, r));
+  return [...new Set(picked ? [...texts, picked] : texts)];
 }
 
-/** คอลัมน์เดียวกันเลือกหลายค่าได้ ตรงค่าใดค่าหนึ่งก็ผ่าน แต่ต้องผ่านทุกคอลัมน์ที่เลือก */
+/** ต้องตรงทุกคอลัมน์ที่เลือก */
 export function withPicked<T>(rows: T[], columns: ValueColumn<T>[], picked: Picked): T[] {
-  const used = columns.filter((c) => picked[c.id]?.length);
+  const used = columns.filter((c) => picked[c.id]);
   if (used.length === 0) return rows;
-  return rows.filter((r) => used.every((c) => picked[c.id]?.includes(textIn(c, r))));
+  return rows.filter((r) => used.every((c) => picked[c.id] === textIn(c, r)));
 }

@@ -1,30 +1,32 @@
 'use client';
 
-import { PlusIcon } from '@pongpakbn/icons';
-import { Button, Field, Input, PageHeader, StatCard, StatGrid, Tag } from '@pongpakbn/ui';
+import { Badge, Button, Field, Input, Tag } from '@pongpakbn/ui';
 import {
   addDays,
   addMonths,
-  daysBetween,
+  type CalendarNight,
   type NightRange,
   pickNight,
+  quote,
+  ratesOf,
   todayInThailand,
 } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { BookingDrawer, NewBookingDrawer } from '../_components/BookingDrawer';
 import type { StayDates } from '../_components/BookingForm';
+import { Header } from '../_components/Header';
 import { MonthCard } from '../_components/Month';
 import { ActionBar, done, FormDialog, failed, Page, TextLink } from '../_components/ui';
 import {
   ApiError,
   messageOf,
-  useBookings,
   useCalendar,
   useCloseDays,
   useOpenDays,
+  useSettings,
 } from '../_lib/api';
-import { describePeople, describeStay, nightsText, shortDate, useNow } from '../_lib/format';
+import { baht, nightsText, shortDate, useNow } from '../_lib/format';
 import { isMonth, monthRange, monthStart } from '../_lib/nights';
 
 const REASONS = ['น้ำหลาก', 'ซ่อมแซม', 'ใช้เอง'];
@@ -72,46 +74,38 @@ function CloseDialog({ range, onDone }: { range: NightRange; onDone: (closed: bo
   );
 }
 
-const SHOWN_GROUPS = 4;
-
-const whenText = (today: string, checkIn: string) => {
-  const days = daysBetween(today, checkIn);
-  return days <= 0 ? 'วันนี้' : days === 1 ? 'พรุ่งนี้' : `อีก ${days} วัน`;
-};
-
-/** กลุ่มที่พักอยู่และกลุ่มที่ยืนยันแล้ว ใกล้ถึงก่อน กดเปิดดูได้ */
-function NextGroups({ today, onOpen }: { today: string; onOpen: (id: string) => void }) {
-  const groups = useBookings('upcoming')
-    .data?.filter((b) => ['confirmed', 'checked_in'].includes(b.status))
-    .slice(0, SHOWN_GROUPS);
-  if (!groups?.length) return null;
+/** ตอบว่าเดือนนี้ยังขายได้อีกกี่คืนโดยไม่ต้องนับช่องเอง */
+function MonthSummary({ month, nights }: { month: string; nights: CalendarNight[] }) {
+  const mine = nights.filter((n) => n.night.startsWith(month.slice(0, 7)));
+  const total = Number(monthRange(month).to.slice(8));
+  const booked = mine.filter((n) => n.bookingId).length;
+  const closed = mine.length - booked;
   return (
-    <StatGrid columns={4} aria-label="กลุ่มต่อไป">
-      {groups.map((b) => (
-        <button
-          key={b.id}
-          type="button"
-          onClick={() => onOpen(b.id)}
-          className="wds-focus-ring min-w-0 rounded-container-md text-start transition-shadow duration-fast hover:shadow-raised"
-        >
-          <StatCard
-            className="h-full"
-            label={b.status === 'checked_in' ? 'พักอยู่' : whenText(today, b.checkIn)}
-            value={<span className="block truncate text-heading-md">{b.guestName}</span>}
-            hint={
-              <>
-                <span className="block">
-                  {shortDate(b.checkIn)}, {nightsText(b.checkIn, b.checkOut)}
-                </span>
-                <span className="block">{describePeople(b) || 'ยังไม่ได้ใส่จำนวนคน'}</span>
-                <span className="block truncate">{describeStay(b)}</span>
-              </>
-            }
-          />
-        </button>
-      ))}
-    </StatGrid>
+    <ul className="flex flex-wrap gap-inline-sm">
+      <li>
+        <Badge tone="success">
+          จองแล้ว {booked} คืน ({Math.round((booked / total) * 100)}%)
+        </Badge>
+      </li>
+      <li>
+        <Badge>ว่าง {total - mine.length} คืน</Badge>
+      </li>
+      {closed > 0 && (
+        <li>
+          <Badge emphasis="outline">ปิด {closed} คืน</Badge>
+        </li>
+      )}
+    </ul>
   );
+}
+
+/** ราคาบ้านพักของช่วงที่เลือก ไว้ตอบคนที่โทรถามได้เลย */
+function useCabinPrice(range: NightRange | null, holidays: ReadonlySet<string>) {
+  const settings = useSettings().data;
+  if (!settings || !range) return null;
+  const stay = { checkIn: range.from, checkOut: addDays(range.to, 1) };
+  return quote({ ...stay, cabin: true, campGuests: 0, extraBeds: 0 }, ratesOf(settings), holidays)
+    .total;
 }
 
 export default function CalendarPage() {
@@ -146,6 +140,10 @@ export default function CalendarPage() {
   const taken = new Map(calendar.data?.nights.map((n) => [n.night, n]));
   const isClosed = (night: string) => !!taken.get(night)?.closedReason;
   const isFree = (night: string) => night >= today && !taken.has(night);
+  const price = useCabinPrice(
+    picked && !picked.closed ? picked : null,
+    new Set(calendar.data?.holidays.map((h) => h.date)),
+  );
 
   /** วันที่เลือกไว้ ปุ่มเพิ่มการจองทุกปุ่มส่งไปเหมือนกัน */
   const add = () =>
@@ -165,11 +163,19 @@ export default function CalendarPage() {
       hint={
         picked.closed
           ? `${shortDate(picked.from)}${picked.to !== picked.from ? ` ถึง ${shortDate(picked.to)}` : ''}`
-          : picked.from === picked.to
-            ? '1 คืน ถ้าพักหลายคืนให้กดคืนสุดท้ายต่อ'
-            : nightsText(picked.from, addDays(picked.to, 1))
+          : [
+              picked.from === picked.to
+                ? '1 คืน ถ้าพักหลายคืนให้กดคืนสุดท้ายต่อ'
+                : nightsText(picked.from, addDays(picked.to, 1)),
+              price !== null && `บ้านพัก ${baht(price)}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')
       }
     >
+      <Button variant="ghost" onClick={() => setPicked(null)}>
+        ล้าง
+      </Button>
       {picked.closed ? (
         <Button
           loading={open.isPending}
@@ -200,19 +206,10 @@ export default function CalendarPage() {
   );
 
   return (
-    <Page full>
-      <PageHeader
-        className="mb-0"
-        title="ปฏิทิน"
-        description="กดคืนว่างเพื่อเพิ่มการจองหรือปิดวัน กดชื่อเพื่อเปิดการจอง"
-        action={
-          <Button iconStart={<PlusIcon size="sm" />} onClick={add}>
-            เพิ่มการจอง
-          </Button>
-        }
-      />
-      <NextGroups today={today} onOpen={openBooking} />
+    <Page>
+      <Header title="ปฏิทินวันว่าง" description="กดคืนว่างเพื่อเพิ่มการจองหรือปิดวัน กดชื่อเพื่อเปิดการจอง" />
       <MonthCard
+        summary={calendar.data && <MonthSummary month={month} nights={calendar.data.nights} />}
         detailed
         month={month}
         onMonth={(m) => setUrl({ month: m.slice(0, 7) })}

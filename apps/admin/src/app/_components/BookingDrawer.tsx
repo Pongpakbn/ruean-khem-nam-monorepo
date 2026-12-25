@@ -25,7 +25,7 @@ export const BookingDrawer = ({ id, onClose }: { id: string; onClose: () => void
   </Drawer>
 );
 
-/** ฟอร์มยาว กรอกค้างไว้แล้วปิดจะถามก่อน */
+/** ฟอร์มยาว กรอกค้างไว้แล้วปิดจะถามก่อน ตัว children วาง DrawerBody เอง */
 function FormDrawer({
   title,
   description,
@@ -54,8 +54,7 @@ function FormDrawer({
           <DrawerTitle>{title}</DrawerTitle>
           {description && <DrawerDescription>{description}</DrawerDescription>}
         </DrawerHeader>
-        {/* ช่องติ๊กที่ซ่อนอยู่วางแบบ absolute ถ้าไม่ยึดกับตรงนี้จะดันแผ่นนอกจนเลื่อนไปเจอหน้าขาว */}
-        <DrawerBody className="relative">{children(() => setDirty(true))}</DrawerBody>
+        {children(() => setDirty(true))}
       </DrawerContent>
     </Drawer>
   );
@@ -78,7 +77,9 @@ export function NewBookingDrawer({
         settings.data ? (
           <BookingForm settings={settings.data} dates={dates} onSaved={onSaved} onDirty={onDirty} />
         ) : (
-          <Waiting error={settings.error} retry={() => void settings.refetch()} />
+          <DrawerBody>
+            <Waiting error={settings.error} retry={() => void settings.refetch()} />
+          </DrawerBody>
         )
       }
     </FormDrawer>
@@ -100,15 +101,22 @@ export function EditBookingDrawer({ id, onClose }: { id: string; onClose: () => 
       {(onDirty) => {
         if (!settings.data || !start)
           return (
-            <Waiting
-              error={settings.error ?? booking.error}
-              retry={() => {
-                void settings.refetch();
-                void booking.refetch();
-              }}
-            />
+            <DrawerBody>
+              <Waiting
+                error={settings.error ?? booking.error}
+                retry={() => {
+                  void settings.refetch();
+                  void booking.refetch();
+                }}
+              />
+            </DrawerBody>
           );
-        if (!start.editable) return <EmptyState title="รายการนี้จบแล้ว แก้ไม่ได้" />;
+        if (!start.editable)
+          return (
+            <DrawerBody>
+              <EmptyState title="รายการนี้จบแล้ว แก้ไม่ได้" />
+            </DrawerBody>
+          );
         return (
           <BookingForm
             settings={settings.data}

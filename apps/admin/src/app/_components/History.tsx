@@ -5,20 +5,14 @@ import type { Activity } from '@rkn/shared';
 import { useState } from 'react';
 import { actorName, dateTime, describeActivity } from '../_lib/format';
 import { EventTimeline, TimelineEvent } from './Timeline';
-import { Muted, TextLink } from './ui';
+import { Muted } from './ui';
 
-/** ใครทำอะไรเมื่อไร ใหม่สุดก่อน */
-export function History({
-  activity,
-  limit = 5,
-  withBooking = false,
-}: {
-  activity: Activity[];
-  limit?: number;
-  withBooking?: boolean;
-}) {
+const LIMIT = 5;
+
+/** ใครทำอะไรกับการจองเมื่อไร ใหม่สุดก่อน */
+export function History({ activity }: { activity: Activity[] }) {
   const [all, setAll] = useState(false);
-  const shown = all ? activity : activity.slice(0, limit);
+  const shown = all ? activity : activity.slice(0, LIMIT);
   return (
     <>
       <EventTimeline>
@@ -26,15 +20,7 @@ export function History({
           const { title, detail } = describeActivity(a);
           return (
             <TimelineEvent key={a.id} last={i === shown.length - 1}>
-              <p className="text-label-md">
-                {title}
-                {withBooking && a.bookingId && (
-                  <>
-                    {' '}
-                    <TextLink href={`/bookings/${a.bookingId}`}>{a.bookingId}</TextLink>
-                  </>
-                )}
-              </p>
+              <p className="text-label-md">{title}</p>
               {detail && <p className="break-words text-body-sm">{detail}</p>}
               <Muted>
                 {dateTime(a.at)} {actorName(a.actor)}
@@ -43,7 +29,7 @@ export function History({
           );
         })}
       </EventTimeline>
-      {activity.length > limit && (
+      {activity.length > LIMIT && (
         <Button
           variant="ghost"
           size="sm"

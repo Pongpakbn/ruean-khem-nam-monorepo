@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { adminApi } from '../src/admin.ts';
 import { getDb } from '../src/db.ts';
 import { act, admin, book, guest, mustAct, upload } from './client.ts';
-import { slipImage } from './qr.ts';
+import { promptPayText, qrImage, slipImage } from './qr.ts';
 
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 const REF = 'REF0000000000001';
@@ -57,7 +57,6 @@ async function fullStay() {
   await getDb().execute(sql`update bookings
     set public_token = 'SECRET-TOKEN', request_key = 'SECRET-KEY' where id = ${b.id}`);
   b = (await upload(`/bookings/${b.id}/slips`, await slipImage(REF), 'image/png')).body;
-  b = await mustAct(b, 'receive_deposit');
   await ok('PUT', `/customers/${b.customerId}`, {
     name: NAME,
     phone: PHONE,
@@ -180,7 +179,8 @@ describe('ลบข้อมูลลูกค้า', () => {
       expect((await ok('GET', `/customers/${b.customerId}`)).name).toBe(NAME);
     };
     await blocked('สถานะ "รอมัดจำ"');
-    b = (await upload(`/bookings/${b.id}/slips`, await slipImage(REF), 'image/png')).body;
+    // QR ที่ไม่ใช่สลิป ระบบไม่ยืนยันให้เอง จึงยังรอตรวจ
+    b = (await upload(`/bookings/${b.id}/slips`, await qrImage(promptPayText), 'image/png')).body;
     await blocked('สถานะ "รอตรวจสลิป"');
     b = await mustAct(b, 'receive_deposit');
     await blocked('สถานะ "จองแล้ว"');
@@ -232,9 +232,10 @@ describe('ลบข้อมูลลูกค้า', () => {
 
   test('ชื่อคำเดียวไม่ไปลบคำธรรมดาในโน้ตอื่น', async () => {
     const b = await mustAct(await mine({ guestName: 'น้ำ' }), 'cancel', { by: 'guest' });
-    await ok('POST', '/water', { level: 'murky', note: 'น้ำขุ่นตั้งแต่เช้า' });
+    // โน้ตที่พูดถึงน้ำเฉย ๆ ใช้รายการซ่อมแทนได้ทุกหน้าจอที่ยังมีให้เขียน
+    await ok('POST', '/repairs', { title: 'น้ำขุ่นตั้งแต่เช้า' });
     expect((await erase(b.customerId)).status).toBe(200);
-    expect((await ok('GET', '/today')).water.note).toBe('น้ำขุ่นตั้งแต่เช้า');
+    expect(JSON.stringify(await ok('GET', '/repairs'))).toContain('น้ำขุ่นตั้งแต่เช้า');
   });
 
   test('ยังจ่ายไม่ครบลบไม่ได้ บอกว่าติดรายการไหน รับเงินครบแล้วจึงลบได้', async () => {

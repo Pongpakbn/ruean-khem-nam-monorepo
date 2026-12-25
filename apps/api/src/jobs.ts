@@ -41,6 +41,7 @@ export function morningText(t: TodayView, now: number): string | null {
           `สลิปรอตรวจ${b.slipAt !== null && reviewUrgent(b, now) ? ' (ด่วน)' : ''}: ${b.guestName} มัดจำ ${baht(b.deposit)}`,
       ),
     ...t.lateSlips.map((b) => `แนบสลิปช้า วันหลุดไปแล้ว: ${b.guestName}`),
+    ...t.lapsed.map((b) => `เลยเวลาโอน เช็กว่าเงินเข้าหรือยัง: ${b.guestName} มัดจำ ${baht(b.deposit)}`),
     ...t.overdue.map((b) => `เลยวันเข้าพัก ยังไม่ได้กด: ${b.guestName}`),
     ...t.refunds.map((b) => `ต้องคืนเงิน: ${b.guestName} ${baht(refundOwed(b))}`),
     ...(t.missingBill ? ['ยังไม่ได้ลงค่าไฟเกิน 1 เดือน'] : []),
@@ -90,6 +91,13 @@ function slipMessages(t: TodayView, now: number): Message[] {
     `${b.guestName} เข้าพัก ${shortDate(b.checkIn)} มัดจำ ${baht(b.deposit)} แนบเมื่อ ${time(at)}`;
   const waiting = t.waiting.filter((b) => b.status === 'pending_review');
   return [
+    ...t.slipBooked.flatMap((b) => {
+      if (b.source !== 'web' || b.slipAt === null) return [];
+      return {
+        key: `slip:${b.id}:${b.slipAt}`,
+        text: `จองจากเว็บสำเร็จ: ${about(b, b.slipAt)}\nระบบยืนยันจาก QR สลิป ยังไม่รู้ว่าเงินเข้าจริง เทียบกับ LINE ธนาคาร ถ้าไม่เข้าให้กดแจ้งปัญหาสลิปในหลังบ้าน`,
+      };
+    }),
     ...[...waiting, ...t.lateSlips].flatMap((b) => {
       if (b.source !== 'web' || b.slipAt === null) return [];
       const late = b.status === 'expired';

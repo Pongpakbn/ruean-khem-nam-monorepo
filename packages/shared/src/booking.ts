@@ -50,6 +50,7 @@ export const BOOKING_ACTIONS = [
   'pay_refund',
   'void_payment',
   'dismiss_slip',
+  'no_transfer',
   'write_off',
   'undo_write_off',
 ] as const;
@@ -60,8 +61,8 @@ const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   receive_deposit: ['pending_deposit', 'pending_review'],
   // โอนมาหลังวันหลุดไปแล้ว เก็บยอดไว้ก่อน แล้วค่อยนำกลับมา ย้ายวัน หรือคืนเงิน
   receive_late: ['expired', 'cancelled'],
-  // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่
-  reject_slip: ['pending_review'],
+  // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่ ที่ confirmed ได้เฉพาะรายการที่ระบบยืนยันเอง ดู isAutoBooked
+  reject_slip: ['pending_review', 'confirmed'],
   waive_deposit: ['pending_deposit', 'pending_review'],
   extend_hold: ['pending_deposit'],
   check_in: ['confirmed'],
@@ -76,6 +77,8 @@ const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   void_payment: ['confirmed', 'checked_in', 'checked_out', 'expired', 'cancelled', 'no_show'],
   // แนบสลิปมาหลังวันหลุดไปแล้ว ตรวจแล้วไม่พบเงิน
   dismiss_slip: ['expired'],
+  // เลยเวลาโอน ที่บ้านเช็กแล้วว่าลูกค้าไม่ได้โอนจริง
+  no_transfer: ['expired'],
   // ลูกค้าออกแล้วและจะไม่จ่ายส่วนที่เหลือ ปิดยอดโดยไม่ต้องลงว่ารับเงิน
   write_off: ['checked_out'],
   undo_write_off: ['checked_out'],
@@ -95,8 +98,30 @@ export const canReceiveLate = (b: { status: BookingStatus; paid: number }): bool
 export const hasLateSlip = (b: { status: BookingStatus; slipAt: number | null }): boolean =>
   b.status === 'expired' && b.slipAt !== null;
 
+/**
+ * จองทางโทรหรือแชตแล้ววันหลุดเพราะเลยเวลา โดยยังไม่มีใครเช็กว่าลูกค้าโอนมาหรือยัง
+ * สลิปอยู่ในแชต ระบบมองไม่เห็น ถ้าไม่เตือน เงินของคนที่โอนแล้วจะเงียบหาย
+ * ลูกค้าเว็บแนบสลิปเองได้หลังหมดเวลา จึงไม่นับ ส่วน expiredAt ถูกล้างเมื่อที่บ้านเช็กเสร็จ
+ */
+export const isUncheckedLapse = (b: {
+  status: BookingStatus;
+  source: BookingSource;
+  expiredAt: number | null;
+  slipAt: number | null;
+}): boolean =>
+  b.status === 'expired' && b.source !== 'web' && b.expiredAt !== null && b.slipAt === null;
+
+/**
+ * ระบบยืนยันจาก QR สลิปให้เอง และที่บ้านยังไม่ได้กดอะไรกับรายการนี้เลย (กดอะไรก็ตาม slipAt จะถูกล้าง)
+ * ระบบเช็กไม่ได้ว่าเงินเข้าจริง จึงยังต้องแจ้งปัญหาสลิปได้
+ */
+export const isAutoBooked = (b: { status: BookingStatus; slipAt: number | null }): boolean =>
+  b.status === 'confirmed' && b.slipAt !== null;
+
 export const actionsFor = (b: {
   status: BookingStatus;
+  source: BookingSource;
+  expiredAt: number | null;
   paid: number;
   balance: number;
   writtenOff: number;
@@ -105,6 +130,8 @@ export const actionsFor = (b: {
   BOOKING_ACTIONS.filter((a) => {
     if (a === 'receive_late') return canReceiveLate(b);
     if (a === 'dismiss_slip') return hasLateSlip(b);
+    if (a === 'no_transfer') return isUncheckedLapse(b);
+    if (a === 'reject_slip' && b.status === 'confirmed') return isAutoBooked(b);
     if (a === 'write_off' && b.balance <= 0) return false;
     if (a === 'undo_write_off' && b.writtenOff === 0) return false;
     return canDo(a, b.status);
