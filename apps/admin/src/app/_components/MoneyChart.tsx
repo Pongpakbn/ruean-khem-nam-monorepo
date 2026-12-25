@@ -1,8 +1,12 @@
 'use client';
 
-import { Card, Chart, ErrorState, Skeleton } from '@pongpakbn/ui';
+import { Chart, cn, ErrorState, Skeleton } from '@pongpakbn/ui';
+import type { CSSProperties } from 'react';
 import { useMoney } from '../_lib/api';
 import { baht, shortMonth } from '../_lib/format';
+import { CARD } from './ui';
+
+const EXPENSE_COLOR = 'var(--wds-color-chart-categorical-3)';
 
 /** เงินเข้าและเงินออก 12 เดือน นับถึงเดือนที่ดูอยู่ */
 export function MoneyChart({ month }: { month: string }) {
@@ -10,10 +14,16 @@ export function MoneyChart({ month }: { month: string }) {
   const months = money.data?.months;
   const left = months?.reduce((total, m) => total + m.income - m.expense, 0) ?? 0;
   return (
-    <Card variant="outlined">
+    // สีของกราฟมาตามลำดับชุดข้อมูล เปลี่ยนสีที่สองให้เงินออกต่างจากเงินเข้าชัดขึ้น
+    <div
+      className={cn(CARD, 'p-inset-md sm:p-inset-lg')}
+      style={{ '--wds-color-chart-categorical-2': EXPENSE_COLOR } as CSSProperties}
+    >
       {months ? (
         <Chart
           type="bar"
+          // สูงให้เต็มการ์ดเมื่อวางข้างวง "เงินมาจากไหน"
+          height={360}
           title={
             left >= 0
               ? `12 เดือนที่ผ่านมาคงเหลือ ${baht(left)}`
@@ -43,6 +53,6 @@ export function MoneyChart({ month }: { month: string }) {
       ) : (
         <Skeleton shape="rect" className="aspect-[3/1] w-full" />
       )}
-    </Card>
+    </div>
   );
 }

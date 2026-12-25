@@ -242,7 +242,7 @@ describe('เปิดและปิดรับจอง', () => {
 });
 
 describe('แนบสลิป', () => {
-  test('ทันเวลาและมี QR ของสลิป จองสำเร็จ วันไม่หลุดเอง ที่บ้านรับมัดจำแล้วลูกค้าเห็นเหมือนเดิม', async () => {
+  test('ทันเวลาและมี QR ของสลิป จองสำเร็จและลงมัดจำให้เลย วันไม่หลุดเอง', async () => {
     const token = await reserve();
     at('2027-01-10T12:14:00+07:00');
     expect((await attach(token, await slipImage('REF0000000000001'))).body).toMatchObject({
@@ -252,15 +252,23 @@ describe('แนบสลิป', () => {
     });
     at('2027-01-15T12:00:00+07:00');
     expect((await view(token)).state).toBe('booked');
-    let b = await home(token);
-    expect(b).toMatchObject({ status: 'pending_review', slips: [{ check: 'found' }] });
-    // ยังไม่ตรวจไม่นับเป็นรายรับ และกดเข้าพักไม่ได้
-    expect((await admin('GET', '/today')).body.month.income).toBe(0);
-    expect((await act(b, 'check_in')).status).toBe(409);
-    b = await mustAct(b, 'receive_deposit');
-    expect(b).toMatchObject({ status: 'confirmed', slipAt: null });
-    expect((await view(token)).state).toBe('booked');
+    const b = await home(token);
+    expect(b).toMatchObject({
+      status: 'confirmed',
+      paid: b.deposit,
+      slips: [{ check: 'found' }],
+      payments: [{ kind: 'deposit', method: 'transfer', amount: b.deposit }],
+    });
+    expect((await admin('GET', '/today')).body.month.income).toBe(b.deposit);
     expect((await attach(token, JPG)).status).toBe(409);
+  });
+
+  test('ระบบยืนยันแล้วแต่เงินไม่เข้า แจ้งปัญหาสลิปได้ มัดจำถูกเอาออกและลูกค้าต้องแนบใหม่', async () => {
+    const token = await reserve();
+    await attach(token, await slipImage('REF0000000000001'));
+    const b = await mustAct(await home(token), 'reject_slip');
+    expect(b).toMatchObject({ status: 'pending_deposit', paid: 0, payments: [], slipAt: null });
+    expect((await view(token)).state).toBe('slip_rejected');
   });
 
   test('รูปที่ไม่มี QR ของสลิปไม่ขึ้นว่าจองสำเร็จ แต่เก็บไว้และกันวันให้', async () => {
@@ -301,7 +309,9 @@ describe('แนบสลิป', () => {
     const results = await Promise.all([attach(a, slip), attach(b, slip)]);
     expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
     const [winner, loser] = results[0]?.status === 201 ? [a, b] : [b, a];
-    expect((await attach(winner, slip)).status).toBe(201);
+    // จองสำเร็จแล้วลูกค้าไม่ต้องแนบอีก ที่บ้านแนบใบเดิมเพิ่มได้โดยไม่นับว่าซ้ำ
+    const again = await upload(`/bookings/${(await view(winner)).id}/slips`, slip, 'image/png');
+    expect(again.body.slips.map((s: { check: string }) => s.check)).toEqual(['found', 'found']);
     expect((await view(loser)).state).toBe('awaiting_transfer');
     expect((await attach(loser, slip)).body.error.message).toContain('ใช้กับการจองอื่น');
     // แอดมินเห็นเงินเข้าเอง ยังแนบได้แต่มีคำเตือน

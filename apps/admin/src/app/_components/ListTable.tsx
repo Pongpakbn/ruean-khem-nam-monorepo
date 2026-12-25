@@ -1,18 +1,13 @@
 'use client';
 
-import { FilterIcon } from '@pongpakbn/icons';
 import {
-  Button,
   type ColumnDef,
-  Combobox,
   DataTable,
   DataTableToolbar,
   type DataTableToolbarProps,
   EmptyState,
-  Field,
-  Select,
 } from '@pongpakbn/ui';
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import {
   compareValues,
   type Picked,
@@ -23,12 +18,15 @@ import {
   type ValueColumn,
   withPicked,
 } from '../_lib/listFilter';
+import { usePhone } from '../_lib/useWide';
 
 export interface ListColumn<T> extends ValueColumn<T> {
   header: string;
   /** สิ่งที่แสดงในช่อง ไม่ใส่คือแสดงข้อความเดียวกับที่ใช้กรอง */
   cell?: (row: T) => ReactNode;
   numeric?: boolean;
+  /** มีเมนูกรองบนแถบเครื่องมือ ใส่เฉพาะคอลัมน์ที่ค่าซ้ำกันหลายแถว ชื่อหรือเบอร์ใช้ช่องค้นหา */
+  filter?: boolean;
   hideOnMobile?: boolean;
 }
 
@@ -41,9 +39,10 @@ const toColumnDef = <T,>(column: ListColumn<T>): ColumnDef<T> => ({
   meta: { numeric: column.numeric, hideOnMobile: column.hideOnMobile },
 });
 
+const ALL = 'all';
 const NO_SORT = 'none';
 
-/** ตารางที่ค้นหา กรอง และเรียงได้ทุกคอลัมน์ ตัวเลือกในตัวกรองมาจากข้อมูลจริง */
+/** ตารางที่ค้นหาได้ กรองได้เฉพาะคอลัมน์ที่กำหนด และเรียงได้ทุกคอลัมน์ ตัวเลือกในตัวกรองมาจากข้อมูลจริง */
 export function ListTable<T>({
   caption,
   rows,
@@ -52,7 +51,7 @@ export function ListTable<T>({
   pageSize,
   className,
   search,
-  filters,
+  filters = [],
   actions,
   narrowed,
   noResults,
@@ -70,8 +69,7 @@ export function ListTable<T>({
   noResults: string;
   empty: ReactNode;
 } & Pick<DataTableToolbarProps, 'search' | 'filters' | 'actions'>) {
-  const panelId = useId();
-  const [open, setOpen] = useState(false);
+  const phone = usePhone();
   const [picked, setPicked] = useState<Picked>({});
   const [sortBy, setSortBy] = useState<SortBy | null>(null);
   const defs = useMemo(() => columns.map(toColumnDef), [columns]);
@@ -79,84 +77,49 @@ export function ListTable<T>({
     () => sortRows(withPicked(rows, columns, picked), columns, sortBy),
     [rows, columns, picked, sortBy],
   );
-  const pick = (id: string, texts: string[]) => setPicked((p) => ({ ...p, [id]: texts }));
-  const active = columns.flatMap((c) =>
-    (picked[c.id] ?? []).map((text) => ({
-      id: `${c.id}:${text}`,
-      label: `${c.header}: ${text}`,
-      onRemove: () =>
-        pick(
-          c.id,
-          (picked[c.id] ?? []).filter((t) => t !== text),
-        ),
-    })),
+  const pick = (id: string, text: string) => setPicked((p) => ({ ...p, [id]: text }));
+  const active = columns.flatMap(({ id, header }) =>
+    picked[id] ? [{ id, label: `${header}: ${picked[id]}`, onRemove: () => pick(id, '') }] : [],
   );
+  const columnFilters = columns
+    .filter((c) => c.filter)
+    .map((c) => ({
+      id: c.id,
+      label: c.header,
+      value: picked[c.id] || ALL,
+      onChange: (v: string) => pick(c.id, v === ALL ? '' : v),
+      options: [
+        { value: ALL, label: `${c.header}: ทั้งหมด` },
+        ...textsIn(rows, c, picked[c.id]).map((t) => ({ value: t, label: t })),
+      ],
+    }));
+  // จอมือถือตารางเป็นรายการ ไม่มีหัวคอลัมน์ให้กดเรียง
+  const sorting = {
+    id: 'sort',
+    label: 'เรียงตาม',
+    value: sortBy ? `${sortBy.id}:${sortBy.descending ? 'desc' : 'asc'}` : NO_SORT,
+    onChange: (v: string) => {
+      const [id = '', direction] = v.split(':');
+      setSortBy(v === NO_SORT ? null : { id, descending: direction === 'desc' });
+    },
+    options: [
+      { value: NO_SORT, label: 'เรียงตาม: ลำดับปกติ' },
+      ...columns.flatMap((c) => [
+        { value: `${c.id}:asc`, label: `${c.header} น้อยไปมาก` },
+        { value: `${c.id}:desc`, label: `${c.header} มากไปน้อย` },
+      ]),
+    ],
+  };
   return (
     <div className="flex flex-col gap-stack-md">
       <DataTableToolbar
         search={search}
-        filters={filters}
-        activeFilters={active}
-        onResetFilters={() => setPicked({})}
-        actions={
-          <>
-            {actions}
-            <Button
-              variant="secondary"
-              iconStart={<FilterIcon size="sm" />}
-              aria-expanded={open}
-              aria-controls={panelId}
-              onClick={() => setOpen(!open)}
-            >
-              <span className="sm:hidden">กรองและเรียง</span>
-              <span className="max-sm:hidden">ตัวกรอง</span>
-              {active.length > 0 && ` (${active.length})`}
-            </Button>
-          </>
-        }
+        filters={[...filters, ...columnFilters, ...(phone ? [sorting] : [])]}
+        foldFilters
+        // จอคอมเห็นค่าที่เลือกในเมนูอยู่แล้ว มือถือเมนูถูกพับไว้จึงต้องบอก
+        activeFilters={phone ? active : []}
+        actions={actions}
       />
-      <section
-        id={panelId}
-        aria-label="ตัวกรองทุกคอลัมน์"
-        hidden={!open}
-        className="rounded-container-lg border border-border-subtle bg-surface-card p-inset-md"
-      >
-        {open && (
-          <div className="grid gap-stack-md sm:grid-cols-2 lg:grid-cols-3">
-            {/* จอมือถือตารางเป็นรายการ ไม่มีหัวคอลัมน์ให้กดเรียง */}
-            <div className="sm:hidden">
-              <Field label="เรียงตาม">
-                <Select
-                  value={sortBy ? `${sortBy.id}:${sortBy.descending ? 'desc' : 'asc'}` : NO_SORT}
-                  onValueChange={(v) => {
-                    const [id = '', direction] = v.split(':');
-                    setSortBy(v === NO_SORT ? null : { id, descending: direction === 'desc' });
-                  }}
-                  options={[
-                    { value: NO_SORT, label: 'ลำดับปกติ' },
-                    ...columns.flatMap((c) => [
-                      { value: `${c.id}:asc`, label: `${c.header} น้อยไปมาก` },
-                      { value: `${c.id}:desc`, label: `${c.header} มากไปน้อย` },
-                    ]),
-                  ]}
-                />
-              </Field>
-            </div>
-            {columns.map((c) => (
-              <Field key={c.id} label={c.header}>
-                <Combobox
-                  multiple
-                  placeholder="ทั้งหมด"
-                  emptyText="ไม่พบตัวเลือกนี้"
-                  value={picked[c.id] ?? []}
-                  onValueChange={(texts) => pick(c.id, texts)}
-                  options={textsIn(rows, c, picked[c.id]).map((t) => ({ value: t, label: t }))}
-                />
-              </Field>
-            ))}
-          </div>
-        )}
-      </section>
       <DataTable
         caption={caption}
         className={className}

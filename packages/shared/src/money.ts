@@ -118,6 +118,8 @@ export interface MoneyView {
   expenses: Expense[];
   /** 12 เดือนจนถึงเดือนที่ดู */
   months: MonthTotals[];
+  /** เดือนแรกที่มีเงินเข้าหรือออก (YYYY-MM) ใช้ทำรายการเดือนให้เลือก */
+  since: string;
 }
 
 const sum = <T>(list: readonly T[], of: (x: T) => number) => list.reduce((a, x) => a + of(x), 0);

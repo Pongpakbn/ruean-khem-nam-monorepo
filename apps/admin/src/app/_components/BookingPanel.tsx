@@ -1,16 +1,16 @@
 'use client';
 
+import { CheckCircleIcon, DatabaseIcon, FlagIcon, HistoryIcon, InfoIcon } from '@pongpakbn/icons';
 import {
   ActionMenu,
   type ActionMenuItem,
   Alert,
   Button,
+  cn,
   DrawerBody,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
-  PageHeader,
-  SectionCard,
 } from '@pongpakbn/ui';
 import {
   addDays,
@@ -19,16 +19,19 @@ import {
   type BookingStatus,
   hasLateMoney,
   hasLateSlip,
+  isAutoBooked,
+  isUncheckedLapse,
   METHOD_LABEL,
   needsRefund,
   PAYMENT_LABEL,
   refundOwed,
   type Settings,
+  SOURCE_LABEL,
   todayInThailand,
 } from '@rkn/shared';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useBooking, useBookingAction, useItems, useSettings, useToday } from '../_lib/api';
+import { useBooking, useBookingAction, useItems, useSettings } from '../_lib/api';
 import {
   actorName,
   baht,
@@ -43,9 +46,10 @@ import {
   timeLeft,
   useNow,
 } from '../_lib/format';
-import { type Asking, nextStep } from '../_lib/nextStep';
+import { type Asking, cancelledByText, nextStep } from '../_lib/nextStep';
 import { ActionDialog } from './ActionDialog';
 import { EditBookingDrawer } from './BookingDrawer';
+import { Header } from './Header';
 import { History } from './History';
 import { Slips } from './Slips';
 import { StepTimeline } from './Timeline';
@@ -57,8 +61,8 @@ import {
   Facts,
   failed,
   Muted,
+  Panel,
   PhoneLink,
-  RouterLink,
   ruled,
   Split,
   StatusBadge,
@@ -67,50 +71,86 @@ import {
   WebBadge,
 } from './ui';
 
-/** เงินทุกก้อนของการจองนี้ กดผิดถอยได้ทีละรายการจากล่าสุด */
-function Payments({
+const Amount = ({ label, value, warn }: { label: string; value: number; warn?: boolean }) => (
+  <div className="flex min-w-0 flex-col items-center rounded-control-md bg-background-subtle p-inset-sm">
+    <span className="text-caption text-text-secondary">{label}</span>
+    <b className={cn('text-label-lg tabular-nums', warn && 'text-feedback-warning-foreground')}>
+      {baht(value)}
+    </b>
+  </div>
+);
+
+/** ช่องที่สามตอบว่ายังต้องรับหรือต้องคืนเท่าไร รายการที่จบแบบไม่ได้มาไม่มีอะไรให้เก็บ */
+function Outstanding({ b }: { b: BookingDetail }) {
+  if (b.status === 'pending_deposit' || b.status === 'pending_review')
+    return <Amount label="มัดจำที่รอรับ" value={b.deposit} warn />;
+  if (!['confirmed', 'checked_in', 'checked_out'].includes(b.status)) return null;
+  return (
+    <Amount
+      label={b.balance < 0 ? 'รับเกิน' : 'ค้างเก็บ'}
+      value={Math.abs(b.balance)}
+      warn={b.balance !== 0}
+    />
+  );
+}
+
+/** ยอดของการจองและเงินทุกก้อน กดผิดถอยได้ทีละรายการจากล่าสุด */
+function Money({
   b,
   onVoid,
 }: {
   b: BookingDetail;
   onVoid: (paymentId: number) => Promise<unknown>;
 }) {
-  if (b.payments.length === 0) return null;
   const last = b.payments.at(-1);
+  const notes = [
+    b.adjustment !== 0 && `${b.adjustment < 0 ? 'ลดให้' : 'คิดเพิ่ม'} ${baht(Math.abs(b.adjustment))}`,
+    b.depositWaived && 'ไม่ต้องมัดจำ',
+    b.writtenOff > 0 && `ยกยอดค้าง ${baht(b.writtenOff)}`,
+    b.extraBedPricePending && 'ยอดรวมยังไม่รวมเตียงเสริม รอราคา',
+  ].filter(Boolean);
   return (
-    <SectionCard title="เงิน">
-      <ul className={ruled}>
-        {b.payments.map((p) => (
-          <li
-            key={p.id}
-            className="flex items-center justify-between gap-inline-md py-inset-sm first:pt-0 last:pb-0"
-          >
-            <span>
-              {PAYMENT_LABEL[p.kind]}
-              <Muted>
-                {shortDate(p.paidOn)} {METHOD_LABEL[p.method]}
-              </Muted>
-            </span>
-            <span className="flex items-center gap-inline-sm">
-              {p === last && b.actions.includes('void_payment') && (
-                <ConfirmButton
-                  aria-label={`เอารายการ${PAYMENT_LABEL[p.kind]}ออก`}
-                  title={`เอารายการ${PAYMENT_LABEL[p.kind]}ออก`}
-                  description={`${baht(p.amount)} จะหายจากการจองนี้และจากยอดเดือน ใช้เมื่อกดผิด`}
-                  confirm="เอาออก"
-                  onConfirm={() => onVoid(p.id)}
-                >
-                  เอาออก
-                </ConfirmButton>
-              )}
-              <b className="text-label-lg tabular-nums">
-                {p.kind === 'refund' ? `−${baht(p.amount)}` : baht(p.amount)}
-              </b>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </SectionCard>
+    <Panel icon={<DatabaseIcon />} title="เงิน">
+      <div className="flex gap-inline-sm [&>*]:flex-1">
+        <Amount label="ยอดรวม" value={b.total} />
+        <Amount label="รับแล้ว" value={b.paid} />
+        <Outstanding b={b} />
+      </div>
+      {notes.length > 0 && <Muted>{notes.join(' · ')}</Muted>}
+      {b.payments.length > 0 && (
+        <ul className={ruled}>
+          {b.payments.map((p) => (
+            <li
+              key={p.id}
+              className="flex items-center justify-between gap-inline-md py-inset-sm first:pt-0 last:pb-0"
+            >
+              <span>
+                {PAYMENT_LABEL[p.kind]}
+                <Muted>
+                  {shortDate(p.paidOn)} {METHOD_LABEL[p.method]}
+                </Muted>
+              </span>
+              <span className="flex items-center gap-inline-sm">
+                {p === last && b.actions.includes('void_payment') && (
+                  <ConfirmButton
+                    aria-label={`เอารายการ${PAYMENT_LABEL[p.kind]}ออก`}
+                    title={`เอารายการ${PAYMENT_LABEL[p.kind]}ออก`}
+                    description={`${baht(p.amount)} จะหายจากการจองนี้และจากยอดเดือน ใช้เมื่อกดผิด`}
+                    confirm="เอาออก"
+                    onConfirm={() => onVoid(p.id)}
+                  >
+                    เอาออก
+                  </ConfirmButton>
+                )}
+                <b className="text-label-lg tabular-nums">
+                  {p.kind === 'refund' ? `−${baht(p.amount)}` : baht(p.amount)}
+                </b>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 
@@ -120,9 +160,10 @@ const PROBLEM = { missing: 'หาย', broken: 'เสีย' };
 function StayCheckResult({ b }: { b: BookingDetail }) {
   if (!b.check) return null;
   return (
-    <SectionCard
+    <Panel
+      icon={<CheckCircleIcon />}
       title="เช็กของแล้ว"
-      description={`${dateTime(b.check.at)} ${actorName(b.check.actor)}`}
+      hint={`${dateTime(b.check.at)} ${actorName(b.check.actor)}`}
     >
       {b.check.issues.length === 0 ? (
         <p>ของครบ ไม่มีอะไรเสีย</p>
@@ -136,7 +177,7 @@ function StayCheckResult({ b }: { b: BookingDetail }) {
           ))}
         </ul>
       )}
-    </SectionCard>
+    </Panel>
   );
 }
 
@@ -184,10 +225,23 @@ function noticeOf(b: BookingDetail, now: number) {
         {b.source === 'web' && ' ถ้าไม่พบเงิน โทรหาลูกค้าก่อน'}
       </Alert>
     );
+  if (isAutoBooked(b))
+    return (
+      <Alert tone="info" title={`ระบบยืนยันจากสลิปแล้ว มัดจำ ${baht(b.deposit)}`}>
+        {b.slipAt !== null && `แนบเมื่อ ${dateTime(b.slipAt)} `}
+        ระบบเห็นแค่ว่าสลิปมี QR และไม่ซ้ำ ถ้าไม่มีเงินเข้าบัญชีให้กด “แจ้งปัญหาสลิป”
+      </Alert>
+    );
   if (hasLateSlip(b))
     return (
       <Alert tone="warning" title={`แนบสลิปหลังวันหลุดไปแล้ว ${baht(b.deposit)}`}>
         เช็กยอดเข้าบัญชี ถ้าพบเงินให้กด “ลูกค้าโอนมาแล้ว” แล้วโทรหาลูกค้าเพื่อย้ายวันหรือคืนเงิน
+      </Alert>
+    );
+  if (isUncheckedLapse(b))
+    return (
+      <Alert tone="warning" title={`เลยเวลาโอนมัดจำ ${baht(b.deposit)} วันกลับมาว่างแล้ว`}>
+        เช็กแชตกับยอดเข้าบัญชีก่อน ถ้าเงินเข้าแล้วให้กด “ลูกค้าโอนมาแล้ว” ถ้าไม่เข้าให้กด “ไม่ได้โอน”
       </Alert>
     );
   if (hasLateMoney(b))
@@ -209,7 +263,7 @@ function noticeOf(b: BookingDetail, now: number) {
       >
         {b.status === 'no_show'
           ? 'ส่วนที่จ่ายเกินมัดจำ'
-          : `${b.cancelledBy === 'us' ? 'เราเป็นฝ่ายปิด' : 'ลูกค้ายกเลิก'}${b.cancelReason ? `: ${b.cancelReason}` : ''}`}
+          : `${cancelledByText(b)}${b.cancelReason ? `: ${b.cancelReason}` : ''}`}
       </Alert>
     );
   return null;
@@ -268,6 +322,8 @@ function Steps({ b }: { b: BookingDetail }) {
   );
 }
 
+const BACK = { href: '/bookings', label: 'การจอง' };
+
 /** รายละเอียดและทุกปุ่มของการจองหนึ่งรายการ ใช้ทั้งหน้าเต็มและ drawer */
 export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: boolean }) {
   const now = useNow();
@@ -279,8 +335,6 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
   const [editing, setEditing] = useState(false);
   const b = booking.data;
   const s = settings.data;
-  const water = useToday().data?.water ?? null;
-  const back = { href: '/bookings', label: 'การจอง', as: RouterLink };
   if (!b || !s) {
     const waiting = (
       <Waiting
@@ -300,7 +354,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
       </>
     ) : (
       <>
-        <PageHeader className="mb-0" back={back} title="การจอง" />
+        <Header back={BACK} title="การจอง" />
         {waiting}
       </>
     );
@@ -339,7 +393,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
   /** ข้อความแจ้งโอนที่ไม่มีเลขบัญชีใช้ไม่ได้ จึงไม่ให้คัดลอก */
   const noBank = b.status === 'pending_deposit' && !s.bankAccountNumber;
   const copyGuest = () => void copyForGuest(guestMessage(b, s));
-  const copyReminder = () => void copyForGuest(reminderMessage(b, s, water, now));
+  const copyReminder = () => void copyForGuest(reminderMessage(b, s));
   const restorable = can('restore') && b.checkOut > today;
   const undo = restorable && ['checked_in', 'checked_out'].includes(b.status);
   const restore = () =>
@@ -408,19 +462,19 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
         </Button>
       )}
       {can('reject_slip') &&
-        (b.source === 'web' ? (
+        (b.source === 'web' || b.status === 'confirmed' ? (
           // ลูกค้าเว็บไม่ได้คุยกับเรามาก่อน กดโดยไม่บอก วันจะหลุดทั้งที่ลูกค้าคิดว่าจองสำเร็จแล้ว
           <ConfirmButton
             {...other}
             size="md"
             title="ติดต่อลูกค้าแล้วหรือยัง"
-            description="กดแล้วลูกค้าต้องแนบสลิปใหม่ ถ้าไม่แนบทันเวลา วันจะกลับมาว่างเอง โทรบอกลูกค้าก่อนกด ถ้าโทรไม่ติดให้รอไว้ก่อน"
+            description={`${b.status === 'confirmed' ? 'มัดจำที่ระบบลงไว้จะถูกเอาออก และการจองกลับไปรอมัดจำ ' : ''}กดแล้วลูกค้าต้องแนบสลิปใหม่ ถ้าไม่แนบทันเวลา วันจะกลับมาว่างเอง โทรบอกลูกค้าก่อนกด ถ้าโทรไม่ติดให้รอไว้ก่อน`}
             confirm="ติดต่อแล้ว ให้แนบใหม่"
             onConfirm={() =>
               act.mutateAsync({ action: 'reject_slip', version }).then(() => done(REJECTED))
             }
           >
-            สลิปไม่ถูก
+            {b.status === 'confirmed' ? 'แจ้งปัญหาสลิป' : 'สลิปไม่ถูก'}
           </ConfirmButton>
         ) : (
           <Button
@@ -452,6 +506,20 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
           ไม่พบเงิน
         </ConfirmButton>
       )}
+      {can('no_transfer') && (
+        <ConfirmButton
+          {...other}
+          size="md"
+          title="ลูกค้าไม่ได้โอนใช่ไหม"
+          description="เช็กแชตกับยอดเข้าบัญชีก่อนกด เรื่องนี้จะหายจากรายการที่ต้องทำ ถ้าเงินเข้าทีหลังยังกดลูกค้าโอนมาแล้วได้"
+          confirm="ไม่ได้โอน"
+          onConfirm={() =>
+            act.mutateAsync({ action: 'no_transfer', version }).then(() => done('บันทึกว่าไม่ได้โอนแล้ว'))
+          }
+        >
+          ไม่ได้โอน
+        </ConfirmButton>
+      )}
       {toCheck && next !== checkStay && (
         <Button asChild {...other}>
           <Link href={checkStay.href}>{checkStay.label}</Link>
@@ -480,31 +548,24 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
     </div>
   );
   const { visits, noShows } = b.history;
+  const night = (label: string, date: string) => (
+    <div className="rounded-control-md border border-border-default p-inset-sm">
+      <p className="text-caption text-text-secondary">{label}</p>
+      <p className="text-label-lg">{shortDate(date)}</p>
+    </div>
+  );
   const facts = (
     <>
+      <div className="grid grid-cols-2 gap-inline-sm">
+        {night('เข้าพัก', b.checkIn)}
+        {night('ออก', b.checkOut)}
+      </div>
       <Facts
         rows={[
-          ['เข้าพัก', longDate(b.checkIn)],
-          ['ออก', longDate(b.checkOut)],
           ['จำนวนคืน', nightsText(b.checkIn, b.checkOut)],
           ['ที่พัก', describeStay(b)],
           ['จำนวนคน', describePeople(b) || 'ยังไม่ได้ใส่'],
-          !!b.note && ['โน้ต', b.note],
-          b.adjustment !== 0 && [b.adjustment < 0 ? 'ลดให้' : 'คิดเพิ่ม', baht(Math.abs(b.adjustment))],
-          ['ยอดรวม', `${baht(b.total)}${b.extraBedPricePending ? ' ยังไม่รวมเตียงเสริม รอราคา' : ''}`],
-          [
-            'มัดจำ',
-            b.depositWaived
-              ? 'ไม่ต้องมัดจำ'
-              : b.depositPaid > 0
-                ? `รับแล้ว ${baht(b.depositPaid)}`
-                : `${baht(b.deposit)} ยังไม่ได้รับ`,
-          ],
-          ['confirmed', 'checked_in', 'checked_out'].includes(b.status) && [
-            b.balance < 0 ? 'รับเกิน' : 'เก็บอีก',
-            <b key="balance">{baht(Math.abs(b.balance))}</b>,
-          ],
-          b.writtenOff > 0 && ['ยกยอดค้าง', baht(b.writtenOff)],
+          ['จองทาง', SOURCE_LABEL[b.source]],
           !b.erased && [
             'ลูกค้า',
             <TextLink key="customer" href={`/customers/${b.customerId}`}>
@@ -513,6 +574,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
                 : 'ลูกค้าใหม่'}
             </TextLink>,
           ],
+          !!b.note && ['โน้ต', b.note],
         ]}
       />
       <PolicyNote b={b} settings={s} />
@@ -544,8 +606,8 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
     </>
   );
   const notice = noticeOf(b, now) ?? <p>{progress(b, now)}</p>;
-  const payments = (
-    <Payments
+  const money = (
+    <Money
       b={b}
       onVoid={(paymentId) =>
         act
@@ -555,21 +617,21 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
     />
   );
   const history = (
-    <SectionCard title="ประวัติ">
+    <Panel icon={<HistoryIcon />} title="ประวัติ">
       <History activity={b.activity} />
-    </SectionCard>
+    </Panel>
   );
   const nextCard = (
-    <SectionCard title={next ? 'ขั้นต่อไป' : 'ตอนนี้'}>
+    <Panel icon={<FlagIcon />} title={next ? 'ขั้นต่อไป' : 'ตอนนี้'}>
       {notice}
       {actions}
       {missing}
-    </SectionCard>
+    </Panel>
   );
   const details = (
-    <SectionCard title="รายละเอียด" action={edit}>
+    <Panel icon={<InfoIcon />} title="รายละเอียด" action={edit}>
       {facts}
-    </SectionCard>
+    </Panel>
   );
 
   return (
@@ -578,27 +640,29 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
         <>
           <DrawerHeader>
             <DrawerTitle>{name}</DrawerTitle>
-            <DrawerDescription>{about}</DrawerDescription>
+            <DrawerDescription>
+              {about} <TextLink href={`/bookings/${b.id}`}>เปิดเต็มจอ</TextLink>
+            </DrawerDescription>
           </DrawerHeader>
           <DrawerBody className="relative flex flex-col gap-inline-lg">
             <Steps b={b} />
             {nextCard}
-            {details}
-            {payments}
+            {money}
             <Slips b={b} />
+            {details}
             <StayCheckResult b={b} />
             {history}
           </DrawerBody>
         </>
       ) : (
         <>
-          <PageHeader className="mb-0" back={back} title={name} description={about} />
+          <Header back={BACK} title={name} description={about} />
           <Steps b={b} />
           {nextCard}
           <Split>
             <Column>
+              {money}
               {details}
-              {payments}
               <StayCheckResult b={b} />
             </Column>
             <Column>

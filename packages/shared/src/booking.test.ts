@@ -44,7 +44,7 @@ test('เวลาโอนไม่หมดกลางดึก เลื่�
 });
 
 test('ปุ่มที่กดได้ขึ้นกับสถานะ', () => {
-  const none = { balance: 0, writtenOff: 0 };
+  const none = { balance: 0, writtenOff: 0, source: 'phone', expiredAt: null } as const;
   expect(actionsFor({ ...none, status: 'confirmed', paid: 500, slipAt: null })).toEqual([
     'check_in',
     'cancel',
@@ -63,6 +63,9 @@ test('ปุ่มที่กดได้ขึ้นกับสถานะ',
     ...late,
     'dismiss_slip',
   ]);
+  const lapsed = { ...none, status: 'expired', paid: 0, slipAt: null, expiredAt: 1 } as const;
+  expect(actionsFor(lapsed)).toEqual([...late, 'no_transfer']);
+  expect(actionsFor({ ...lapsed, source: 'web' })).toEqual(late);
   const out = { status: 'checked_out', paid: 500, slipAt: null } as const;
   const money = ['restore', 'receive_payment', 'pay_refund', 'void_payment'];
   expect(actionsFor({ ...none, ...out })).toEqual(money);

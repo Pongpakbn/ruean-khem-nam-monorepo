@@ -1,72 +1,120 @@
 'use client';
 
-import { HomeIcon, MoreHorizontalIcon } from '@pongpakbn/icons';
-import { useTheme } from '@pongpakbn/themes';
+import { HomeIcon, MoreHorizontalIcon, PlusIcon } from '@pongpakbn/icons';
 import {
+  Badge,
   BottomNavigation,
-  cn,
+  Button,
   Sidebar,
   SidebarBrand,
   SidebarFrame,
   SidebarGroup,
   SidebarInset,
   SidebarItem,
-  SidebarTrigger,
-  ThemeToggle,
   Toaster,
-  useSidebarFrame,
 } from '@pongpakbn/ui';
-import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
-import { isCurrent, MAIN, MENU, MORE } from '../_lib/menu';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { type ReactNode, useState } from 'react';
+import { useSettings, useToday } from '../_lib/api';
+import { useNow } from '../_lib/format';
+import { isCurrent, MAIN, MENU_GROUPS, type MenuHref, MORE } from '../_lib/menu';
+import { todosOf } from '../_lib/todos';
+import { NewBookingDrawer } from './BookingDrawer';
+import { AddBooking } from './Header';
+import { BrowserOnly } from './Providers';
 import { RouterLink } from './ui';
 
-export function ThemeButton() {
-  const { resolvedMode, setMode } = useTheme();
-  return <ThemeToggle value={resolvedMode} onChange={setMode} />;
+const HOME_NAME = 'เรือนเข็มน้ำ';
+
+/** ตัวเลขข้างเมนู บอกว่ามีเรื่องค้างอยู่ตรงไหนโดยไม่ต้องเปิดเข้าไปดู */
+function useMenuCounts(): Partial<Record<MenuHref, ReactNode>> {
+  const t = useToday().data;
+  const now = useNow();
+  if (!t) return {};
+  const count = (n: number, tone: 'warning' | 'danger' | 'neutral') =>
+    n > 0 && (
+      <Badge tone={tone} size="sm" shape="pill" className="tabular-nums">
+        {n}
+      </Badge>
+    );
+  return {
+    '/': count(todosOf(t, now).length, 'warning'),
+    '/bookings': count(t.waiting.length, 'neutral'),
+    '/assets': count(t.repairs.length, 'danger'),
+  };
 }
 
-function Brand() {
-  const { collapsed } = useSidebarFrame();
+function MenuGroups({ pathname }: { pathname: string }) {
+  const counts = useMenuCounts();
+  return MENU_GROUPS.map((group) => (
+    <SidebarGroup key={group.label} label={group.label}>
+      {group.items.map(({ href, label, Icon }) => (
+        <SidebarItem
+          key={href}
+          href={href}
+          label={label}
+          icon={<Icon />}
+          badge={counts[href] || undefined}
+          current={isCurrent(href, pathname)}
+        />
+      ))}
+    </SidebarGroup>
+  ));
+}
+
+/** เว็บลูกค้ารับจองเองอยู่หรือเปล่า ต้องรู้ตอนรับสาย */
+function WebStatus() {
+  const settings = useSettings().data;
+  if (!settings) return null;
   return (
-    <div
-      className={cn(
-        'flex w-full items-center gap-inline-xs',
-        collapsed ? 'flex-col' : 'justify-between',
-      )}
+    <Link
+      href="/settings"
+      className="wds-focus-ring flex items-center justify-between gap-inline-sm rounded-control-md border border-border-subtle bg-surface-card p-inset-sm text-body-sm text-text-secondary hover:bg-interactive-hover"
     >
-      <SidebarBrand icon={<HomeIcon />} name="เรือนเข็มน้ำ" />
-      <SidebarTrigger />
-    </div>
+      <span>จองบนเว็บ: {settings.webBooking ? 'เปิด' : 'ปิด (โทรจอง)'}</span>
+      <span className="underline underline-offset-2">ตั้งค่า</span>
+    </Link>
   );
 }
 
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const [adding, setAdding] = useState(false);
   return (
     <SidebarFrame
       variant="inset"
       breakpoint="md"
       scroll="document"
-      storageKey="rkn:sidebar-collapsed"
       sidebar={
-        <Sidebar label="เมนูหลัก" header={<Brand />} footer={<ThemeButton />} linkAs={RouterLink}>
-          <SidebarGroup>
-            {MENU.map(({ href, label, Icon }) => (
-              <SidebarItem
-                key={href}
-                href={href}
-                label={label}
-                icon={<Icon />}
-                current={isCurrent(href, pathname)}
-              />
-            ))}
-          </SidebarGroup>
+        <Sidebar
+          label="เมนูหลัก"
+          // เมนูกางเต็มเสมอ ค่าจาก frame จะย่อเองบนจอแคบ และ Cmd+B ก็ย่อได้ทั้งที่ไม่มีปุ่มกางคืน
+          collapsed={false}
+          header={<SidebarBrand icon={<HomeIcon />} name={HOME_NAME} />}
+          action={
+            <Button fullWidth iconStart={<PlusIcon size="sm" />} onClick={() => setAdding(true)}>
+              เพิ่มการจอง
+            </Button>
+          }
+          footer={
+            <BrowserOnly>
+              <WebStatus />
+            </BrowserOnly>
+          }
+          linkAs={RouterLink}
+        >
+          <MenuGroups pathname={pathname} />
         </Sidebar>
       }
     >
       <SidebarInset>
-        <div className="flex-1 max-md:above-bottom-nav">{children}</div>
+        <div className="flex-1 max-md:above-bottom-nav">
+          <AddBooking value={() => setAdding(true)}>
+            <BrowserOnly>{children}</BrowserOnly>
+          </AddBooking>
+        </div>
       </SidebarInset>
       <BottomNavigation
         label="เมนูหลัก"
@@ -86,6 +134,15 @@ export function Shell({ children }: { children: ReactNode }) {
           },
         ]}
       />
+      {adding && (
+        <NewBookingDrawer
+          onClose={() => setAdding(false)}
+          onSaved={(b) => {
+            setAdding(false);
+            router.push(`/bookings/${b.id}`);
+          }}
+        />
+      )}
       <Toaster position="bottom-end" />
     </SidebarFrame>
   );

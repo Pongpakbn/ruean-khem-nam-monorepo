@@ -28,9 +28,10 @@ import {
 } from '@pongpakbn/ui';
 import { type BookingSource, type BookingStatus, STATUS_LABEL } from '@rkn/shared';
 import Link from 'next/link';
-import { type MouseEvent, type ReactNode, useState } from 'react';
+import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { fileUrl, messageOf } from '../_lib/api';
 import { phoneText } from '../_lib/format';
+import { BADGE_OF, toneOf } from '../_lib/statusLook';
 
 /** ลิงก์ของ Next.js รับ href ได้กว้างกว่าที่ design system กำหนดไว้ */
 export const RouterLink = Link as unknown as LinkComponent;
@@ -68,16 +69,9 @@ export async function copyForGuest(text: string) {
   }
 }
 
-/** กรอบเดียวกันทุกหน้า full คือกว้างเต็มจอ ใช้กับปฏิทิน */
-export const Page = ({ children, full = false }: { children: ReactNode; full?: boolean }) => (
-  <main
-    className={cn(
-      'mx-auto flex w-full flex-col gap-inline-lg p-inset-md md:p-inset-lg',
-      !full && 'max-w-content',
-    )}
-  >
-    {children}
-  </main>
+/** กรอบเดียวกันทุกหน้า กว้างเต็มจอ แต่ละส่วนห่างกันมากกว่าการ์ดในส่วนเดียวกัน จึงเห็นว่าอะไรเป็นเรื่องเดียวกัน */
+export const Page = ({ children }: { children: ReactNode }) => (
+  <main className="flex w-full flex-col gap-stack-lg p-inset-md md:p-inset-lg">{children}</main>
 );
 
 /** เนื้อหาหลักซ้าย เรื่องรองขวา มือถือเรียงลงมา */
@@ -115,31 +109,102 @@ export const Muted = ({ children }: { children: ReactNode }) => (
   <p className="text-body-sm text-text-secondary">{children}</p>
 );
 
+/** ช่องตารางที่มีเรื่องหลักกับรายละเอียดข้างใต้ มือถือตารางเป็นรายการที่ค่าชิดขวา จึงต้องชิดขวาทั้งสองบรรทัด */
+export const Stacked = ({ children }: { children: ReactNode }) => (
+  <span className="flex flex-col items-end text-end sm:items-start sm:text-start">{children}</span>
+);
+
 export const StatusBadge = ({ status }: { status: BookingStatus }) => (
-  <Badge
-    tone={status.startsWith('pending') ? 'warning' : 'neutral'}
-    emphasis={status === 'checked_in' ? 'solid' : 'subtle'}
-  >
-    {STATUS_LABEL[status]}
-  </Badge>
+  <Badge {...BADGE_OF[toneOf(status)]}>{STATUS_LABEL[status]}</Badge>
 );
 
 /** ลูกค้าจองเอง ที่บ้านยังไม่เคยคุยด้วย */
 export const WebBadge = ({ source }: { source: BookingSource }) =>
   source === 'web' && <Badge tone="info">จากเว็บ</Badge>;
 
-/** รายการมีเส้นคั่นระหว่างแถว */
+/** รายการมีเส้นคั่นระหว่างแถว เส้นจางใช้เฉพาะใต้หัวกล่อง */
 export const ruled = 'flex flex-col divide-y divide-border-subtle';
 
 /** กดแล้วเปิดในหน้าเดิม แต่ยังเป็นลิงก์ กด Cmd หรือ Ctrl ค้างไว้จึงเปิดแท็บใหม่ได้ */
-const openHere = (onOpen?: () => void) => (e: MouseEvent) => {
+export const openHere = (onOpen?: () => void) => (e: MouseEvent) => {
   if (!onOpen || e.metaKey || e.ctrlKey || e.shiftKey) return;
   e.preventDefault();
   onOpen();
 };
 
-/** หนึ่งเรื่องหนึ่งแถว ชื่อกดเปิดดู ปุ่มอยู่ขวาให้ทำต่อได้เลย */
+/** พื้น กรอบ และเงาของกล่องทุกใบในหลังบ้าน */
+export const CARD =
+  'rounded-container-lg border border-border-subtle bg-surface-card shadow-raised';
+
+/** แถวการ์ดตัวเลข ใส่ให้ StatGrid ให้มุมและเงาเท่ากับกล่องอื่น บรรทัดใต้ตัวเลขเริ่มระดับเดียวกันทุกใบ */
+export const STAT_GRID =
+  'gap-inline-lg [&>*]:justify-start [&>*]:rounded-container-lg [&>*]:shadow-raised sm:[&>*]:p-inset-lg';
+
+/**
+ * กล่องของหนึ่งเรื่อง หัวคั่นด้วยเส้นจาง
+ * flush: เนื้อหาเป็นแถวเต็มความกว้าง แต่ละแถวเว้นขอบเอง ไม่ใส่คือเนื้อหามีขอบให้
+ */
+export function Panel({
+  title,
+  hint,
+  icon,
+  action,
+  flush = false,
+  children,
+}: {
+  title: ReactNode;
+  hint?: ReactNode;
+  icon: ReactNode;
+  action?: ReactNode;
+  flush?: boolean;
+  children: ReactNode;
+}) {
+  const id = useId();
+  // จอแคบ ฟอร์มกับปฏิทินต้องการความกว้างมากกว่าขอบ
+  const side = flush ? 'px-inset-lg' : 'px-inset-md sm:px-inset-lg';
+  return (
+    <section aria-labelledby={id} className={cn(CARD, flush && 'overflow-hidden')}>
+      <header
+        className={cn(
+          'flex flex-wrap items-center gap-x-inline-sm gap-y-stack-xs fade-line bg-bottom py-inset-md',
+          side,
+        )}
+      >
+        <span aria-hidden="true" className="flex text-text-secondary [&_svg]:size-icon-md">
+          {icon}
+        </span>
+        <h2 id={id} className="text-label-lg">
+          {title}
+        </h2>
+        {hint && <p className="text-caption text-text-secondary">{hint}</p>}
+        {action && <div className="ms-auto">{action}</div>}
+      </header>
+      {flush ? (
+        children
+      ) : (
+        <div className={cn('flex flex-col gap-stack-md py-inset-lg', side)}>{children}</div>
+      )}
+    </section>
+  );
+}
+
+/** ตัวอักษรแรกของชื่อ ข้ามคำว่าคุณและสระนำหน้า */
+export const initialOf = (name: string) =>
+  name.replace(/^คุณ\s*/, '').match(/[ก-ฮA-Za-z]/)?.[0] ?? '?';
+
+/** วงกลมหน้าแถว ให้ไล่สายตาหาชื่อได้เร็ว */
+export const Avatar = ({ children }: { children: ReactNode }) => (
+  <span
+    aria-hidden="true"
+    className="flex size-control-md shrink-0 items-center justify-center rounded-pill bg-action-primary-subtle text-label-lg text-action-primary-subtle-foreground [&_svg]:size-icon-md"
+  >
+    {children}
+  </span>
+);
+
+/** หนึ่งเรื่องหนึ่งแถวใน Panel ชื่อกดเปิดดู ปุ่มอยู่ขวาให้ทำต่อได้เลย */
 export const TaskRow = ({
+  leading,
   href,
   onOpen,
   title,
@@ -147,6 +212,7 @@ export const TaskRow = ({
   children,
   actions,
 }: {
+  leading: ReactNode;
   href: string;
   onOpen?: () => void;
   title: string;
@@ -154,8 +220,9 @@ export const TaskRow = ({
   children: ReactNode;
   actions?: ReactNode;
 }) => (
-  <li className="flex items-center justify-between gap-inline-md py-inset-sm first:pt-0 last:pb-0">
-    <div className="min-w-0">
+  <li className="flex items-center gap-inline-md px-inset-lg py-inset-md">
+    {leading}
+    <div className="min-w-0 flex-1">
       <p className="flex flex-wrap items-center gap-x-inline-sm gap-y-stack-xs">
         <Link
           href={href}
@@ -502,20 +569,12 @@ export const ActionBar = ({
   title,
   hint,
   children,
-  inDrawer = false,
 }: {
   title: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
-  /** ใน drawer ไม่มีเมนูล่างให้หลบ */
-  inDrawer?: boolean;
 }) => (
-  <div
-    className={cn(
-      'sticky z-sticky flex flex-wrap items-center justify-between gap-inline-md rounded-container-lg border border-border-default bg-surface-raised p-inset-md shadow-overlay',
-      inDrawer ? 'bottom-0' : 'max-md:bottom-above-nav md:bottom-inset-md',
-    )}
-  >
+  <div className="sticky z-sticky flex flex-wrap items-center justify-between gap-inline-md rounded-container-lg border border-border-default bg-surface-raised p-inset-md shadow-overlay max-md:bottom-above-nav md:bottom-inset-md">
     <p aria-live="polite" className="flex min-w-0 flex-col">
       <b className="text-label-lg tabular-nums">{title}</b>
       {hint && <span className="text-body-sm text-text-secondary">{hint}</span>}
@@ -553,6 +612,6 @@ export const RowLink = ({
     ) : (
       children
     )}
-    {note && <span className="text-caption text-text-secondary">{note}</span>}
+    {note && <span className="whitespace-nowrap text-caption text-text-secondary">{note}</span>}
   </span>
 );

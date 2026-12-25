@@ -6,7 +6,6 @@ import {
   PAYMENT_KINDS,
   PAYMENT_METHODS,
   SLIP_CHECKS,
-  WATER_LEVELS,
 } from '@rkn/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -264,6 +263,9 @@ export const expenses = pgTable(
   },
   (t) => [index('expenses_spent_on').on(t.spentOn), check('expense_amount', sql`${t.amount} > 0`)],
 );
+
+/** เลิกบันทึกสภาพน้ำแล้ว ตารางยังอยู่เพราะเก็บข้อมูลเดิมไว้ และยังต้องลบข้อความตามคำขอลูกค้าได้ */
+const WATER_LEVELS = ['clear', 'low', 'murky', 'strong', 'flood'] as const;
 
 export const waterReports = pgTable('water_reports', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),

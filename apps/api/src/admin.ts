@@ -1,5 +1,6 @@
 import { activityLog, bookings, files, holidays, settings, sitePhotos } from '@rkn/db/schema';
 import {
+  addMonths,
   bookingActionSchema,
   bookingFilterSchema,
   checkSchema,
@@ -22,9 +23,22 @@ import {
   type Settings,
   settingsUpdateSchema,
   todayInThailand,
-  waterSchema,
 } from '@rkn/shared';
-import { and, asc, desc, eq, gt, inArray, lt, lte, max, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  lt,
+  lte,
+  max,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
@@ -65,7 +79,7 @@ import { lineQuota, lineReady, sendLine } from './line.ts';
 import { addExpense, editExpense, getMoney, removeExpense } from './money.ts';
 import { WEB_ACTOR } from './public.ts';
 import { listPhotos } from './site.ts';
-import { getToday, reportWater } from './today.ts';
+import { getToday } from './today.ts';
 import { shownPhone } from './unknown-phone.ts';
 
 const listSchema = bookingFilterSchema.extend({
@@ -85,7 +99,9 @@ const photosSchema = z
   .array(z.strictObject({ id: z.uuid(), caption: z.string().trim().max(200) }))
   .max(40)
   .refine((l) => new Set(l.map((p) => p.id)).size === l.length, 'มีรูปซ้ำ');
-const pageSchema = z.object({ before: z.coerce.number().int().min(1).optional() });
+const activitySchema = z.object({ year: z.coerce.number().int().min(2000).max(9999).optional() });
+/** ปีของประวัตินับตามเวลาไทย */
+const yearStart = (year: number) => Date.parse(`${year}-01-01T00:00:00+07:00`);
 
 /** คำสั่งของหลังบ้าน ทุกคำสั่งต้องล็อกอินและเก็บประวัติว่าใครทำ */
 export const adminApi = new Hono<AdminEnv>()
@@ -230,11 +246,6 @@ export const adminApi = new Hono<AdminEnv>()
   .get('/bot-check', (c) => c.json({ state: botCheckState() }))
 
   .get('/today', async (c) => c.json(await getToday(context(c))))
-  .post('/water', valid('json', waterSchema), async (c) => {
-    await reportWater(context(c), c.req.valid('json'));
-    return c.json({ ok: true });
-  })
-
   .post('/bookings/:id/slips', async (c) =>
     c.json(await attachSlip(context(c), c.req.param('id'), await readImage(c)), 201),
   )
@@ -385,14 +396,32 @@ export const adminApi = new Hono<AdminEnv>()
     return c.json(await listPhotos(db));
   })
 
-  .get('/activity', valid('query', pageSchema), async (c) => {
-    const { before } = c.req.valid('query');
-    return c.json(
-      await getDb()
-        .select()
-        .from(activityLog)
-        .where(before ? lt(activityLog.id, before) : undefined)
-        .orderBy(desc(activityLog.id))
-        .limit(50),
-    );
+  // ระบุปีได้ทั้งปี ไม่ระบุได้ 50 รายการล่าสุด
+  .get('/activity', valid('query', activitySchema), async (c) => {
+    const { year } = c.req.valid('query');
+    const rows = getDb()
+      .select()
+      .from(activityLog)
+      .where(
+        year
+          ? and(gte(activityLog.at, yearStart(year)), lt(activityLog.at, yearStart(year + 1)))
+          : undefined,
+      )
+      .orderBy(desc(activityLog.id));
+    return c.json(await (year ? rows : rows.limit(50)));
+  })
+
+  /** เดือนที่เลือกดูบันทึกการใช้งานได้ (YYYY-MM) ใหม่สุดก่อน */
+  .get('/activity/months', async (c) => {
+    const [first] = await getDb()
+      .select({ at: activityLog.at })
+      .from(activityLog)
+      .orderBy(asc(activityLog.id))
+      .limit(1);
+    const monthOf = (at: number) => todayInThailand(at).slice(0, 7);
+    const last = monthOf(context(c).now);
+    const from = first ? monthOf(first.at) : last;
+    const months: string[] = [];
+    for (let m = last; m >= from; m = addMonths(`${m}-01`, -1).slice(0, 7)) months.push(m);
+    return c.json(months);
   });

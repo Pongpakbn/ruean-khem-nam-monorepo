@@ -32,9 +32,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <body className="bg-background-canvas text-text-primary">
         <ThemeProvider brand={theme.brand} mode={theme.mode} contrast={theme.contrast}>
           <WdsProvider lang="th" currency="THB">
-            <Shell>
-              <Providers>{children}</Providers>
-            </Shell>
+            <Providers>
+              <Shell>{children}</Shell>
+            </Providers>
           </WdsProvider>
         </ThemeProvider>
       </body>

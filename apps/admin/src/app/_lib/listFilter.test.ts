@@ -31,16 +31,14 @@ describe('กรองและเรียงในตาราง', () => {
     expect(textsIn(ROWS, DAY)).toEqual(['ไม่ได้ใส่', '2026-12', '2027-01']);
   });
   test('ตัวที่เลือกไว้ไม่หายจากตัวเลือกเมื่อไม่มีแถวนั้นแล้ว', () => {
-    expect(textsIn([], NAME, ['เอก'])).toEqual(['เอก']);
+    expect(textsIn([], NAME, 'เอก')).toEqual(['เอก']);
   });
-  test('ในคอลัมน์เดียวตรงค่าใดก็ได้ ข้ามคอลัมน์ต้องตรงทั้งหมด', () => {
-    expect(names(withPicked(ROWS, COLUMNS, { name: ['เอก', 'ขวัญ'] }))).toEqual(['เอก', 'ขวัญ']);
-    expect(names(withPicked(ROWS, COLUMNS, { name: ['เอก', 'ขวัญ'], total: ['500 บาท'] }))).toEqual([
-      'ขวัญ',
-    ]);
+  test('ต้องตรงทุกคอลัมน์ที่เลือก', () => {
+    expect(names(withPicked(ROWS, COLUMNS, { total: '500 บาท' }))).toEqual(['กานต์', 'ขวัญ']);
+    expect(names(withPicked(ROWS, COLUMNS, { total: '500 บาท', name: 'ขวัญ' }))).toEqual(['ขวัญ']);
   });
   test('ไม่ได้เลือกอะไรคืนรายการตัวเดิม ตารางจะได้ไม่เด้งกลับหน้า 1', () => {
-    expect(withPicked(ROWS, COLUMNS, { name: [] })).toBe(ROWS);
+    expect(withPicked(ROWS, COLUMNS, { name: '' })).toBe(ROWS);
     expect(sortRows(ROWS, COLUMNS, null)).toBe(ROWS);
   });
   test('เรียงแบบไทยและแบบตัวเลข ไม่แก้รายการเดิม', () => {

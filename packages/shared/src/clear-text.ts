@@ -3,7 +3,7 @@ import { dateSchema } from './schemas.ts';
 
 /** ข้อความที่พิมพ์เองและไม่มีหน้าจอให้แก้แล้ว อาจมีชื่อเล่นหรือเรื่องของคนที่ขอลบข้อมูล */
 export const TEXT_SOURCE_LABEL = {
-  activity: 'ประวัติการแก้',
+  activity: 'บันทึกการใช้งาน',
   water: 'สภาพน้ำ',
   booking: 'การจองที่จบแล้ว',
   repair: 'งานซ่อมที่เสร็จแล้ว',

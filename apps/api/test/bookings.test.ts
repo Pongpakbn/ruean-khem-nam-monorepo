@@ -93,31 +93,19 @@ describe('จองแล้วกันวัน', () => {
     expect(await unavailable()).toHaveLength(3);
   });
 
-  test('กันวันรอโอนย้อนหลังไม่ได้ โดยนับวันตามเวลาไทย', async () => {
-    at('2027-01-20T00:30:00+07:00');
-    const past = await admin(
-      'POST',
-      '/bookings',
-      booking({ checkIn: '2027-01-19', checkOut: '2027-01-21' }),
-    );
-    expect(past).toMatchObject({ status: 400, body: { error: { field: 'checkIn' } } });
-    await book();
-  });
-
-  test('ลงแขกที่พักอยู่แล้วและรายการเก่าได้แบบไม่ต้องมัดจำ แล้วกดเข้าพักและออกต่อได้', async () => {
-    const staying = await book({
-      checkIn: '2027-01-09',
-      checkOut: '2027-01-12',
-      waiveDeposit: true,
-    });
-    expect(staying).toMatchObject({ status: 'confirmed', holdExpiresAt: null, total: 3000 });
-    expect(await mustAct(staying, 'check_in')).toMatchObject({ status: 'checked_in' });
-    const old = await book({ checkIn: '2027-01-02', checkOut: '2027-01-03', waiveDeposit: true });
-    const left = await mustAct(await mustAct(old, 'check_in'), 'check_out');
-    expect(left).toMatchObject({ status: 'checked_out', balance: 1000 });
-    const clash = booking({ checkIn: '2027-01-02', checkOut: '2027-01-03', waiveDeposit: true });
-    expect((await admin('POST', '/bookings', clash)).status).toBe(409);
-  });
+  test.each([false, true])(
+    'จองย้อนหลังไม่ได้ โดยนับวันตามเวลาไทย (ยกเว้นมัดจำ: %s)',
+    async (waiveDeposit) => {
+      at('2027-01-20T00:30:00+07:00');
+      const past = await admin(
+        'POST',
+        '/bookings',
+        booking({ checkIn: '2027-01-19', checkOut: '2027-01-21', waiveDeposit }),
+      );
+      expect(past).toMatchObject({ status: 400, body: { error: { field: 'checkIn' } } });
+      await book();
+    },
+  );
 
   test('ลูกค้าเบอร์เดิมไม่ถูกสร้างซ้ำ และชื่อเดิมไม่ถูกทับ', async () => {
     await book();

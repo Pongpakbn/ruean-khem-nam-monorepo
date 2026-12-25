@@ -1,56 +1,56 @@
 'use client';
 
-import { ChevronLeftIcon, ChevronRightIcon } from '@pongpakbn/icons';
-import { Alert, Button, cn, IconButton, SectionCard } from '@pongpakbn/ui';
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '@pongpakbn/icons';
+import { Alert, Button, cn, IconButton, Select } from '@pongpakbn/ui';
 import {
   type AdminCalendar,
   addDays,
   addMonths,
   type CalendarNight,
+  isWeekendNight,
   type NightRange,
   nightsOf,
   STATUS_LABEL,
 } from '@rkn/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
 import Link from 'next/link';
-import { countPeople, describeStay, longDate, monthName } from '../_lib/format';
-import { monthRange, monthStart } from '../_lib/nights';
+import type { ReactNode } from 'react';
+import { countPeople, describeStay, longDate, monthName, monthOnly } from '../_lib/format';
+import { monthInYear, monthRange, monthStart, monthsFrom } from '../_lib/nights';
+import { BLOCK_OF, CLOSED_BLOCK, toneOf } from '../_lib/statusLook';
+import { Panel } from './ui';
 
 const WEEKDAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+const FRIDAY = WEEKDAYS.indexOf('ศ');
 
-const WAITING =
-  'border border-feedback-warning-border bg-feedback-warning-background text-feedback-warning-foreground';
-const BOOKED = 'bg-action-primary-subtle-hover text-text-primary';
-const DONE = 'border border-border-default bg-background-subtle text-text-secondary';
-const CLOSED = 'border border-dashed border-border-strong text-text-secondary';
 const PICKED = 'border border-action-primary-default bg-surface-card text-text-primary';
-const BAND: Partial<Record<NonNullable<CalendarNight['status']>, string>> = {
-  pending_deposit: WAITING,
-  pending_review: WAITING,
-  confirmed: BOOKED,
-  checked_in: 'bg-action-primary-default text-action-primary-foreground',
-};
+/** คืนศุกร์ เสาร์ และวันหยุด รองพื้นให้เห็นว่าเป็นคืนที่คนอยากมา */
+const PEAK = 'bg-background-subtle';
+
 /** สีของคืนที่ไม่ว่าง */
-const nightLook = ({ status }: CalendarNight) => (status ? (BAND[status] ?? DONE) : CLOSED);
+const nightLook = ({ status }: CalendarNight) => (status ? BLOCK_OF[toneOf(status)] : CLOSED_BLOCK);
 
 const LEGEND = [
-  ['รอมัดจำ', WAITING],
-  ['จองแล้ว', BOOKED],
-  ['เข้าพัก', BAND.checked_in],
-  ['ออกแล้ว', DONE],
-  ['ปิด', CLOSED],
+  ['รอมัดจำ', BLOCK_OF.waiting],
+  ['จองแล้ว', BLOCK_OF.booked],
+  ['เข้าพัก', BLOCK_OF.staying],
+  ['ออกแล้ว', BLOCK_OF.done],
+  ['ปิด', CLOSED_BLOCK],
+  ['คืนศุกร์ เสาร์ หรือวันหยุด', `border border-border-default ${PEAK}`],
 ] as const;
 
 export function MonthNav({
   month,
   onMonth,
   today,
+  first,
   last,
 }: {
   month: string;
   onMonth: (month: string) => void;
   today: string;
-  /** เดือนสุดท้ายที่เลื่อนไปได้ */
+  /** เดือนแรกและเดือนสุดท้ายที่เลื่อนไปได้ */
+  first?: string;
   last?: string;
 }) {
   const now = monthStart(today);
@@ -65,6 +65,7 @@ export function MonthNav({
         size="sm"
         label="เดือนก่อน"
         icon={<ChevronLeftIcon />}
+        disabled={!!first && month <= first}
         onClick={() => onMonth(addMonths(month, -1))}
       />
       <IconButton
@@ -73,6 +74,39 @@ export function MonthNav({
         icon={<ChevronRightIcon />}
         disabled={!!last && month >= last}
         onClick={() => onMonth(addMonths(month, 1))}
+      />
+    </div>
+  );
+}
+
+/** เลือกเดือนแบบเดียวกันทุกหน้า months กับ month เป็น YYYY-MM */
+export function MonthSelect({
+  month,
+  months,
+  onMonth,
+}: {
+  month: string;
+  months: string[];
+  onMonth: (month: string) => void;
+}) {
+  const year = month.slice(0, 4);
+  const inYear = months.filter((m) => m.startsWith(year)).sort();
+  const years = [...new Set(months.map((m) => m.slice(0, 4)))].sort().reverse();
+  return (
+    <div className="flex items-center gap-inline-xs">
+      <Select
+        aria-label="เดือน"
+        className="w-36"
+        value={month}
+        onValueChange={onMonth}
+        options={inYear.map((m) => ({ value: m, label: monthOnly(`${m}-01`) }))}
+      />
+      <Select
+        aria-label="ปี"
+        className="w-24"
+        value={year}
+        onValueChange={(y) => onMonth(monthInYear(months, y, month))}
+        options={years.map((y) => ({ value: y, label: String(Number(y) + 543) }))}
       />
     </div>
   );
@@ -152,19 +186,29 @@ export function MonthGrid({
   return (
     <div>
       <div aria-hidden="true" className="grid grid-cols-7 text-label-sm text-text-secondary">
-        {WEEKDAYS.map((d) => (
-          <span key={d} className="px-inset-xs pb-inset-xs">
+        {WEEKDAYS.map((d, i) => (
+          <span
+            key={d}
+            className={cn(
+              'px-inset-xs pb-inset-xs',
+              i >= FRIDAY && 'text-feedback-warning-foreground',
+            )}
+          >
             <span className="block w-icon-lg text-center">{d}</span>
           </span>
         ))}
       </div>
-      <ul aria-label={`ปฏิทิน ${monthName(month)}`} aria-busy={loading} className="grid grid-cols-7">
+      <ul
+        aria-label={`ปฏิทิน ${monthName(month)}`}
+        aria-busy={loading}
+        className="grid grid-cols-7 border-b border-l border-border-subtle"
+      >
         {WEEKDAYS.slice(0, blanks).map((d, i) => (
           <li
             key={d}
             aria-hidden="true"
             style={{ gridRow: 1, gridColumnStart: i + 1 }}
-            className="border-t border-border-subtle"
+            className="border-t border-r border-border-subtle bg-background-subtle"
           />
         ))}
         {nights.map((night, i) => {
@@ -174,7 +218,8 @@ export function MonthGrid({
           const action = press(night, t);
           const on = picked(night) || (!!openId && t?.bookingId === openId);
           const cell = cn(
-            'block aspect-[3/4] w-full border-t border-border-subtle py-inset-xs text-start align-top sm:aspect-[4/3]',
+            'block aspect-[3/4] w-full border-t border-r border-border-subtle py-inset-xs text-start align-top sm:aspect-[4/3]',
+            (holiday || isWeekendNight(night)) && PEAK,
             // จอกว้างใช้ความสูงคงที่ ไม่งั้นช่องสูงตามความกว้างจนเห็นไม่ครบเดือนในจอเดียว
             detailed && 'lg:aspect-auto lg:h-24',
             action &&
@@ -187,13 +232,18 @@ export function MonthGrid({
                 <span
                   className={cn(
                     'flex size-icon-lg shrink-0 items-center justify-center rounded-pill text-label-md tabular-nums',
-                    night < today ? 'text-text-muted' : 'text-text-primary',
+                    // สีแบบปิดใช้งานจางจนอ่านไม่ออกในโหมดมืด
+                    night >= today ? 'text-text-primary' : 'text-text-muted',
                     night === today && 'bg-action-primary-default text-action-primary-foreground',
                   )}
                 >
                   {Number(night.slice(8))}
                 </span>
-                <span className="hidden truncate sm:block">{holiday}</span>
+                {holiday && (
+                  <span className="hidden truncate text-feedback-warning-foreground sm:block">
+                    {holiday}
+                  </span>
+                )}
               </span>
             </span>
           );
@@ -261,24 +311,46 @@ export const MonthLegend = () => (
   </ul>
 );
 
+/** ย้อนหลัง 1 ปี (หรือเท่าที่ from กำหนด) ล่วงหน้า 1 ปีครึ่ง และต้องมีเดือนที่ดูอยู่ด้วยถ้าเลื่อนออกไปไกลกว่านั้น */
+function monthChoices(month: string, today: string, from?: string) {
+  const shown = month.slice(0, 7);
+  const now = monthStart(today);
+  const first = [(from ?? addMonths(now, -12)).slice(0, 7), shown].sort()[0] as string;
+  const last = [addMonths(now, 18).slice(0, 7), shown].sort()[1] as string;
+  return monthsFrom(first, last).reverse();
+}
+
 export function MonthCard({
   calendar,
   data = calendar.data,
   onMonth,
   hint,
+  summary,
+  first,
   ...grid
 }: Omit<MonthGridProps, 'calendar' | 'loading'> & {
+  /** เดือนแรกที่เลือกได้ ไม่ใส่คือย้อนดูได้ 1 ปี */
+  first?: string;
   calendar: UseQueryResult<AdminCalendar>;
   /** ข้อมูลที่กรองแล้ว ถ้าต่างจากที่โหลดมา */
   data?: AdminCalendar;
   onMonth: (month: string) => void;
   hint?: string;
+  summary?: ReactNode;
 }) {
   return (
-    <SectionCard
-      title={<span aria-live="polite">{monthName(grid.month)}</span>}
-      description={hint}
-      action={<MonthNav month={grid.month} onMonth={onMonth} today={grid.today} />}
+    <Panel
+      // จอมือถือซ่อนไอคอน ไม่อย่างนั้นช่องเดือนกับปีตกลงบรรทัดใหม่ ทิ้งไอคอนไว้บรรทัดเดียว
+      icon={<CalendarIcon className="max-sm:hidden" />}
+      title={
+        <MonthSelect
+          month={grid.month.slice(0, 7)}
+          months={monthChoices(grid.month, grid.today, first)}
+          onMonth={(m) => onMonth(`${m}-01`)}
+        />
+      }
+      hint={hint}
+      action={<MonthNav month={grid.month} onMonth={onMonth} today={grid.today} first={first} />}
     >
       {calendar.isError && (
         <Alert
@@ -294,12 +366,13 @@ export function MonthCard({
           {calendar.error.message}
         </Alert>
       )}
+      {summary}
       <MonthGrid
         {...grid}
         calendar={data}
         loading={calendar.isPending || calendar.isPlaceholderData}
       />
       <MonthLegend />
-    </SectionCard>
+    </Panel>
   );
 }

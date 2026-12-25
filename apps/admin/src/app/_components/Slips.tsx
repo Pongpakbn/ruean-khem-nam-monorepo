@@ -1,11 +1,12 @@
 'use client';
 
-import { Badge, Button, SectionCard } from '@pongpakbn/ui';
+import { ImageIcon } from '@pongpakbn/icons';
+import { Badge, Button } from '@pongpakbn/ui';
 import { type BookingDetail, MAX_SLIPS, type SlipCheck } from '@rkn/shared';
 import { useRef } from 'react';
 import { useAttachSlip, useRemoveSlip } from '../_lib/api';
 import { baht, dateTime } from '../_lib/format';
-import { ConfirmButton, done, failed, Muted, Photo } from './ui';
+import { ConfirmButton, done, failed, Muted, Panel, Photo } from './ui';
 
 /** ผลตรวจ QR ในรูป QR บอกแค่ว่าเป็นสลิป ไม่บอกว่าเงินเข้าหรือยอดถูก */
 const CHECK: Record<SlipCheck, { text: string; tone: 'neutral' | 'warning' | 'danger' }> = {
@@ -54,7 +55,7 @@ export function Slips({ b }: { b: BookingDetail }) {
   const remove = useRemoveSlip(b.id);
   if (b.slips.length === 0 && !b.editable) return null;
   return (
-    <SectionCard title="สลิป" action={<SlipButton b={b} />}>
+    <Panel icon={<ImageIcon />} title="สลิป" action={<SlipButton b={b} />}>
       {b.slips.length === 0 ? (
         <Muted>
           {b.source === 'web'
@@ -90,6 +91,6 @@ export function Slips({ b }: { b: BookingDetail }) {
           <Muted>ระบบลบรูปเองหลังลูกค้าออก 90 วัน</Muted>
         </>
       )}
-    </SectionCard>
+    </Panel>
   );
 }

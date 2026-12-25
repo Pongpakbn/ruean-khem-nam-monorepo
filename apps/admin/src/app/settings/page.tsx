@@ -1,16 +1,22 @@
 'use client';
 
 import {
+  AlertTriangleIcon,
+  CalendarIcon,
+  CheckCircleIcon,
+  EyeIcon,
+  GlobeIcon,
+  ImageIcon,
+  SendIcon,
+  SettingsIcon,
+} from '@pongpakbn/icons';
+import {
   Alert,
   Button,
-  Card,
+  cn,
   DatePicker,
   Field,
   Input,
-  List,
-  ListItem,
-  PageHeader,
-  SectionCard,
   Switch,
   Tabs,
   TabsContent,
@@ -28,14 +34,16 @@ import {
 } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { History } from '../_components/History';
+import { Header } from '../_components/Header';
 import {
+  CARD,
   Column,
   ConfirmButton,
   done,
   failed,
   Muted,
   Page,
+  Panel,
   Photo,
   PhotoField,
   Problem,
@@ -45,11 +53,9 @@ import {
 } from '../_components/ui';
 import {
   messageOf,
-  useActivity,
   useBotCheck,
   useHolidays,
   useLine,
-  usePeople,
   usePhotos,
   useRemoveHoliday,
   useSavePhotos,
@@ -59,7 +65,7 @@ import {
   useTestLine,
   useUpload,
 } from '../_lib/api';
-import { baht, dateTime, longDate, SETTING_LABEL, useNow } from '../_lib/format';
+import { baht, longDate, SETTING_LABEL, useNow } from '../_lib/format';
 import { useWide } from '../_lib/useWide';
 
 type Key = keyof Settings;
@@ -188,7 +194,7 @@ function Section({ settings, section }: { settings: Settings; section: Group }) 
   }
 
   return (
-    <SectionCard title={section.title} description={section.note}>
+    <Panel icon={<SettingsIcon />} title={section.title} hint={section.note}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-stack-md">
         <div className="grid items-start gap-inline-lg sm:grid-cols-2">
           {section.fields.map(({ key, unit, hint }) => {
@@ -236,7 +242,7 @@ function Section({ settings, section }: { settings: Settings; section: Group }) 
           </Button>
         )}
       </form>
-    </SectionCard>
+    </Panel>
   );
 }
 
@@ -251,10 +257,14 @@ function Holidays() {
   const [date, setDate] = useState('');
   const [name, setName] = useState('');
   return (
-    <SectionCard title="วันหยุดยาว" description="คืนวันหยุดใช้ราคาขั้นต่ำของลานแบบเดียวกับศุกร์และเสาร์">
+    <Panel
+      icon={<CalendarIcon />}
+      title="วันหยุดยาว"
+      hint="คืนวันหยุดใช้ราคาขั้นต่ำของลานแบบเดียวกับศุกร์และเสาร์"
+    >
       <form
         noValidate
-        className="grid items-end gap-inline-md sm:grid-cols-[1fr_1fr_auto]"
+        className="grid items-end gap-inline-md sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={(e) => {
           e.preventDefault();
           add.mutate(
@@ -314,7 +324,58 @@ function Holidays() {
       ) : (
         <Waiting error={holidays.error} retry={() => void holidays.refetch()} />
       )}
-    </SectionCard>
+    </Panel>
+  );
+}
+
+/** ข้อมูลที่ต้องครบก่อนเปิดรับจอง และอยู่หมวดไหน */
+const REQUIRED: [keyof Settings, string][] = [
+  ['bankName', 'bank'],
+  ['bankAccountName', 'bank'],
+  ['bankAccountNumber', 'bank'],
+  ['campMaxGuests', 'rates'],
+];
+
+function Readiness({ missing }: { missing: (keyof Settings)[] }) {
+  return (
+    <ul aria-label="ความพร้อมก่อนเปิดรับจอง" className={ruled}>
+      {REQUIRED.map(([key, tab]) => (
+        <li key={key} className={row}>
+          <span className="flex items-center gap-inline-sm">
+            {missing.includes(key) ? (
+              <AlertTriangleIcon size="sm" className="shrink-0 text-feedback-warning-icon" />
+            ) : (
+              <CheckCircleIcon size="sm" className="shrink-0 text-feedback-success-icon" />
+            )}
+            {SETTING_LABEL[key]}
+          </span>
+          {missing.includes(key) ? (
+            <TextLink href={`/settings?tab=${tab}`}>ไปใส่ตอนนี้</TextLink>
+          ) : (
+            <Muted>ใส่แล้ว</Muted>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** เลขบัญชีผิดหนึ่งตัวเงินไปผิดคน จึงให้เห็นแบบที่ลูกค้าจะเห็น */
+function BankPreview({ settings: s }: { settings: Settings }) {
+  return (
+    <Panel icon={<EyeIcon />} title="ลูกค้าจะเห็นแบบนี้">
+      {s.bankAccountNumber ? (
+        <div className="flex flex-col gap-stack-xs rounded-control-md border border-border-default bg-background-subtle p-inset-md">
+          <span className="text-body-sm text-text-secondary">
+            โอนมัดจำ {baht(s.depositAmount)} เข้าบัญชี {s.bankName}
+          </span>
+          <b className="text-heading-sm tabular-nums">{s.bankAccountNumber}</b>
+          <span className="text-body-sm">{s.bankAccountName}</span>
+        </div>
+      ) : (
+        <Muted>ยังไม่ได้ใส่เลขบัญชี</Muted>
+      )}
+    </Panel>
   );
 }
 
@@ -328,7 +389,7 @@ function WebBooking({ settings }: { settings: Settings }) {
   // ยังไม่รู้ผลก็ยังไม่ให้เปิด ส่วนปิดทำได้เสมอ
   const ready = missing.length === 0 && (bot === 'on' || bot === 'dev');
   return (
-    <SectionCard title="จองบนเว็บ">
+    <Panel icon={<GlobeIcon />} title="จองบนเว็บ">
       <Switch
         label={SETTING_LABEL.webBooking}
         description="ลูกค้าเลือกวัน โอนมัดจำ และแนบสลิปเอง ปิดแล้วเว็บเป็นแบบโทรจอง คนที่จองไว้แล้วยังแนบสลิปได้"
@@ -344,13 +405,7 @@ function WebBooking({ settings }: { settings: Settings }) {
           )
         }
       />
-      {missing.length > 0 && (
-        <Alert tone="warning" title="ยังเปิดไม่ได้ ข้อมูลยังไม่ครบ">
-          ใส่ {missing.map((key) => SETTING_LABEL[key]).join(', ')} ใน{' '}
-          <TextLink href="/settings?tab=bank">รับโอน</TextLink> และ{' '}
-          <TextLink href="/settings?tab=rates">ราคา</TextLink> ก่อน
-        </Alert>
-      )}
+      <Readiness missing={missing} />
       {botCheck.error && <Waiting error={botCheck.error} retry={() => void botCheck.refetch()} />}
       {bot === 'missing' && (
         <Alert
@@ -378,7 +433,7 @@ function WebBooking({ settings }: { settings: Settings }) {
           {SETTING_LABEL.campPeakMinimum}” ในหน้าราคา
         </Alert>
       )}
-    </SectionCard>
+    </Panel>
   );
 }
 
@@ -392,7 +447,8 @@ function Line({ settings }: { settings: Settings }) {
       onError: failed,
     });
   return (
-    <SectionCard
+    <Panel
+      icon={<SendIcon />}
       title="แจ้งเตือน LINE"
       action={
         line.data?.ready && (
@@ -444,7 +500,7 @@ function Line({ settings }: { settings: Settings }) {
         checked={settings.notifyEvening}
         onCheckedChange={(notifyEvening) => set({ notifyEvening })}
       />
-    </SectionCard>
+    </Panel>
   );
 }
 
@@ -463,7 +519,7 @@ function Photos() {
     put(next, 'เลื่อนรูปแล้ว');
   };
   return (
-    <SectionCard title="รูปบนเว็บลูกค้า" description="รูปแรกเป็นรูปหลัก">
+    <Panel icon={<ImageIcon />} title="รูปบนเว็บลูกค้า" hint="รูปแรกเป็นรูปหลัก">
       {!list ? (
         <Waiting error={photos.error} retry={() => void photos.refetch()} />
       ) : (
@@ -540,76 +596,14 @@ function Photos() {
           }
         />
       )}
-    </SectionCard>
-  );
-}
-
-function People() {
-  const people = usePeople();
-  return (
-    <SectionCard
-      title="คนที่เคยเข้ามาแก้ข้อมูล"
-      description="เพิ่มหรือเอาคนออกทำที่ Cloudflare Access เมื่อขึ้นใช้จริง"
-    >
-      {!people.data ? (
-        <Waiting error={people.error} retry={() => void people.refetch()} />
-      ) : people.data.length === 0 ? (
-        <Muted>ยังไม่มี</Muted>
-      ) : (
-        <ul className={ruled}>
-          {people.data.map((p) => (
-            <li key={p.actor} className={row}>
-              <span className="min-w-0 break-words">{p.actor}</span>
-              <Muted>ล่าสุด {dateTime(p.lastAt)}</Muted>
-            </li>
-          ))}
-        </ul>
-      )}
-    </SectionCard>
-  );
-}
-
-function RecentHistory() {
-  const activity = useActivity();
-  return (
-    <SectionCard title="ประวัติการแก้ล่าสุด">
-      {activity.data ? (
-        <>
-          <History activity={activity.data} limit={10} withBooking />
-          <TextLink href="/history">ล้างข้อความในประวัติ</TextLink>
-        </>
-      ) : (
-        <Waiting error={activity.error} retry={() => void activity.refetch()} />
-      )}
-    </SectionCard>
+    </Panel>
   );
 }
 
 const TABS: { id: string; label: string; content: (settings: Settings) => ReactNode }[] = [
   {
-    id: 'rates',
-    label: 'ราคาและมัดจำ',
-    content: (s) => (
-      <>
-        <Section settings={s} section={SECTIONS.rates} />
-        <Section settings={s} section={SECTIONS.deposit} />
-      </>
-    ),
-  },
-  {
-    id: 'bank',
-    label: 'รับโอนและแจ้งเตือน',
-    content: (s) => (
-      <>
-        <Section settings={s} section={SECTIONS.bank} />
-        <Line settings={s} />
-      </>
-    ),
-  },
-  { id: 'holidays', label: 'วันหยุด', content: () => <Holidays /> },
-  {
     id: 'site',
-    label: 'เว็บลูกค้า',
+    label: 'เว็บลูกค้าและเปิดจอง',
     content: (s) => (
       <>
         {!s.sitePhone && !s.siteLine && (
@@ -625,17 +619,60 @@ const TABS: { id: string; label: string; content: (settings: Settings) => ReactN
     ),
   },
   {
-    id: 'log',
-    label: 'คนและประวัติ',
-    content: () => (
+    id: 'rates',
+    label: 'ราคาและมัดจำ',
+    content: (s) => (
       <>
-        <RecentHistory />
-        <People />
+        <Section settings={s} section={SECTIONS.rates} />
+        <Section settings={s} section={SECTIONS.deposit} />
       </>
     ),
   },
+  {
+    id: 'bank',
+    label: 'รับโอนและ LINE',
+    content: (s) => (
+      <>
+        <Section settings={s} section={SECTIONS.bank} />
+        <BankPreview settings={s} />
+        <Line settings={s} />
+      </>
+    ),
+  },
+  { id: 'holidays', label: 'วันหยุดยาว', content: () => <Holidays /> },
 ];
-const DEFAULT_TAB = 'rates';
+const DEFAULT_TAB = 'site';
+
+/** อันที่เลือกมีขีดสีกับตัวหนา ต่างจากอันที่เมาส์ชี้ซึ่งมีแค่พื้นจาง และเว้นช่องไม่ให้พื้นสองอันติดกันจนดูเป็นเลือกสองอัน */
+function MenuButton({
+  current,
+  onClick,
+  children,
+}: {
+  current: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={current ? 'page' : undefined}
+      onClick={onClick}
+      className={cn(
+        'wds-focus-ring flex min-h-control-lg items-center gap-inline-sm rounded-control-md px-inline-sm text-start',
+        current
+          ? 'bg-interactive-selected text-label-lg'
+          : 'text-body-md hover:bg-interactive-hover',
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn('h-icon-md w-inline-xs shrink-0 rounded-pill', current && 'bg-nav-indicator')}
+      />
+      {children}
+    </button>
+  );
+}
 
 /** จอคอมเมนูอยู่ซ้าย เนื้อหาอยู่ขวา มือถือเป็นแท็บด้านบน */
 function Sections({ settings }: { settings: Settings }) {
@@ -661,17 +698,19 @@ function Sections({ settings }: { settings: Settings }) {
       </Tabs>
     );
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,3fr)] items-start gap-inline-lg">
-      <Card padding="sm">
-        <nav aria-label="หมวดตั้งค่า">
-          <List divided={false}>
-            {TABS.map(({ id, label }) => (
-              <ListItem key={id} title={label} current={id === tab} onClick={() => open(id)} />
-            ))}
-          </List>
+    <div className="grid grid-cols-[16rem_minmax(0,1fr)] items-start gap-inline-lg">
+      <div className={cn(CARD, 'p-inset-sm')}>
+        <nav aria-label="หมวดตั้งค่า" className="flex flex-col gap-stack-xs">
+          {TABS.map(({ id, label }) => (
+            <MenuButton key={id} current={id === tab} onClick={() => open(id)}>
+              {label}
+            </MenuButton>
+          ))}
         </nav>
-      </Card>
-      <Column key={tab}>{TABS.find((t) => t.id === tab)?.content(settings)}</Column>
+      </div>
+      <div key={tab} data-enter="">
+        <Column>{TABS.find((t) => t.id === tab)?.content(settings)}</Column>
+      </div>
     </div>
   );
 }
@@ -680,7 +719,7 @@ export default function SettingsPage() {
   const settings = useSettings();
   return (
     <Page>
-      <PageHeader className="mb-0" title="ตั้งค่า" />
+      <Header title="ตั้งค่า" />
       {settings.data ? (
         <Sections settings={settings.data} />
       ) : (

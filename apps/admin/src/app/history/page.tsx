@@ -1,113 +1,192 @@
 'use client';
 
-import { EmptyState, PageHeader } from '@pongpakbn/ui';
-import { TEXT_SOURCE_LABEL, type TextRow } from '@rkn/shared';
+import { UserIcon } from '@pongpakbn/icons';
+import { Badge, Button, EmptyState, Select } from '@pongpakbn/ui';
+import { type Activity, todayInThailand } from '@rkn/shared';
+import Link from 'next/link';
 import { useDeferredValue, useMemo, useState } from 'react';
+import { Header } from '../_components/Header';
 import { type ListColumn, ListTable } from '../_components/ListTable';
+import { Muted, Page, Panel, ruled, Stacked, TextLink, Waiting } from '../_components/ui';
+import { useActivity, useActivityMonths, usePeople } from '../_lib/api';
 import {
-  ConfirmButton,
-  doneErasing,
-  Muted,
-  Page,
-  RouterLink,
-  TextLink,
-  Waiting,
-} from '../_components/ui';
-import { useClearText, useTexts } from '../_lib/api';
-import { actionTitle, actorName, dateTime } from '../_lib/format';
+  type ActivityGroup,
+  activityGroup,
+  actorName,
+  dateTime,
+  describeActivity,
+  monthName,
+  useNow,
+} from '../_lib/format';
 
-const kindText = (r: TextRow) =>
-  r.action
-    ? `${TEXT_SOURCE_LABEL[r.source]}: ${actionTitle(r.action)}`
-    : TEXT_SOURCE_LABEL[r.source];
-const actorText = (r: TextRow) => (r.actor ? actorName(r.actor) : '');
-
-function ClearButton({ row }: { row: TextRow }) {
-  const clear = useClearText();
-  const { source, id, stamp } = row;
-  return (
-    <ConfirmButton
-      title="ล้างข้อความนี้"
-      description={`"${row.text}" จะหายไปและเอากลับมาไม่ได้ วันที่ ยอดเงิน และชนิดรายการยังอยู่`}
-      confirm="ล้างข้อความ"
-      onConfirm={async () => {
-        doneErasing('ล้างข้อความแล้ว', await clear.mutateAsync({ source, id, stamp }));
-      }}
-    >
-      ล้าง
-    </ConfirmButton>
-  );
+interface Row {
+  id: number;
+  at: number;
+  actor: string;
+  title: string;
+  detail: string;
+  bookingId: string;
+  group: ActivityGroup;
 }
 
-const COLUMNS: ListColumn<TextRow>[] = [
+const GROUP_TONE = {
+  การจอง: 'success',
+  สลิป: 'info',
+  การเงิน: 'warning',
+  ปฏิทิน: 'brand',
+  ทั่วไป: 'neutral',
+} as const satisfies Record<ActivityGroup, string>;
+
+const rowOf = (a: Activity): Row => ({
+  id: a.id,
+  at: a.at,
+  actor: actorName(a.actor),
+  ...describeActivity(a),
+  bookingId: a.bookingId ?? '',
+  group: activityGroup(a.action),
+});
+
+const COLUMNS: ListColumn<Row>[] = [
   {
     id: 'at',
     header: 'เมื่อ',
     value: (r) => r.at,
-    text: (r) => dateTime(r.at),
     cell: (r) => <span className="whitespace-nowrap">{dateTime(r.at)}</span>,
   },
-  { id: 'kind', header: 'เรื่อง', value: kindText },
   {
-    id: 'text',
-    header: 'ข้อความ',
-    value: (r) => r.text,
+    id: 'group',
+    header: 'หมวด',
+    value: (r) => r.group,
+    cell: (r) => <Badge tone={GROUP_TONE[r.group]}>{r.group}</Badge>,
+    filter: true,
+  },
+  { id: 'actor', header: 'คนทำ', value: (r) => r.actor, filter: true },
+  {
+    id: 'title',
+    header: 'เรื่อง',
+    value: (r) => r.title,
     cell: (r) => (
-      <span className="flex items-center justify-between gap-inline-md">
-        <span className="min-w-0 whitespace-pre-line break-words">{r.text}</span>
-        <ClearButton row={r} />
-      </span>
+      <Stacked>
+        {r.title}
+        {r.detail && <Muted>{r.detail}</Muted>}
+      </Stacked>
     ),
+    filter: true,
   },
   {
     id: 'booking',
     header: 'การจอง',
-    value: (r) => r.bookingId ?? '',
+    value: (r) => r.bookingId,
     cell: (r) =>
       r.bookingId && <TextLink href={`/bookings/${r.bookingId}`}>{r.bookingId}</TextLink>,
-    hideOnMobile: true,
   },
-  { id: 'actor', header: 'คนที่พิมพ์', value: actorText, hideOnMobile: true },
 ];
 
+function People() {
+  const people = usePeople();
+  return (
+    <Panel
+      icon={<UserIcon />}
+      title="คนที่เคยเข้ามาแก้ข้อมูล"
+      hint="เพิ่มหรือเอาคนออกทำที่ Cloudflare Access เมื่อขึ้นใช้จริง"
+    >
+      {!people.data ? (
+        <Waiting error={people.error} retry={() => void people.refetch()} />
+      ) : people.data.length === 0 ? (
+        <Muted>ยังไม่มี</Muted>
+      ) : (
+        <ul className={ruled}>
+          {people.data.map((p) => (
+            <li
+              key={p.actor}
+              className="flex items-center justify-between gap-inline-md py-inset-sm first:pt-0 last:pb-0"
+            >
+              <span className="min-w-0 break-words">{p.actor}</span>
+              <Muted>ล่าสุด {dateTime(p.lastAt)}</Muted>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+const monthOf = (a: Activity) => todayInThailand(a.at).slice(0, 7);
+
+/** ช่องเดียวเลือกได้ทั้ง "ทั้งปี" (YYYY) และรายเดือน (YYYY-MM) */
+function periodOptions(months: string[]) {
+  const years = [...new Set(months.map((m) => m.slice(0, 4)))];
+  return years.flatMap((y) => [
+    { value: y, label: `ทั้งปี ${Number(y) + 543}` },
+    ...months
+      .filter((m) => m.startsWith(y))
+      .map((m) => ({ value: m, label: monthName(`${m}-01`) })),
+  ]);
+}
+
 export default function HistoryPage() {
+  const thisMonth = todayInThailand(useNow()).slice(0, 7);
+  const [period, setPeriod] = useState(thisMonth.slice(0, 4));
   const [search, setSearch] = useState('');
-  const q = useDeferredValue(search.trim());
-  const texts = useTexts(q);
-  const rows = useMemo(() => texts.data?.rows, [texts.data]);
+  const q = useDeferredValue(search.trim().toLowerCase());
+  const months = useActivityMonths().data ?? [thisMonth];
+  const year = Number(period.slice(0, 4));
+  const activity = useActivity(year);
+  const all = activity.data;
+  const rows = useMemo(
+    () =>
+      all
+        ?.filter((a) => monthOf(a).startsWith(period))
+        .map(rowOf)
+        .filter((r) =>
+          `${r.actor} ${r.title} ${r.detail} ${r.bookingId}`.toLowerCase().includes(q),
+        ),
+    [all, period, q],
+  );
+  const periodText = period.length === 4 ? `ปี ${year + 543}` : monthName(`${period}-01`);
   return (
     <Page>
-      <PageHeader
-        className="mb-0"
-        back={{ href: '/settings?tab=log', label: 'คนและประวัติ', as: RouterLink }}
-        title="ล้างข้อความในประวัติ"
-        description="ข้อความเก่าที่ไม่มีหน้าจอให้แก้แล้ว ใช้ลบชื่อเล่นหรือเรื่องของคนที่ขอให้ลบข้อมูล"
-      />
-      {!rows ? (
-        <Waiting error={texts.error} retry={() => void texts.refetch()} />
-      ) : (
-        <>
-          <ListTable
-            caption="ข้อความในประวัติ"
-            rows={rows}
-            columns={COLUMNS}
-            getRowId={(r) => `${r.source}:${r.id}`}
-            pageSize={20}
-            search={{
-              label: 'ค้นหาข้อความ',
-              placeholder: 'ชื่อ ข้อความ เลขที่จอง หรือคนที่พิมพ์',
-              value: search,
-              onChange: setSearch,
-            }}
-            narrowed={!!q}
-            noResults="ไม่พบข้อความที่ค้นหา"
-            empty={<EmptyState size="sm" title="ไม่มีข้อความให้ล้าง" />}
+      <Header
+        title="บันทึกการใช้งาน"
+        description="ใครแก้อะไรเมื่อไร"
+        action={
+          <Button variant="secondary" asChild>
+            <Link href="/history/clear">ล้างข้อความในบันทึก</Link>
+          </Button>
+        }
+        tabs={
+          <Select
+            aria-label="ช่วงเวลา"
+            className="w-48"
+            value={period}
+            onValueChange={setPeriod}
+            options={periodOptions(months)}
           />
-          {texts.data?.more && (
-            <Muted>แสดงแค่ {rows.length} รายการล่าสุด พิมพ์ค้นหาเพื่อดูรายการที่เก่ากว่านี้</Muted>
-          )}
-        </>
+        }
+      />
+      {!all || !rows ? (
+        <Waiting error={activity.error} retry={() => void activity.refetch()} />
+      ) : (
+        <ListTable
+          // แต่ละปีมีตัวเลือกคนละชุด เปลี่ยนปีแล้วเริ่มกรองใหม่
+          key={year}
+          caption={`บันทึกการใช้งาน ${periodText}`}
+          rows={rows}
+          columns={COLUMNS}
+          getRowId={(r) => String(r.id)}
+          pageSize={20}
+          search={{
+            label: 'ค้นหาบันทึก',
+            placeholder: 'ชื่อ เรื่อง หรือเลขที่จอง',
+            value: search,
+            onChange: setSearch,
+          }}
+          narrowed={all.length > rows.length}
+          noResults="ไม่พบรายการที่ค้นหา"
+          empty={<EmptyState size="sm" title="ช่วงนี้ยังไม่มีบันทึก" />}
+        />
       )}
+      <People />
     </Page>
   );
 }

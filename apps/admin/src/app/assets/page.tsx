@@ -1,6 +1,6 @@
 'use client';
 
-import { PlusIcon } from '@pongpakbn/icons';
+import { CheckCircleIcon, ClockIcon, DatabaseIcon, PlusIcon } from '@pongpakbn/icons';
 import {
   ActionMenu,
   Badge,
@@ -9,17 +9,19 @@ import {
   EmptyState,
   Field,
   Input,
-  PageHeader,
-  SectionCard,
   SegmentedControl,
   Select,
+  StatCard,
+  StatGrid,
   Switch,
   Tag,
 } from '@pongpakbn/ui';
 import { CONDITION_LABEL, type Condition, type Item, itemSchema, type Repair } from '@rkn/shared';
 import { useSearchParams } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
+import { Header } from '../_components/Header';
 import { type ListColumn, ListTable } from '../_components/ListTable';
+import { Rolling, SlidingPill } from '../_components/Motion';
 import {
   AmountField,
   Choices,
@@ -28,8 +30,10 @@ import {
   FormDialog,
   Muted,
   Page,
+  Panel,
   PhotoField,
   ruled,
+  STAT_GRID,
   TextLink,
   Waiting,
 } from '../_components/ui';
@@ -194,6 +198,37 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
   );
 }
 
+function Totals() {
+  const items = useItems().data;
+  const repairs = useRepairs().data;
+  if (!items || !repairs) return null;
+  const priced = items.filter((i) => i.unitValue !== null).length;
+  const checked = items.filter((i) => i.inCheck).length;
+  const open = repairs.filter((r) => !r.doneOn).length;
+  return (
+    <StatGrid aria-label="สรุปทรัพย์สิน" columns={3} className={STAT_GRID}>
+      <StatCard
+        icon={<DatabaseIcon />}
+        label="มูลค่ารวม"
+        value={<Rolling text={baht(items.reduce((sum, i) => sum + (worthOf(i) ?? 0), 0))} />}
+        hint={`ใส่ราคาแล้ว ${priced} จาก ${items.length} รายการ`}
+      />
+      <StatCard
+        icon={<CheckCircleIcon />}
+        label="อยู่ในรายการเช็ก"
+        value={<Rolling text={`${checked} จาก ${items.length}`} />}
+        hint="เช็กทุกครั้งหลังลูกค้าออก"
+      />
+      <StatCard
+        icon={<ClockIcon />}
+        label="งานซ่อมค้าง"
+        value={<Rolling text={`${open} งาน`} />}
+        hint={open > 0 ? 'ยังไม่เสร็จ' : 'ไม่มี'}
+      />
+    </StatGrid>
+  );
+}
+
 /** มูลค่ารวมของรายการนี้ ยังไม่ได้ใส่ราคาเป็น null */
 const worthOf = (i: Item) => (i.unitValue === null ? null : i.unitValue * i.quantity);
 const worthText = (i: Item) => {
@@ -234,11 +269,18 @@ function Items({ onEdit }: { onEdit: (i: Item) => void }) {
           </span>
         ),
       },
-      { id: 'place', header: 'อยู่ที่', value: (i) => i.location || 'ยังไม่ได้ระบุ' },
+      {
+        id: 'place',
+        header: 'อยู่ที่',
+        value: (i) => i.location || 'ยังไม่ได้ระบุ',
+        filter: true,
+        cell: (i) => <Badge emphasis="outline">{i.location || 'ยังไม่ได้ระบุ'}</Badge>,
+      },
       {
         id: 'state',
         header: 'สภาพ',
         value: (i) => CONDITION_LABEL[i.condition],
+        filter: true,
         cell: (i) => (
           <span className="inline-flex flex-wrap items-center gap-inline-xs">
             {CONDITION_LABEL[i.condition]}
@@ -419,7 +461,7 @@ function Repairs() {
   const finished = list.filter((r) => r.doneOn);
   return (
     <>
-      <SectionCard title="ยังไม่เสร็จ">
+      <Panel icon={<ClockIcon />} title="ยังไม่เสร็จ">
         {open.length === 0 ? (
           <EmptyState size="sm" variant="cleared" title="ไม่มีงานซ่อมค้าง" />
         ) : (
@@ -438,9 +480,9 @@ function Repairs() {
             )}
           />
         )}
-      </SectionCard>
+      </Panel>
       {finished.length > 0 && (
-        <SectionCard title="ซ่อมแล้ว">
+        <Panel icon={<CheckCircleIcon />} title="ซ่อมแล้ว">
           <RepairRows
             list={finished}
             end={(r) => (
@@ -450,7 +492,7 @@ function Repairs() {
               </span>
             )}
           />
-        </SectionCard>
+        </Panel>
       )}
       {finishing && <FinishDialog repair={finishing} onClose={() => setFinishing(null)} />}
       <ConfirmDialog
@@ -477,13 +519,10 @@ export default function AssetsPage() {
   const [dialog, setDialog] = useState<Item | 'item' | 'repair' | null>(null);
   const items = useItems().data;
   const open = useRepairs().data?.filter((r) => !r.doneOn).length;
-  const worth = items?.reduce((sum, i) => sum + (worthOf(i) ?? 0), 0);
   return (
     <Page>
-      <PageHeader
-        className="mb-0"
-        title="ทรัพย์สิน"
-        description={worth ? `ของที่ใส่ราคาแล้วรวม ${baht(worth)}` : 'ของที่ใช้ซ้ำและมีมูลค่า'}
+      <Header
+        title="ทรัพย์สินและงานซ่อม"
         action={
           <Button
             iconStart={<PlusIcon size="sm" />}
@@ -493,17 +532,20 @@ export default function AssetsPage() {
           </Button>
         }
         tabs={
-          <SegmentedControl
-            aria-label="ดูอะไร"
-            value={tab}
-            onValueChange={setTab}
-            options={[
-              { value: 'items', label: items ? `ของทั้งหมด ${items.length}` : 'ของทั้งหมด' },
-              { value: 'repairs', label: open ? `งานซ่อม ${open}` : 'งานซ่อม' },
-            ]}
-          />
+          <SlidingPill>
+            <SegmentedControl
+              aria-label="ดูอะไร"
+              value={tab}
+              onValueChange={setTab}
+              options={[
+                { value: 'items', label: items ? `ของทั้งหมด ${items.length}` : 'ของทั้งหมด' },
+                { value: 'repairs', label: open ? `งานซ่อม ${open}` : 'งานซ่อม' },
+              ]}
+            />
+          </SlidingPill>
         }
       />
+      <Totals />
       {tab === 'items' ? <Items onEdit={setDialog} /> : <Repairs />}
       {dialog === 'repair' ? (
         <RepairDialog onClose={() => setDialog(null)} />

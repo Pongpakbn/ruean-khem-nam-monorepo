@@ -22,6 +22,7 @@ const b = (o: Partial<BookingView>) =>
     holdExpiresAt: null,
     source: 'phone',
     slipAt: null,
+    expiredAt: null,
     createdAt: NOW,
     ...o,
   }) as BookingView;
@@ -29,6 +30,7 @@ const today = (o: Partial<TodayView>) =>
   ({
     waiting: [],
     lateSlips: [],
+    lapsed: [],
     refunds: [],
     unpaid: [],
     overdue: [],
@@ -69,32 +71,22 @@ test('สลิปที่ค้างนานหรือใกล้เข�
         b({ id: 'PHONE', status: 'pending_deposit', holdExpiresAt: NOW + 60_000 }),
       ],
       lateSlips: [b({ id: 'LATE', status: 'expired', paid: 0, slipAt: NOW })],
+      lapsed: [b({ id: 'LAPSED', status: 'expired', paid: 0, expiredAt: NOW })],
     }),
     NOW,
   );
-  expect(list.map((d) => d.bookingId)).toEqual(['OLD', 'SOON', 'LATE', 'NEW', 'PHONE']);
-  expect(list[0]?.money).toContain('ด่วน');
-  expect(list[2]?.money).toBe('แนบสลิปช้า วันไม่ว่างแล้ว');
+  expect(list.map((d) => d.bookingId)).toEqual(['OLD', 'SOON', 'LATE', 'LAPSED', 'NEW', 'PHONE']);
+  expect(list[0]?.tag).toContain('ด่วน');
+  expect(list[2]?.tag).toBe('แนบสลิปช้า วันไม่ว่างแล้ว');
+  expect(list[3]?.detail).toContain('เช็กว่าโอนมัดจำ 500 บาท มาหรือยัง');
 });
 
-test('ข้อความเตือนใส่แผนที่เมื่อมี และไม่ส่งสภาพน้ำที่เก่าเกิน 1 วัน', () => {
+test('ข้อความเตือนใส่แผนที่เมื่อมี', () => {
   const settings = { ...DEFAULT_SETTINGS, siteMap: 'https://maps.example.com/x' };
-  const water = (hours: number) => ({
-    level: 'clear' as const,
-    note: '',
-    actor: 'a@example.com',
-    at: NOW - hours * 3_600_000,
-  });
-  const fresh = reminderMessage(b({}), settings, water(2), NOW);
-  expect(fresh).toContain('ชำระวันเข้าพัก 500 บาท');
-  expect(fresh).toContain('สภาพน้ำ น้ำใส เล่นได้');
-  expect(fresh).toContain('แผนที่ https://maps.example.com/x');
-  const old = reminderMessage(
-    b({ balance: 0 }),
-    { ...DEFAULT_SETTINGS, siteMap: '' },
-    water(25),
-    NOW,
-  );
-  expect(old).toContain('ชำระครบแล้ว');
-  expect(old).not.toMatch(/สภาพน้ำ|แผนที่/);
+  const owing = reminderMessage(b({}), settings);
+  expect(owing).toContain('ชำระวันเข้าพัก 500 บาท');
+  expect(owing).toContain('แผนที่ https://maps.example.com/x');
+  const paid = reminderMessage(b({ balance: 0 }), { ...DEFAULT_SETTINGS, siteMap: '' });
+  expect(paid).toContain('ชำระครบแล้ว');
+  expect(paid).not.toContain('แผนที่');
 });

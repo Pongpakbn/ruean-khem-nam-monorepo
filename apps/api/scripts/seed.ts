@@ -47,7 +47,6 @@ try {
   ] as const)
     await call('POST', '/items', { name, location, quantity, unitValue, inCheck: true });
   await call('POST', '/expenses', { spentOn: day(0), category: 'electricity', amount: 850 });
-  await call('POST', '/water', { level: 'clear' });
   await act(await act(await book(0, 2, 'เอ'), 'receive_deposit'), 'check_in');
   await act(
     await book(4, 1, 'บี', { campGuests: 4, adults: 4, children: 2, note: 'มาถึงประมาณสองทุ่ม' }),

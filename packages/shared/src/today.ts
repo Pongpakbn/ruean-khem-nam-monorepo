@@ -1,28 +1,8 @@
-import { z } from 'zod';
 import type { BookingView } from './api.ts';
 import type { Repair } from './assets.ts';
-import { hasLateMoney, hasLateSlip } from './booking.ts';
+import { hasLateMoney, hasLateSlip, isAutoBooked, isUncheckedLapse } from './booking.ts';
 import { addDays } from './dates.ts';
 import type { MonthReport } from './money.ts';
-
-export const WATER_LABEL = {
-  clear: 'น้ำใส เล่นได้',
-  low: 'น้ำน้อย',
-  murky: 'น้ำขุ่น',
-  strong: 'น้ำแรง อย่าลงเล่น',
-  flood: 'น้ำหลาก',
-} as const;
-export type WaterLevel = keyof typeof WATER_LABEL;
-export const WATER_LEVELS = Object.keys(WATER_LABEL) as [WaterLevel, ...WaterLevel[]];
-export const waterSchema = z.strictObject({
-  level: z.enum(WATER_LEVELS),
-  note: z.string().trim().max(200).default(''),
-});
-export type WaterInput = z.infer<typeof waterSchema>;
-export interface WaterReport extends WaterInput {
-  at: number;
-  actor: string;
-}
 
 /** งานเบื้องหลังที่ทำไม่สำเร็จครั้งล่าสุด ส่วน phone คือการจองที่แยกออกมาตอนลบซ้ำและยังไม่รู้เบอร์ */
 export interface SystemProblem {
@@ -33,7 +13,6 @@ export interface SystemProblem {
 
 export interface TodayView {
   date: string;
-  water: WaterReport | null;
   /** รอตรวจสลิปและรอมัดจำ */
   waiting: BookingView[];
   arriving: BookingView[];
@@ -45,6 +24,10 @@ export interface TodayView {
   refunds: BookingView[];
   /** แนบสลิปมาหลังวันหลุด และได้วันเดิมคืนไม่ได้ */
   lateSlips: BookingView[];
+  /** ระบบยืนยันจากสลิปให้แล้ว ที่บ้านยังไม่ได้กดอะไร ใช้แจ้งทาง LINE ให้เช็กเงินเข้า */
+  slipBooked: BookingView[];
+  /** จองทางโทรหรือแชต เลยเวลาโอนแล้ว ยังไม่ได้เช็กว่าโอนมาหรือยัง */
+  lapsed: BookingView[];
   /** ออกแล้วแต่ยังเก็บเงินไม่ครบ ลบข้อมูลลูกค้าแล้วไม่รู้จะตามใครจึงไม่นับ */
   unpaid: BookingView[];
   /** ออกแล้วแต่ยังไม่ได้เช็กของ ลบข้อมูลลูกค้าแล้วเช็กไม่ได้จึงไม่นับ */
@@ -86,6 +69,8 @@ export function sortToday(
     // ลบซ้ำหลังกู้แล้วยอดคืนเดิมอาจกลับมา แต่ไม่รู้แล้วว่าต้องคืนใคร
     refunds: bookings.filter((b) => needsRefund(b) && !b.erased),
     lateSlips: bookings.filter(hasLateSlip),
+    slipBooked: bookings.filter(isAutoBooked),
+    lapsed: bookings.filter((b) => isUncheckedLapse(b) && !b.erased),
     unpaid: of('checked_out', (b) => b.balance > 0 && !b.erased),
     unchecked: o.hasChecklist
       ? of(

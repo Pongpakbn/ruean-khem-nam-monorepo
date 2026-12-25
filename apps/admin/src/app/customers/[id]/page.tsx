@@ -1,13 +1,13 @@
 'use client';
 
+import { BedDoubleIcon, HistoryIcon } from '@pongpakbn/icons';
 import {
   Alert,
   Button,
+  Disclosure,
   EmptyState,
   Field,
   Input,
-  PageHeader,
-  SectionCard,
   Select,
   Textarea,
 } from '@pongpakbn/ui';
@@ -24,6 +24,7 @@ import {
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { BookingList } from '../../_components/BookingList';
+import { Header } from '../../_components/Header';
 import {
   Choices,
   Column,
@@ -33,7 +34,7 @@ import {
   FormDialog,
   Muted,
   Page,
-  RouterLink,
+  Panel,
   Split,
   TextLink,
   Waiting,
@@ -279,7 +280,7 @@ function EraseDialog({ customer: c, onClose }: { customer: CustomerDetail; onClo
       <Muted>
         โน้ตที่ไม่ได้อยู่กับการจอง เช่น รายจ่ายหรือเหตุผลปิดวัน ระบบลบให้เฉพาะเบอร์และชื่อที่มีนามสกุล ที่ต้องตรวจเองคือชื่อเล่น
         ชื่อที่พิมพ์ติดกับคำอื่น และชื่อหรือเบอร์ที่ตอนนี้มีลูกค้าอีกคนใช้อยู่ ค้นและล้างทีละรายการได้ที่{' '}
-        <TextLink href="/history">ล้างข้อความในประวัติ</TextLink> ส่วนข้อความใน LINE
+        <TextLink href="/history/clear">ล้างข้อความในบันทึก</TextLink> ส่วนข้อความใน LINE
         และไฟล์สำรองเก่ายังมีข้อมูลนี้อยู่
       </Muted>
       <Field label="พิมพ์เบอร์ของลูกค้าคนนี้เพื่อยืนยัน" hint="ถามเบอร์ที่ใช้จองจากคนที่ขอให้ลบ">
@@ -304,34 +305,45 @@ function Erase({ customer: c }: { customer: CustomerDetail }) {
     return reason ? [{ id: b.id, checkIn: b.checkIn, reason }] : [];
   });
   return (
-    <SectionCard title="ลบข้อมูลตามที่ลูกค้าขอ">
-      {blocked.length > 0 ? (
-        <Alert tone="info" variant="outline" title="ยังลบไม่ได้ จัดการรายการนี้ให้จบก่อน">
-          <ul>
-            {blocked.map((b) => (
-              <li key={b.id}>
-                <TextLink href={`/bookings/${b.id}`}>{b.id}</TextLink> เข้าพัก {shortDate(b.checkIn)}{' '}
-                {b.reason}
-              </li>
-            ))}
-          </ul>
-        </Alert>
-      ) : (
-        <Muted>ลบทุกอย่างที่บอกว่าเป็นใคร เหลือวันที่และยอดเงินไว้คิดรายรับ</Muted>
-      )}
-      <Button
-        variant="danger"
-        size="sm"
-        className="self-start"
-        disabled={blocked.length > 0}
-        onClick={() => setAsking(true)}
-      >
-        ลบข้อมูลลูกค้า
-      </Button>
-      {asking && <EraseDialog customer={c} onClose={() => setAsking(false)} />}
-    </SectionCard>
+    // ลบแล้วกู้ไม่ได้ พับไว้ไม่ให้กดโดนง่าย
+    <Disclosure summary="ลบข้อมูลตามที่ลูกค้าขอ">
+      {/* Disclosure ไม่เว้นระยะระหว่างลูกให้ ไม่ครอบแล้วปุ่มติดกับข้อความ */}
+      <div className="flex flex-col gap-stack-md">
+        {blocked.length > 0 ? (
+          <Alert tone="info" variant="outline" title="ยังลบไม่ได้ จัดการรายการนี้ให้จบก่อน">
+            <ul>
+              {blocked.map((b) => (
+                <li key={b.id}>
+                  <TextLink href={`/bookings/${b.id}`}>{b.id}</TextLink> เข้าพัก{' '}
+                  {shortDate(b.checkIn)} {b.reason}
+                </li>
+              ))}
+            </ul>
+          </Alert>
+        ) : (
+          <Muted>ลบทุกอย่างที่บอกว่าเป็นใคร เหลือวันที่และยอดเงินไว้คิดรายรับ</Muted>
+        )}
+        <Button
+          variant="danger"
+          size="sm"
+          className="self-start"
+          disabled={blocked.length > 0}
+          onClick={() => setAsking(true)}
+        >
+          ลบข้อมูลลูกค้า
+        </Button>
+        {asking && <EraseDialog customer={c} onClose={() => setAsking(false)} />}
+      </div>
+    </Disclosure>
   );
 }
+
+const Total = ({ label, value }: { label: string; value: string }) => (
+  <div className="flex min-w-0 flex-col items-center rounded-control-md bg-background-subtle p-inset-sm">
+    <span className="text-caption text-text-secondary">{label}</span>
+    <b className="text-label-lg tabular-nums">{value}</b>
+  </div>
+);
 
 export default function CustomerPage() {
   const { id } = useParams<{ id: string }>();
@@ -341,9 +353,8 @@ export default function CustomerPage() {
   const c = customer.data;
   return (
     <Page>
-      <PageHeader
-        className="mb-0"
-        back={{ href: '/customers', label: 'ลูกค้า', as: RouterLink }}
+      <Header
+        back={{ href: '/customers', label: 'ลูกค้า' }}
         title={c?.name ?? 'ลูกค้า'}
         description={
           c &&
@@ -370,27 +381,31 @@ export default function CustomerPage() {
         <Waiting error={customer.error} retry={() => void customer.refetch()} />
       ) : (
         <Split>
-          <SectionCard title="การจองทั้งหมด">
+          <Panel icon={<BedDoubleIcon />} flush title="การจองทั้งหมด">
             {c.bookings.length > 0 ? (
               <BookingList bookings={c.bookings} now={now} />
             ) : (
-              <EmptyState size="sm" title="ยังไม่มีการจอง" />
+              <div className="p-inset-lg">
+                <EmptyState size="sm" title="ยังไม่มีการจอง" />
+              </div>
             )}
-          </SectionCard>
+          </Panel>
           <Column>
-            <SectionCard title="ประวัติ">
+            <Panel icon={<HistoryIcon />} title="ประวัติ">
+              <div className="flex gap-inline-sm [&>*]:flex-1">
+                <Total label="มาแล้ว" value={`${c.visits} ครั้ง`} />
+                <Total label="จ่ายแล้วรวม" value={baht(c.spent)} />
+              </div>
               <Facts
                 rows={[
-                  ['มาแล้ว', `${c.visits} ครั้ง`],
                   ['มาล่าสุด', c.lastVisit ? longDate(c.lastVisit) : 'ยังไม่เคยมา'],
                   ['ไม่มา', `${c.noShows} ครั้ง`],
                   ['ยกเลิกเอง', `${c.cancels} ครั้ง`],
-                  ['จ่ายแล้วรวม', <b key="spent">{baht(c.spent)}</b>],
                   ['รู้จักเราจาก', c.heardFrom ? HEARD_LABEL[c.heardFrom] : 'ไม่ทราบ'],
                   !!c.note && ['โน้ต', c.note],
                 ]}
               />
-            </SectionCard>
+            </Panel>
             <Erase customer={c} />
           </Column>
         </Split>

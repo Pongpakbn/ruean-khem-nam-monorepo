@@ -36,3 +36,167 @@
     bottom: var(--rkn-bottom-nav);
   }
 }
+
+/* เส้นคั่นในการ์ดจางหายไปทางปลายซ้ายขวา วาดเป็นพื้นหลังเพราะ border ไล่สีไม่ได้ ค่าตั้งต้นอยู่ขอบบน */
+@utility fade-line {
+  background-image: linear-gradient(
+    to right,
+    transparent,
+    var(--wds-color-border-default) 25%,
+    var(--wds-color-border-default) 75%,
+    transparent
+  );
+  background-size: 100% var(--wds-border-width-default);
+  background-repeat: no-repeat;
+}
+
+/* คืนที่ปิดรับจองในปฏิทิน ลายทแยงต้องเห็นได้ทั้งโหมดสว่างและมืด จึงใช้สีเส้นของ design system */
+@utility closed-stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0 var(--wds-space-inset-xs),
+    var(--wds-color-border-subtle) var(--wds-space-inset-xs) var(--wds-space-inset-sm)
+  );
+}
+
+/* ปุ่มและช่องกรอกแบบ vaultessed: ใช้เมาส์สูง 32px ตัวอักษร 14px จอสัมผัสคงขนาดเดิม
+   เพราะเป้าเล็กกดยาก และ iOS ซูมหน้าเมื่อตัวอักษรในช่องเล็กกว่า 16px */
+@media (pointer: fine) {
+  :root {
+    --wds-size-control-md: 2rem;
+  }
+
+  [data-slot="control"],
+  [data-slot="button"],
+  [data-slot="select-content"],
+  [data-slot="combobox-content"],
+  [role="menu"] {
+    --wds-typography-body-md-font-size: var(--wds-typography-body-sm-font-size);
+    --wds-typography-label-lg-font-size: var(--wds-typography-label-md-font-size);
+  }
+}
+
+/* กรอบโฟกัสของช่องกรอกทับขอบเดิม ไม่ลอยออกมาเป็นเส้นที่สอง */
+[data-slot="control"] {
+  --wds-focus-offset: -1px;
+}
+
+/* ป้ายของ checkbox กับ radio ให้เท่าข้อความช่องอื่นในฟอร์ม */
+[data-slot="checkbox"] ~ div > label,
+button[role="radio"] ~ span > label {
+  font-size: var(--wds-typography-body-sm-font-size);
+  line-height: var(--wds-typography-body-sm-line-height);
+}
+
+/* ---- motion แบบ vaultessed ระยะเวลาใช้ token ของ design system ซึ่งเป็น 0 เมื่อเครื่องตั้งลดการเคลื่อนไหว ---- */
+
+/* เปลี่ยนแท็บแล้วเนื้อหาค่อย ๆ ขึ้นมา data-enter ใช้กับเมนูตั้งค่าจอกว้างที่ไม่ได้ใช้ Tabs */
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-slot="tabs-content"][data-state="active"],
+[data-enter] {
+  animation: panel-enter var(--wds-motion-duration-fast) var(--wds-motion-easing-enter) both;
+}
+
+/* ข้อความแจ้งปัดตามนิ้วอยู่แล้ว เติมให้เด้งกลับและเลื่อนหายอย่างนุ่มนวล */
+[data-radix-collection-item][data-swipe="cancel"] {
+  transition: translate var(--wds-motion-duration-fast) var(--wds-motion-easing-standard);
+}
+
+[data-radix-collection-item][data-swipe="end"] {
+  opacity: 0;
+  transition:
+    translate var(--wds-motion-duration-fast) var(--wds-motion-easing-standard),
+    opacity var(--wds-motion-duration-fast) var(--wds-motion-easing-standard);
+}
+
+/* SlidingPill วาดแถบเลือกเอง ปุ่มต้องลอยเหนือแถบและไม่ระบายสีซ้ำ */
+[data-sliding] [data-slot="segmented-control-item"] {
+  position: relative;
+}
+
+[data-sliding] [data-slot="segmented-control-item"][data-state="on"] {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* Rolling: แต่ละหลักเป็นแถบ 0-9 ที่เลื่อนไปยังเลขของมัน */
+[data-rolling] {
+  display: inline-flex;
+  align-items: flex-start;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+[data-rolling] > span {
+  height: 1.2em;
+  white-space: pre;
+}
+
+[data-rolling] > [data-digit] {
+  overflow: hidden;
+}
+
+[data-rolling] > [data-digit] > span {
+  display: flex;
+  flex-direction: column;
+  translate: 0 calc(var(--digit) * -10%);
+  transition: translate calc(var(--wds-motion-duration-deliberate) * 1.6)
+    cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--col) * 35ms);
+}
+
+[data-rolling] > [data-digit] > span > span {
+  height: 1.2em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-rolling] > [data-digit] > span {
+    transition-delay: 0ms;
+  }
+}
+
+/*
+ * กราฟแท่งหน้าตาแบบ vaultessed: เส้นตารางเป็นเส้นประจาง ไม่มีเส้นแกน ชี้แล้วพื้นจางหลังแท่ง
+ * คำอธิบายสีเป็นวงกลมอยู่กลาง design system ไม่มี prop ให้ตั้ง จึงแต่งที่ส่วนที่มันวาดออกมา
+ */
+[data-slot="chart"] .recharts-cartesian-grid line {
+  stroke: var(--wds-color-chart-axis);
+  stroke-dasharray: 3 3;
+  stroke-opacity: 0.35;
+}
+
+[data-slot="chart"] .recharts-cartesian-axis-line {
+  display: none;
+}
+
+[data-slot="chart"] .recharts-tooltip-cursor {
+  fill: var(--wds-color-interactive-hover);
+  stroke: none;
+}
+
+[data-slot="chart"] .recharts-default-tooltip {
+  box-shadow: var(--wds-elevation-overlay);
+  font-size: var(--wds-typography-caption-font-size);
+}
+
+[data-slot="chart"] > ul {
+  justify-content: center;
+}
+
+[data-slot="chart-swatch"] {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+}

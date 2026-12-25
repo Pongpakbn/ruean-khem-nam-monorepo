@@ -10,7 +10,7 @@ import {
   splitIncome,
   todayInThailand,
 } from '@rkn/shared';
-import { and, desc, eq, getTableColumns, gte, lte, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, lte, min, type SQL } from 'drizzle-orm';
 import type { Context } from './context.ts';
 import { type Db, expireHolds, logActivity, runBatch } from './db.ts';
 import { AppError } from './http.ts';
@@ -29,7 +29,7 @@ export async function getMoney({ db, now }: Context, month: string): Promise<Mon
   const list = monthsUntil(month, 12);
   const year = { from: monthDays(list[0] ?? month).from, to: monthDays(month).to };
   const { from, to } = monthDays(month);
-  const [paid, spent, taken, arrivals] = await Promise.all([
+  const [paid, spent, taken, arrivals, since] = await Promise.all([
     db
       .select({ p: payments, b: bookings })
       .from(payments)
@@ -46,6 +46,7 @@ export async function getMoney({ db, now }: Context, month: string): Promise<Mon
       .select({ status: bookings.status })
       .from(bookings)
       .where(and(gte(bookings.checkIn, from), lte(bookings.checkIn, to))),
+    firstMoneyMonth(db, todayInThailand(now).slice(0, 7)),
   ]);
   const inMonth = (date: string) => date >= from && date <= to;
   const ledger: LedgerPayment[] = paid
@@ -79,7 +80,19 @@ export async function getMoney({ db, now }: Context, month: string): Promise<Mon
         m,
       ),
     })),
+    since,
   };
+}
+
+/** เดือนแรกที่มีเงินเข้าหรือออก ยังไม่มีเลยได้เดือนนี้ */
+async function firstMoneyMonth(db: Db, thisMonth: string): Promise<string> {
+  const [[paid], [spent]] = await Promise.all([
+    db.select({ date: min(payments.paidOn) }).from(payments),
+    db.select({ date: min(expenses.spentOn) }).from(expenses),
+  ]);
+  return [paid?.date?.slice(0, 7), spent?.date?.slice(0, 7), thisMonth]
+    .filter((m): m is string => !!m)
+    .sort()[0] as string;
 }
 
 async function findExpense(db: Db, id: number) {

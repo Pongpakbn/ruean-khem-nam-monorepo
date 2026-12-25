@@ -19,13 +19,17 @@ const createClient = () =>
 
 const never = () => () => {};
 
-export function Providers({ children }: { children: ReactNode }) {
-  const [client] = useState(createClient);
-  // หลังบ้านขึ้นกับวันนี้และข้อมูลสด จึงวาดเนื้อหาในเบราว์เซอร์เท่านั้น ไม่ให้วันที่ตอน build ค้างอยู่ในหน้า
+/** หลังบ้านขึ้นกับวันนี้และข้อมูลสด จึงวาดเนื้อหาในเบราว์เซอร์เท่านั้น ไม่ให้วันที่ตอน build ค้างอยู่ในหน้า */
+export function BrowserOnly({ children }: { children: ReactNode }) {
   const inBrowser = useSyncExternalStore(
     never,
     () => true,
     () => false,
   );
-  return <QueryClientProvider client={client}>{inBrowser && children}</QueryClientProvider>;
+  return inBrowser && children;
+}
+
+export function Providers({ children }: { children: ReactNode }) {
+  const [client] = useState(createClient);
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

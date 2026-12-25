@@ -1,11 +1,11 @@
-import { PageHeader } from '@pongpakbn/ui';
-import { Page, RouterLink } from './_components/ui';
+import { Header } from './_components/Header';
+import { Page } from './_components/ui';
 
 export default function NotFound() {
   return (
     <Page>
-      <PageHeader
-        back={{ href: '/', label: 'แดชบอร์ด', as: RouterLink }}
+      <Header
+        back={{ href: '/', label: 'แดชบอร์ด' }}
         title="ไม่พบหน้านี้"
         description="ลิงก์อาจผิดหรือหน้านี้ถูกเอาออกแล้ว"
       />
