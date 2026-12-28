@@ -1,0 +1,1152 @@
+/* สี ตัวหนังสือ ระยะ และเงาของแอปนี้ แก้ค่าได้ตรง ๆ ต้นทางคัดลอกจาก work-space 0.24.0 */
+@layer wds.tokens {
+  :root {
+    color-scheme: light;
+    --wds-border-width-default: 1px;
+    --wds-border-width-focus: 2px;
+    --wds-border-width-strong: 2px;
+    --wds-color-action-danger-default: #dc2626;
+    --wds-color-action-danger-foreground: #ffffff;
+    --wds-color-action-danger-hover: #b91c1c;
+    --wds-color-action-danger-pressed: #991b1b;
+    --wds-color-action-primary-default: #18181b;
+    --wds-color-action-primary-foreground: #ffffff;
+    --wds-color-action-primary-hover: #27272a;
+    --wds-color-action-primary-pressed: #3f3f46;
+    --wds-color-action-primary-subtle: #f4f4f5;
+    --wds-color-action-primary-subtle-foreground: #18181b;
+    --wds-color-action-primary-subtle-hover: #e4e4e7;
+    --wds-color-action-secondary-border: #71717a;
+    --wds-color-action-secondary-default: #ffffff;
+    --wds-color-action-secondary-foreground: #18181b;
+    --wds-color-action-secondary-hover: #f4f4f5;
+    --wds-color-action-secondary-pressed: #e4e4e7;
+    --wds-color-background-brand-subtle: #eff6ff;
+    --wds-color-background-canvas: #ffffff;
+    --wds-color-background-inverse: #18181b;
+    --wds-color-background-subtle: #f4f4f5;
+    --wds-color-border-default: #e4e4e7;
+    --wds-color-border-inverse: #3f3f46;
+    --wds-color-border-strong: #71717a;
+    --wds-color-border-subtle: #e4e4e7;
+    --wds-color-chart-axis: #71717a;
+    --wds-color-chart-categorical-1: #2563eb;
+    --wds-color-chart-categorical-2: #16a34a;
+    --wds-color-chart-categorical-3: #d97706;
+    --wds-color-chart-categorical-4: #dc2626;
+    --wds-color-chart-categorical-5: #7c3aed;
+    --wds-color-chart-categorical-6: #71717a;
+    --wds-color-chart-grid: #e4e4e7;
+    --wds-color-chart-label: #52525b;
+    --wds-color-chart-negative: #dc2626;
+    --wds-color-chart-neutral: #71717a;
+    --wds-color-chart-positive: #16a34a;
+    --wds-color-chart-sequential-1: #dbeafe;
+    --wds-color-chart-sequential-2: #93c5fd;
+    --wds-color-chart-sequential-3: #3b82f6;
+    --wds-color-chart-sequential-4: #1d4ed8;
+    --wds-color-chart-sequential-5: #1e3a8a;
+    --wds-color-control-background: #ffffff;
+    --wds-color-control-background-hover: #fafafa;
+    --wds-color-control-border: #71717a;
+    --wds-color-control-border-focus: #52525b;
+    --wds-color-control-border-hover: #3f3f46;
+    --wds-color-control-border-invalid: #dc2626;
+    --wds-color-control-border-soft: #d4d4d8;
+    --wds-color-control-checked: #2563eb;
+    --wds-color-control-checked-foreground: #ffffff;
+    --wds-color-control-placeholder: #71717a;
+    --wds-color-control-thumb: #ffffff;
+    --wds-color-control-track: #71717a;
+    --wds-color-disabled-background: #f4f4f5;
+    --wds-color-disabled-border: #e4e4e7;
+    --wds-color-disabled-foreground: #a1a1aa;
+    --wds-color-feedback-danger-background: #fef2f2;
+    --wds-color-feedback-danger-border: #fecaca;
+    --wds-color-feedback-danger-foreground: #b91c1c;
+    --wds-color-feedback-danger-icon: #dc2626;
+    --wds-color-feedback-danger-on-solid: #ffffff;
+    --wds-color-feedback-danger-solid: #dc2626;
+    --wds-color-feedback-info-background: #f5f3ff;
+    --wds-color-feedback-info-border: #ddd6fe;
+    --wds-color-feedback-info-foreground: #6d28d9;
+    --wds-color-feedback-info-icon: #7c3aed;
+    --wds-color-feedback-info-on-solid: #ffffff;
+    --wds-color-feedback-info-solid: #7c3aed;
+    --wds-color-feedback-progress-background: #eff6ff;
+    --wds-color-feedback-progress-border: #bfdbfe;
+    --wds-color-feedback-progress-foreground: #1d4ed8;
+    --wds-color-feedback-progress-icon: #2563eb;
+    --wds-color-feedback-progress-on-solid: #ffffff;
+    --wds-color-feedback-progress-solid: #1d4ed8;
+    --wds-color-feedback-success-background: #ecfdf5;
+    --wds-color-feedback-success-border: #a7f3d0;
+    --wds-color-feedback-success-foreground: #065f46;
+    --wds-color-feedback-success-icon: #059669;
+    --wds-color-feedback-success-on-solid: #ffffff;
+    --wds-color-feedback-success-solid: #047857;
+    --wds-color-feedback-warning-background: #fffbeb;
+    --wds-color-feedback-warning-border: #fde68a;
+    --wds-color-feedback-warning-foreground: #92400e;
+    --wds-color-feedback-warning-icon: #b45309;
+    --wds-color-feedback-warning-on-solid: #09090b;
+    --wds-color-feedback-warning-solid: #d97706;
+    --wds-color-focus-ring: #52525b;
+    --wds-color-focus-ring-offset: #ffffff;
+    --wds-color-interactive-hover: rgba(0, 0, 0, 0.04);
+    --wds-color-interactive-pressed: rgba(0, 0, 0, 0.08);
+    --wds-color-interactive-selected: #f4f4f5;
+    --wds-color-interactive-selected-foreground: #09090b;
+    --wds-color-interactive-selected-hover: #e4e4e7;
+    --wds-color-label-danger-background: #fee2e2;
+    --wds-color-label-danger-foreground: #991b1b;
+    --wds-color-label-danger-solid: #dc2626;
+    --wds-color-label-info-background: #ede9fe;
+    --wds-color-label-info-foreground: #5b21b6;
+    --wds-color-label-info-solid: #7c3aed;
+    --wds-color-label-progress-background: #dbeafe;
+    --wds-color-label-progress-foreground: #1d4ed8;
+    --wds-color-label-progress-solid: #2563eb;
+    --wds-color-label-success-background: #d1fae5;
+    --wds-color-label-success-foreground: #065f46;
+    --wds-color-label-success-solid: #047857;
+    --wds-color-label-warning-background: #fef3c7;
+    --wds-color-label-warning-foreground: #92400e;
+    --wds-color-label-warning-solid: #b45309;
+    --wds-color-nav-background: #fafafa;
+    --wds-color-nav-border: #e4e4e7;
+    --wds-color-nav-indicator: #09090b;
+    --wds-color-nav-item-background-active: #e4e4e7;
+    --wds-color-nav-item-background-hover: rgba(0, 0, 0, 0.04);
+    --wds-color-nav-item-foreground: #52525b;
+    --wds-color-nav-item-foreground-active: #09090b;
+    --wds-color-overlay-scrim: rgba(0, 0, 0, 0.4);
+    --wds-color-surface-card: #ffffff;
+    --wds-color-surface-inverse: #18181b;
+    --wds-color-surface-overlay: #ffffff;
+    --wds-color-surface-raised: #ffffff;
+    --wds-color-surface-sunken: #f4f4f5;
+    --wds-color-text-brand: #1d4ed8;
+    --wds-color-text-disabled: #a1a1aa;
+    --wds-color-text-inverse: #ffffff;
+    --wds-color-text-link: #1d4ed8;
+    --wds-color-text-link-hover: #1e40af;
+    --wds-color-text-muted: #71717a;
+    --wds-color-text-primary: #09090b;
+    --wds-color-text-secondary: #52525b;
+    --wds-dialog-max-height: 90svh;
+    --wds-elevation-modal:
+      0px 16px 48px -8px rgba(0, 0, 0, 0.16), 0px 4px 12px -2px rgba(0, 0, 0, 0.08);
+    --wds-elevation-overlay:
+      0px 4px 12px -2px rgba(0, 0, 0, 0.12), 0px 2px 4px -1px rgba(0, 0, 0, 0.08);
+    --wds-elevation-raised:
+      0px 1px 2px 0px rgba(0, 0, 0, 0.08), 0px 1px 3px 0px rgba(0, 0, 0, 0.04);
+    --wds-focus-offset: 2px;
+    --wds-layer-base: 0;
+    --wds-layer-dropdown: 500;
+    --wds-layer-modal: 400;
+    --wds-layer-overlay: 300;
+    --wds-layer-popover: 500;
+    --wds-layer-sticky: 200;
+    --wds-layer-toast: 600;
+    --wds-layer-tooltip: 700;
+    --wds-motion-duration-deliberate: 500ms;
+    --wds-motion-duration-fast: 100ms;
+    --wds-motion-duration-instant: 0ms;
+    --wds-motion-duration-moderate: 200ms;
+    --wds-motion-duration-slow: 300ms;
+    --wds-motion-easing-enter: cubic-bezier(0, 0, 0, 1);
+    --wds-motion-easing-exit: cubic-bezier(0.3, 0, 1, 1);
+    --wds-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+    --wds-opacity-disabled: 0.4;
+    --wds-radius-container-lg: 1rem;
+    --wds-radius-container-md: 0.75rem;
+    --wds-radius-container-sm: 0.5rem;
+    --wds-radius-container-xl: 1.5rem;
+    --wds-radius-control-lg: 0.75rem;
+    --wds-radius-control-md: 0.625rem;
+    --wds-radius-control-sm: 0.375rem;
+    --wds-radius-pill: 9999px;
+    --wds-size-container-content: 80rem;
+    --wds-size-container-prose: 48rem;
+    --wds-size-control-lg: 3rem;
+    --wds-size-control-md: 2.5rem;
+    --wds-size-control-sm: 2rem;
+    --wds-size-dialog-lg: 48rem;
+    --wds-size-dialog-md: 35rem;
+    --wds-size-dialog-sm: 25rem;
+    --wds-size-drawer: 25rem;
+    --wds-size-icon-lg: 1.5rem;
+    --wds-size-icon-md: 1.25rem;
+    --wds-size-icon-sm: 1rem;
+    --wds-size-sidebar: 16rem;
+    --wds-size-touch-target: 2.75rem;
+    --wds-space-inline-lg: 1rem;
+    --wds-space-inline-md: 0.75rem;
+    --wds-space-inline-sm: 0.5rem;
+    --wds-space-inline-xs: 0.25rem;
+    --wds-space-inset-lg: 1.5rem;
+    --wds-space-inset-md: 1rem;
+    --wds-space-inset-sm: 0.5rem;
+    --wds-space-inset-xl: 2rem;
+    --wds-space-inset-xs: 0.25rem;
+    --wds-space-layout-gutter: 1rem;
+    --wds-space-layout-gutter-wide: 2rem;
+    --wds-space-layout-section: 3rem;
+    --wds-space-stack-lg: 1.5rem;
+    --wds-space-stack-md: 1rem;
+    --wds-space-stack-sm: 0.5rem;
+    --wds-space-stack-xl: 2.5rem;
+    --wds-space-stack-xs: 0.25rem;
+    --wds-typography-body-lg-font-size: 1.125rem;
+    --wds-typography-body-lg-font-weight: 400;
+    --wds-typography-body-lg-letter-spacing: 0em;
+    --wds-typography-body-lg-line-height: 1.5;
+    --wds-typography-body-md-font-size: 1rem;
+    --wds-typography-body-md-font-weight: 400;
+    --wds-typography-body-md-letter-spacing: 0em;
+    --wds-typography-body-md-line-height: 1.5;
+    --wds-typography-body-sm-font-size: 0.875rem;
+    --wds-typography-body-sm-font-weight: 400;
+    --wds-typography-body-sm-letter-spacing: 0em;
+    --wds-typography-body-sm-line-height: 1.5;
+    --wds-typography-caption-font-size: 0.75rem;
+    --wds-typography-caption-font-weight: 400;
+    --wds-typography-caption-letter-spacing: 0em;
+    --wds-typography-caption-line-height: 1.4;
+    --wds-typography-code-font-size: 0.875rem;
+    --wds-typography-code-font-weight: 400;
+    --wds-typography-code-letter-spacing: 0em;
+    --wds-typography-code-line-height: 1.5;
+    --wds-typography-display-lg-font-size: 3rem;
+    --wds-typography-display-lg-font-weight: 700;
+    --wds-typography-display-lg-letter-spacing: -0.02em;
+    --wds-typography-display-lg-line-height: 1.1;
+    --wds-typography-display-md-font-size: 2.25rem;
+    --wds-typography-display-md-font-weight: 700;
+    --wds-typography-display-md-letter-spacing: -0.02em;
+    --wds-typography-display-md-line-height: 1.25;
+    --wds-typography-family-body:
+      Inter, "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", "Leelawadee UI", Thonburi,
+      sans-serif;
+    --wds-typography-family-display:
+      Inter, "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", "Leelawadee UI", Thonburi,
+      sans-serif;
+    --wds-typography-family-mono:
+      "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --wds-typography-heading-lg-font-size: 1.5rem;
+    --wds-typography-heading-lg-font-weight: 600;
+    --wds-typography-heading-lg-letter-spacing: 0em;
+    --wds-typography-heading-lg-line-height: 1.25;
+    --wds-typography-heading-md-font-size: 1.25rem;
+    --wds-typography-heading-md-font-weight: 600;
+    --wds-typography-heading-md-letter-spacing: 0em;
+    --wds-typography-heading-md-line-height: 1.4;
+    --wds-typography-heading-sm-font-size: 1.125rem;
+    --wds-typography-heading-sm-font-weight: 600;
+    --wds-typography-heading-sm-letter-spacing: 0em;
+    --wds-typography-heading-sm-line-height: 1.4;
+    --wds-typography-heading-xl-font-size: 1.875rem;
+    --wds-typography-heading-xl-font-weight: 600;
+    --wds-typography-heading-xl-letter-spacing: -0.02em;
+    --wds-typography-heading-xl-line-height: 1.25;
+    --wds-typography-label-lg-font-size: 1rem;
+    --wds-typography-label-lg-font-weight: 500;
+    --wds-typography-label-lg-letter-spacing: 0em;
+    --wds-typography-label-lg-line-height: 1.25;
+    --wds-typography-label-md-font-size: 0.875rem;
+    --wds-typography-label-md-font-weight: 500;
+    --wds-typography-label-md-letter-spacing: 0em;
+    --wds-typography-label-md-line-height: 1.25;
+    --wds-typography-label-sm-font-size: 0.75rem;
+    --wds-typography-label-sm-font-weight: 500;
+    --wds-typography-label-sm-letter-spacing: 0.04em;
+    --wds-typography-label-sm-line-height: 1.25;
+  }
+  /* aliases: re-resolved inside every theme scope (see build.mjs) */
+  :root,
+  [data-brand],
+  [data-theme],
+  [data-density],
+  [data-contrast],
+  [lang] {
+    --wds-badge-height-md: var(--wds-size-icon-lg);
+    --wds-badge-height-sm: var(--wds-size-icon-md);
+    --wds-badge-padding-inline: var(--wds-space-inline-sm);
+    --wds-badge-radius: var(--wds-radius-control-sm);
+    --wds-button-border-width: var(--wds-border-width-default);
+    --wds-button-danger-background-default: var(--wds-color-action-danger-default);
+    --wds-button-danger-background-hover: var(--wds-color-action-danger-hover);
+    --wds-button-danger-background-pressed: var(--wds-color-action-danger-pressed);
+    --wds-button-danger-foreground: var(--wds-color-action-danger-foreground);
+    --wds-button-disabled-background: var(--wds-color-disabled-background);
+    --wds-button-disabled-foreground: var(--wds-color-disabled-foreground);
+    --wds-button-gap: var(--wds-space-inline-sm);
+    --wds-button-ghost-background-hover: var(--wds-color-interactive-hover);
+    --wds-button-ghost-background-pressed: var(--wds-color-interactive-pressed);
+    --wds-button-ghost-foreground: var(--wds-color-text-primary);
+    --wds-button-height-lg: var(--wds-size-control-lg);
+    --wds-button-height-md: var(--wds-size-control-md);
+    --wds-button-height-sm: var(--wds-size-control-sm);
+    --wds-button-label-lg-font-family: var(--wds-typography-label-lg-font-family);
+    --wds-button-label-lg-font-size: var(--wds-typography-label-lg-font-size);
+    --wds-button-label-lg-font-weight: var(--wds-typography-label-lg-font-weight);
+    --wds-button-label-lg-letter-spacing: var(--wds-typography-label-lg-letter-spacing);
+    --wds-button-label-lg-line-height: var(--wds-typography-label-lg-line-height);
+    --wds-button-label-md-font-family: var(--wds-typography-label-lg-font-family);
+    --wds-button-label-md-font-size: var(--wds-typography-label-lg-font-size);
+    --wds-button-label-md-font-weight: var(--wds-typography-label-lg-font-weight);
+    --wds-button-label-md-letter-spacing: var(--wds-typography-label-lg-letter-spacing);
+    --wds-button-label-md-line-height: var(--wds-typography-label-lg-line-height);
+    --wds-button-label-sm-font-family: var(--wds-typography-label-md-font-family);
+    --wds-button-label-sm-font-size: var(--wds-typography-label-md-font-size);
+    --wds-button-label-sm-font-weight: var(--wds-typography-label-md-font-weight);
+    --wds-button-label-sm-letter-spacing: var(--wds-typography-label-md-letter-spacing);
+    --wds-button-label-sm-line-height: var(--wds-typography-label-md-line-height);
+    --wds-button-padding-inline-lg: var(--wds-space-inset-lg);
+    --wds-button-padding-inline-md: var(--wds-space-inline-lg);
+    --wds-button-padding-inline-sm: var(--wds-space-inline-md);
+    --wds-button-primary-background-default: var(--wds-color-action-primary-default);
+    --wds-button-primary-background-hover: var(--wds-color-action-primary-hover);
+    --wds-button-primary-background-pressed: var(--wds-color-action-primary-pressed);
+    --wds-button-primary-foreground: var(--wds-color-action-primary-foreground);
+    --wds-button-radius: var(--wds-radius-control-md);
+    --wds-button-secondary-background-default: var(--wds-color-action-secondary-default);
+    --wds-button-secondary-background-hover: var(--wds-color-action-secondary-hover);
+    --wds-button-secondary-background-pressed: var(--wds-color-action-secondary-pressed);
+    --wds-button-secondary-border: var(--wds-color-action-secondary-border);
+    --wds-button-secondary-foreground: var(--wds-color-action-secondary-foreground);
+    --wds-card-background: var(--wds-color-surface-card);
+    --wds-card-border: var(--wds-color-border-subtle);
+    --wds-card-elevation: var(--wds-elevation-raised);
+    --wds-card-gap-lg: var(--wds-space-stack-lg);
+    --wds-card-gap-md: var(--wds-space-stack-md);
+    --wds-card-gap-sm: var(--wds-space-stack-sm);
+    --wds-card-padding-lg: var(--wds-space-inset-lg);
+    --wds-card-padding-md: var(--wds-space-inset-md);
+    --wds-card-padding-sm: var(--wds-space-inset-sm);
+    --wds-card-radius: var(--wds-radius-container-md);
+    --wds-control-gap: var(--wds-space-inline-sm);
+    --wds-control-padding-inline: var(--wds-space-inline-md);
+    --wds-control-radius: var(--wds-radius-control-md);
+    --wds-dialog-drawer-size-lg: var(--wds-size-dialog-lg);
+    --wds-dialog-drawer-size-md: var(--wds-size-dialog-md);
+    --wds-dialog-drawer-size-sm: var(--wds-size-drawer);
+    --wds-dialog-drawer-width: var(--wds-size-drawer);
+    --wds-dialog-elevation: var(--wds-elevation-modal);
+    --wds-dialog-gap: var(--wds-space-stack-md);
+    --wds-dialog-max-width-lg: var(--wds-size-dialog-lg);
+    --wds-dialog-max-width-md: var(--wds-size-dialog-md);
+    --wds-dialog-max-width-sm: var(--wds-size-dialog-sm);
+    --wds-dialog-padding: var(--wds-space-inset-lg);
+    --wds-dialog-radius: var(--wds-radius-container-lg);
+    --wds-dialog-scrim: var(--wds-color-overlay-scrim);
+    --wds-dialog-surface: var(--wds-color-surface-overlay);
+    --wds-nav-item-height: var(--wds-size-control-md);
+    --wds-nav-item-radius: var(--wds-radius-control-md);
+    --wds-nav-sidebar-group-gap: var(--wds-space-stack-md);
+    --wds-nav-sidebar-width: var(--wds-size-sidebar);
+    --wds-table-border: var(--wds-color-border-subtle);
+    --wds-table-border-strong: var(--wds-color-border-default);
+    --wds-table-cell-padding-block: var(--wds-space-inset-xs);
+    --wds-table-cell-padding-inline: var(--wds-space-inline-md);
+    --wds-table-header-background: var(--wds-color-surface-sunken);
+    --wds-table-header-foreground: var(--wds-color-text-secondary);
+    --wds-table-radius: var(--wds-radius-container-md);
+    --wds-table-row-height: var(--wds-size-control-lg);
+    --wds-table-row-hover: var(--wds-color-interactive-hover);
+    --wds-table-row-selected: var(--wds-color-interactive-selected);
+    --wds-typography-body-lg-font-family: var(--wds-typography-family-body);
+    --wds-typography-body-md-font-family: var(--wds-typography-family-body);
+    --wds-typography-body-sm-font-family: var(--wds-typography-family-body);
+    --wds-typography-caption-font-family: var(--wds-typography-family-body);
+    --wds-typography-code-font-family: var(--wds-typography-family-mono);
+    --wds-typography-display-lg-font-family: var(--wds-typography-family-display);
+    --wds-typography-display-md-font-family: var(--wds-typography-family-display);
+    --wds-typography-heading-lg-font-family: var(--wds-typography-family-display);
+    --wds-typography-heading-md-font-family: var(--wds-typography-family-body);
+    --wds-typography-heading-sm-font-family: var(--wds-typography-family-body);
+    --wds-typography-heading-xl-font-family: var(--wds-typography-family-display);
+    --wds-typography-label-lg-font-family: var(--wds-typography-family-body);
+    --wds-typography-label-md-font-family: var(--wds-typography-family-body);
+    --wds-typography-label-sm-font-family: var(--wds-typography-family-body);
+  }
+  [data-density="compact"] {
+    --wds-size-control-lg: 2.5rem;
+    --wds-size-control-md: 2.25rem;
+    --wds-size-control-sm: 1.75rem;
+    --wds-space-inline-md: 0.5rem;
+    --wds-space-inset-lg: 1.25rem;
+    --wds-space-inset-md: 0.75rem;
+    --wds-space-inset-sm: 0.25rem;
+    --wds-space-stack-lg: 1.25rem;
+    --wds-space-stack-md: 0.75rem;
+    --wds-space-stack-sm: 0.25rem;
+  }
+  [data-density="comfortable"] {
+    --wds-size-control-lg: 3rem;
+    --wds-size-control-md: 2.5rem;
+    --wds-size-control-sm: 2rem;
+    --wds-space-inline-md: 0.75rem;
+    --wds-space-inset-lg: 1.5rem;
+    --wds-space-inset-md: 1rem;
+    --wds-space-inset-sm: 0.5rem;
+    --wds-space-stack-lg: 1.5rem;
+    --wds-space-stack-md: 1rem;
+    --wds-space-stack-sm: 0.5rem;
+  }
+  [data-contrast="more"] {
+    --wds-border-width-focus: 4px;
+  }
+  [data-contrast="standard"] {
+    --wds-border-width-focus: 2px;
+  }
+  [data-control-border="soft"][data-control-border="soft"]:not([data-contrast="more"]) {
+    --wds-button-secondary-border: var(--wds-color-action-secondary-border);
+    --wds-color-action-secondary-border: var(--wds-color-control-border-soft);
+    --wds-color-control-border: var(--wds-color-control-border-soft);
+  }
+  @media (pointer: fine) {
+    :root:not([data-density="compact"]),
+    [data-density="comfortable"] {
+      --wds-size-control-md: 2.25rem;
+      --wds-size-control-sm: 2rem;
+    }
+  }
+  @media (pointer: coarse) {
+    :root:not([data-density="compact"]),
+    [data-density="comfortable"] {
+      --wds-size-control-sm: 2.5rem;
+    }
+  }
+  [data-motion="reduce"] {
+    --wds-motion-duration-instant: 0ms;
+    --wds-motion-duration-fast: 0ms;
+    --wds-motion-duration-moderate: 0ms;
+    --wds-motion-duration-slow: 0ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"]) {
+      --wds-motion-duration-instant: 0ms;
+      --wds-motion-duration-fast: 0ms;
+      --wds-motion-duration-moderate: 0ms;
+      --wds-motion-duration-slow: 0ms;
+    }
+  }
+}
+
+/**
+ * @rkn/tokens — brand "default": brand-scoped tokens + light/dark themes
+ * GENERATED by packages/tokens/build/build.mjs from DTCG sources. Do not edit.
+ */
+@layer wds.tokens {
+  [data-brand="default"][data-theme="light"] {
+    color-scheme: light;
+    --wds-color-action-danger-default: #dc2626;
+    --wds-color-action-danger-foreground: #ffffff;
+    --wds-color-action-danger-hover: #b91c1c;
+    --wds-color-action-danger-pressed: #991b1b;
+    --wds-color-action-primary-default: #18181b;
+    --wds-color-action-primary-foreground: #ffffff;
+    --wds-color-action-primary-hover: #27272a;
+    --wds-color-action-primary-pressed: #3f3f46;
+    --wds-color-action-primary-subtle: #f4f4f5;
+    --wds-color-action-primary-subtle-foreground: #18181b;
+    --wds-color-action-primary-subtle-hover: #e4e4e7;
+    --wds-color-action-secondary-border: #71717a;
+    --wds-color-action-secondary-default: #ffffff;
+    --wds-color-action-secondary-foreground: #18181b;
+    --wds-color-action-secondary-hover: #f4f4f5;
+    --wds-color-action-secondary-pressed: #e4e4e7;
+    --wds-color-background-brand-subtle: #eff6ff;
+    --wds-color-background-canvas: #ffffff;
+    --wds-color-background-inverse: #18181b;
+    --wds-color-background-subtle: #f4f4f5;
+    --wds-color-border-default: #e4e4e7;
+    --wds-color-border-inverse: #3f3f46;
+    --wds-color-border-strong: #71717a;
+    --wds-color-border-subtle: #e4e4e7;
+    --wds-color-chart-axis: #71717a;
+    --wds-color-chart-categorical-1: #2563eb;
+    --wds-color-chart-categorical-2: #16a34a;
+    --wds-color-chart-categorical-3: #d97706;
+    --wds-color-chart-categorical-4: #dc2626;
+    --wds-color-chart-categorical-5: #7c3aed;
+    --wds-color-chart-categorical-6: #71717a;
+    --wds-color-chart-grid: #e4e4e7;
+    --wds-color-chart-label: #52525b;
+    --wds-color-chart-negative: #dc2626;
+    --wds-color-chart-neutral: #71717a;
+    --wds-color-chart-positive: #16a34a;
+    --wds-color-chart-sequential-1: #dbeafe;
+    --wds-color-chart-sequential-2: #93c5fd;
+    --wds-color-chart-sequential-3: #3b82f6;
+    --wds-color-chart-sequential-4: #1d4ed8;
+    --wds-color-chart-sequential-5: #1e3a8a;
+    --wds-color-control-background: #ffffff;
+    --wds-color-control-background-hover: #fafafa;
+    --wds-color-control-border: #71717a;
+    --wds-color-control-border-focus: #52525b;
+    --wds-color-control-border-hover: #3f3f46;
+    --wds-color-control-border-invalid: #dc2626;
+    --wds-color-control-border-soft: #d4d4d8;
+    --wds-color-control-checked: #2563eb;
+    --wds-color-control-checked-foreground: #ffffff;
+    --wds-color-control-placeholder: #71717a;
+    --wds-color-control-thumb: #ffffff;
+    --wds-color-control-track: #71717a;
+    --wds-color-disabled-background: #f4f4f5;
+    --wds-color-disabled-border: #e4e4e7;
+    --wds-color-disabled-foreground: #a1a1aa;
+    --wds-color-feedback-danger-background: #fef2f2;
+    --wds-color-feedback-danger-border: #fecaca;
+    --wds-color-feedback-danger-foreground: #b91c1c;
+    --wds-color-feedback-danger-icon: #dc2626;
+    --wds-color-feedback-danger-on-solid: #ffffff;
+    --wds-color-feedback-danger-solid: #dc2626;
+    --wds-color-feedback-info-background: #f5f3ff;
+    --wds-color-feedback-info-border: #ddd6fe;
+    --wds-color-feedback-info-foreground: #6d28d9;
+    --wds-color-feedback-info-icon: #7c3aed;
+    --wds-color-feedback-info-on-solid: #ffffff;
+    --wds-color-feedback-info-solid: #7c3aed;
+    --wds-color-feedback-progress-background: #eff6ff;
+    --wds-color-feedback-progress-border: #bfdbfe;
+    --wds-color-feedback-progress-foreground: #1d4ed8;
+    --wds-color-feedback-progress-icon: #2563eb;
+    --wds-color-feedback-progress-on-solid: #ffffff;
+    --wds-color-feedback-progress-solid: #1d4ed8;
+    --wds-color-feedback-success-background: #ecfdf5;
+    --wds-color-feedback-success-border: #a7f3d0;
+    --wds-color-feedback-success-foreground: #065f46;
+    --wds-color-feedback-success-icon: #059669;
+    --wds-color-feedback-success-on-solid: #ffffff;
+    --wds-color-feedback-success-solid: #047857;
+    --wds-color-feedback-warning-background: #fffbeb;
+    --wds-color-feedback-warning-border: #fde68a;
+    --wds-color-feedback-warning-foreground: #92400e;
+    --wds-color-feedback-warning-icon: #b45309;
+    --wds-color-feedback-warning-on-solid: #09090b;
+    --wds-color-feedback-warning-solid: #d97706;
+    --wds-color-focus-ring: #52525b;
+    --wds-color-focus-ring-offset: #ffffff;
+    --wds-color-interactive-hover: rgba(0, 0, 0, 0.04);
+    --wds-color-interactive-pressed: rgba(0, 0, 0, 0.08);
+    --wds-color-interactive-selected: #f4f4f5;
+    --wds-color-interactive-selected-foreground: #09090b;
+    --wds-color-interactive-selected-hover: #e4e4e7;
+    --wds-color-label-danger-background: #fee2e2;
+    --wds-color-label-danger-foreground: #991b1b;
+    --wds-color-label-danger-solid: #dc2626;
+    --wds-color-label-info-background: #ede9fe;
+    --wds-color-label-info-foreground: #5b21b6;
+    --wds-color-label-info-solid: #7c3aed;
+    --wds-color-label-progress-background: #dbeafe;
+    --wds-color-label-progress-foreground: #1d4ed8;
+    --wds-color-label-progress-solid: #2563eb;
+    --wds-color-label-success-background: #d1fae5;
+    --wds-color-label-success-foreground: #065f46;
+    --wds-color-label-success-solid: #047857;
+    --wds-color-label-warning-background: #fef3c7;
+    --wds-color-label-warning-foreground: #92400e;
+    --wds-color-label-warning-solid: #b45309;
+    --wds-color-nav-background: #fafafa;
+    --wds-color-nav-border: #e4e4e7;
+    --wds-color-nav-indicator: #09090b;
+    --wds-color-nav-item-background-active: #e4e4e7;
+    --wds-color-nav-item-background-hover: rgba(0, 0, 0, 0.04);
+    --wds-color-nav-item-foreground: #52525b;
+    --wds-color-nav-item-foreground-active: #09090b;
+    --wds-color-overlay-scrim: rgba(0, 0, 0, 0.4);
+    --wds-color-surface-card: #ffffff;
+    --wds-color-surface-inverse: #18181b;
+    --wds-color-surface-overlay: #ffffff;
+    --wds-color-surface-raised: #ffffff;
+    --wds-color-surface-sunken: #f4f4f5;
+    --wds-color-text-brand: #1d4ed8;
+    --wds-color-text-disabled: #a1a1aa;
+    --wds-color-text-inverse: #ffffff;
+    --wds-color-text-link: #1d4ed8;
+    --wds-color-text-link-hover: #1e40af;
+    --wds-color-text-muted: #71717a;
+    --wds-color-text-primary: #09090b;
+    --wds-color-text-secondary: #52525b;
+    --wds-elevation-modal:
+      0px 16px 48px -8px rgba(0, 0, 0, 0.16), 0px 4px 12px -2px rgba(0, 0, 0, 0.08);
+    --wds-elevation-overlay:
+      0px 4px 12px -2px rgba(0, 0, 0, 0.12), 0px 2px 4px -1px rgba(0, 0, 0, 0.08);
+    --wds-elevation-raised:
+      0px 1px 2px 0px rgba(0, 0, 0, 0.08), 0px 1px 3px 0px rgba(0, 0, 0, 0.04);
+  }
+  [data-brand="default"][data-theme="dark"] {
+    color-scheme: dark;
+    --wds-color-action-danger-default: #f87171;
+    --wds-color-action-danger-foreground: #09090b;
+    --wds-color-action-danger-hover: #fca5a5;
+    --wds-color-action-danger-pressed: #fecaca;
+    --wds-color-action-primary-default: #fafafa;
+    --wds-color-action-primary-foreground: #09090b;
+    --wds-color-action-primary-hover: #e4e4e7;
+    --wds-color-action-primary-pressed: #d4d4d8;
+    --wds-color-action-primary-subtle: #27272a;
+    --wds-color-action-primary-subtle-foreground: #fafafa;
+    --wds-color-action-primary-subtle-hover: #3f3f46;
+    --wds-color-action-secondary-border: #71717a;
+    --wds-color-action-secondary-default: #18181b;
+    --wds-color-action-secondary-foreground: #fafafa;
+    --wds-color-action-secondary-hover: #27272a;
+    --wds-color-action-secondary-pressed: #3f3f46;
+    --wds-color-background-brand-subtle: #172554;
+    --wds-color-background-canvas: #09090b;
+    --wds-color-background-inverse: #fafafa;
+    --wds-color-background-subtle: #27272a;
+    --wds-color-border-default: #27272a;
+    --wds-color-border-inverse: #d4d4d8;
+    --wds-color-border-strong: #a1a1aa;
+    --wds-color-border-subtle: #27272a;
+    --wds-color-chart-axis: #71717a;
+    --wds-color-chart-categorical-1: #60a5fa;
+    --wds-color-chart-categorical-2: #4ade80;
+    --wds-color-chart-categorical-3: #fbbf24;
+    --wds-color-chart-categorical-4: #f87171;
+    --wds-color-chart-categorical-5: #a78bfa;
+    --wds-color-chart-categorical-6: #a1a1aa;
+    --wds-color-chart-grid: #27272a;
+    --wds-color-chart-label: #d4d4d8;
+    --wds-color-chart-negative: #f87171;
+    --wds-color-chart-neutral: #a1a1aa;
+    --wds-color-chart-positive: #4ade80;
+    --wds-color-chart-sequential-1: #1e3a8a;
+    --wds-color-chart-sequential-2: #1d4ed8;
+    --wds-color-chart-sequential-3: #3b82f6;
+    --wds-color-chart-sequential-4: #93c5fd;
+    --wds-color-chart-sequential-5: #dbeafe;
+    --wds-color-control-background: #09090b;
+    --wds-color-control-background-hover: #18181b;
+    --wds-color-control-border: #71717a;
+    --wds-color-control-border-focus: #a1a1aa;
+    --wds-color-control-border-hover: #a1a1aa;
+    --wds-color-control-border-invalid: #f87171;
+    --wds-color-control-border-soft: #3f3f46;
+    --wds-color-control-checked: #60a5fa;
+    --wds-color-control-checked-foreground: #09090b;
+    --wds-color-control-placeholder: #a1a1aa;
+    --wds-color-control-thumb: #09090b;
+    --wds-color-control-track: #71717a;
+    --wds-color-disabled-background: #27272a;
+    --wds-color-disabled-border: #3f3f46;
+    --wds-color-disabled-foreground: #52525b;
+    --wds-color-feedback-danger-background: #450a0a;
+    --wds-color-feedback-danger-border: #991b1b;
+    --wds-color-feedback-danger-foreground: #fca5a5;
+    --wds-color-feedback-danger-icon: #f87171;
+    --wds-color-feedback-danger-on-solid: #09090b;
+    --wds-color-feedback-danger-solid: #f87171;
+    --wds-color-feedback-info-background: #2e1065;
+    --wds-color-feedback-info-border: #5b21b6;
+    --wds-color-feedback-info-foreground: #c4b5fd;
+    --wds-color-feedback-info-icon: #a78bfa;
+    --wds-color-feedback-info-on-solid: #09090b;
+    --wds-color-feedback-info-solid: #a78bfa;
+    --wds-color-feedback-progress-background: #172554;
+    --wds-color-feedback-progress-border: #1e40af;
+    --wds-color-feedback-progress-foreground: #93c5fd;
+    --wds-color-feedback-progress-icon: #60a5fa;
+    --wds-color-feedback-progress-on-solid: #09090b;
+    --wds-color-feedback-progress-solid: #60a5fa;
+    --wds-color-feedback-success-background: #022c22;
+    --wds-color-feedback-success-border: #065f46;
+    --wds-color-feedback-success-foreground: #6ee7b7;
+    --wds-color-feedback-success-icon: #34d399;
+    --wds-color-feedback-success-on-solid: #09090b;
+    --wds-color-feedback-success-solid: #34d399;
+    --wds-color-feedback-warning-background: #451a03;
+    --wds-color-feedback-warning-border: #92400e;
+    --wds-color-feedback-warning-foreground: #fcd34d;
+    --wds-color-feedback-warning-icon: #fbbf24;
+    --wds-color-feedback-warning-on-solid: #09090b;
+    --wds-color-feedback-warning-solid: #fbbf24;
+    --wds-color-focus-ring: #a1a1aa;
+    --wds-color-focus-ring-offset: #09090b;
+    --wds-color-interactive-hover: rgba(255, 255, 255, 0.08);
+    --wds-color-interactive-pressed: rgba(255, 255, 255, 0.12);
+    --wds-color-interactive-selected: #27272a;
+    --wds-color-interactive-selected-foreground: #fafafa;
+    --wds-color-interactive-selected-hover: #3f3f46;
+    --wds-color-label-danger-background: #450a0a;
+    --wds-color-label-danger-foreground: #fca5a5;
+    --wds-color-label-danger-solid: #f87171;
+    --wds-color-label-info-background: #2e1065;
+    --wds-color-label-info-foreground: #c4b5fd;
+    --wds-color-label-info-solid: #a78bfa;
+    --wds-color-label-progress-background: #172554;
+    --wds-color-label-progress-foreground: #93c5fd;
+    --wds-color-label-progress-solid: #60a5fa;
+    --wds-color-label-success-background: #022c22;
+    --wds-color-label-success-foreground: #6ee7b7;
+    --wds-color-label-success-solid: #34d399;
+    --wds-color-label-warning-background: #451a03;
+    --wds-color-label-warning-foreground: #fcd34d;
+    --wds-color-label-warning-solid: #fbbf24;
+    --wds-color-nav-background: #09090b;
+    --wds-color-nav-border: #27272a;
+    --wds-color-nav-indicator: #fafafa;
+    --wds-color-nav-item-background-active: #3f3f46;
+    --wds-color-nav-item-background-hover: rgba(255, 255, 255, 0.08);
+    --wds-color-nav-item-foreground: #a1a1aa;
+    --wds-color-nav-item-foreground-active: #fafafa;
+    --wds-color-overlay-scrim: rgba(0, 0, 0, 0.64);
+    --wds-color-surface-card: #18181b;
+    --wds-color-surface-inverse: #fafafa;
+    --wds-color-surface-overlay: #27272a;
+    --wds-color-surface-raised: #27272a;
+    --wds-color-surface-sunken: #27272a;
+    --wds-color-text-brand: #93c5fd;
+    --wds-color-text-disabled: #52525b;
+    --wds-color-text-inverse: #09090b;
+    --wds-color-text-link: #93c5fd;
+    --wds-color-text-link-hover: #bfdbfe;
+    --wds-color-text-muted: #a1a1aa;
+    --wds-color-text-primary: #fafafa;
+    --wds-color-text-secondary: #a1a1aa;
+    --wds-elevation-modal:
+      0px 16px 48px -8px rgba(0, 0, 0, 0.64), 0px 4px 12px -2px rgba(0, 0, 0, 0.4);
+    --wds-elevation-overlay:
+      0px 4px 12px -2px rgba(0, 0, 0, 0.4), 0px 2px 4px -1px rgba(0, 0, 0, 0.24);
+    --wds-elevation-raised: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
+  }
+  [data-brand="default"][data-theme="light"][data-contrast="more"] {
+    --wds-color-action-secondary-border: #3f3f46;
+    --wds-color-border-default: #71717a;
+    --wds-color-border-strong: #3f3f46;
+    --wds-color-border-subtle: #a1a1aa;
+    --wds-color-control-border: #3f3f46;
+    --wds-color-control-border-hover: #18181b;
+    --wds-color-control-placeholder: #3f3f46;
+    --wds-color-text-muted: #3f3f46;
+    --wds-color-text-secondary: #27272a;
+  }
+  [data-brand="default"][data-theme="dark"][data-contrast="more"] {
+    --wds-color-action-secondary-border: #d4d4d8;
+    --wds-color-border-default: #a1a1aa;
+    --wds-color-border-strong: #d4d4d8;
+    --wds-color-border-subtle: #52525b;
+    --wds-color-control-border: #d4d4d8;
+    --wds-color-control-border-hover: #f4f4f5;
+    --wds-color-control-placeholder: #e4e4e7;
+    --wds-color-text-muted: #e4e4e7;
+    --wds-color-text-secondary: #f4f4f5;
+  }
+}
+
+/**
+ * @rkn/tokens — Thai script overrides. Load after base.css.
+ * GENERATED by packages/tokens/build/build.mjs from DTCG sources. Do not edit.
+ */
+@layer wds.tokens {
+  :lang(th) {
+    --wds-typography-body-lg-line-height: 1.75;
+    --wds-typography-body-md-line-height: 1.75;
+    --wds-typography-body-sm-line-height: 1.75;
+    --wds-typography-caption-font-size: 0.8125rem;
+    --wds-typography-caption-line-height: 1.6;
+    --wds-typography-display-lg-letter-spacing: 0em;
+    --wds-typography-display-lg-line-height: 1.4;
+    --wds-typography-display-md-letter-spacing: 0em;
+    --wds-typography-display-md-line-height: 1.4;
+    --wds-typography-heading-lg-line-height: 1.5;
+    --wds-typography-heading-md-line-height: 1.6;
+    --wds-typography-heading-sm-line-height: 1.6;
+    --wds-typography-heading-xl-letter-spacing: 0em;
+    --wds-typography-heading-xl-line-height: 1.5;
+    --wds-typography-label-lg-line-height: 1.5;
+    --wds-typography-label-md-line-height: 1.5;
+    --wds-typography-label-sm-font-size: 0.8125rem;
+    --wds-typography-label-sm-letter-spacing: 0em;
+    --wds-typography-label-sm-line-height: 1.5;
+  }
+  [lang]:not(:lang(th)) {
+    --wds-typography-body-lg-line-height: 1.5;
+    --wds-typography-body-md-line-height: 1.5;
+    --wds-typography-body-sm-line-height: 1.5;
+    --wds-typography-caption-font-size: 0.75rem;
+    --wds-typography-caption-line-height: 1.4;
+    --wds-typography-display-lg-letter-spacing: -0.02em;
+    --wds-typography-display-lg-line-height: 1.1;
+    --wds-typography-display-md-letter-spacing: -0.02em;
+    --wds-typography-display-md-line-height: 1.25;
+    --wds-typography-heading-lg-line-height: 1.25;
+    --wds-typography-heading-md-line-height: 1.4;
+    --wds-typography-heading-sm-line-height: 1.4;
+    --wds-typography-heading-xl-letter-spacing: -0.02em;
+    --wds-typography-heading-xl-line-height: 1.25;
+    --wds-typography-label-lg-line-height: 1.25;
+    --wds-typography-label-md-line-height: 1.25;
+    --wds-typography-label-sm-font-size: 0.75rem;
+    --wds-typography-label-sm-letter-spacing: 0.04em;
+    --wds-typography-label-sm-line-height: 1.25;
+  }
+}
+
+/**
+ * @rkn/tokens — Tailwind CSS v4 theme. Import after tailwindcss and the token CSS.
+ * GENERATED by packages/tokens/build/build.mjs from DTCG sources. Do not edit.
+ */
+@theme inline {
+  /* Start from nothing: no default palette, numeric spacing, radius, shadows, fonts or type scale. */
+  --*: initial;
+
+  /* Preflight defaults */
+  --default-font-family: var(--wds-typography-family-body);
+  --default-mono-font-family: var(--wds-typography-family-mono);
+  --default-transition-duration: var(--wds-motion-duration-fast);
+  --default-transition-timing-function: var(--wds-motion-easing-standard);
+
+  /* Zero is a constant, not a design decision: keeps inset-0, m-0, p-0, top-0 … working after the reset. */
+  --spacing-0: 0px;
+
+  --color-action-danger-default: var(--wds-color-action-danger-default);
+  --color-action-danger-foreground: var(--wds-color-action-danger-foreground);
+  --color-action-danger-hover: var(--wds-color-action-danger-hover);
+  --color-action-danger-pressed: var(--wds-color-action-danger-pressed);
+  --color-action-primary-default: var(--wds-color-action-primary-default);
+  --color-action-primary-foreground: var(--wds-color-action-primary-foreground);
+  --color-action-primary-hover: var(--wds-color-action-primary-hover);
+  --color-action-primary-pressed: var(--wds-color-action-primary-pressed);
+  --color-action-primary-subtle: var(--wds-color-action-primary-subtle);
+  --color-action-primary-subtle-foreground: var(--wds-color-action-primary-subtle-foreground);
+  --color-action-primary-subtle-hover: var(--wds-color-action-primary-subtle-hover);
+  --color-action-secondary-border: var(--wds-color-action-secondary-border);
+  --color-action-secondary-default: var(--wds-color-action-secondary-default);
+  --color-action-secondary-foreground: var(--wds-color-action-secondary-foreground);
+  --color-action-secondary-hover: var(--wds-color-action-secondary-hover);
+  --color-action-secondary-pressed: var(--wds-color-action-secondary-pressed);
+  --color-background-brand-subtle: var(--wds-color-background-brand-subtle);
+  --color-background-canvas: var(--wds-color-background-canvas);
+  --color-background-inverse: var(--wds-color-background-inverse);
+  --color-background-subtle: var(--wds-color-background-subtle);
+  --color-border-default: var(--wds-color-border-default);
+  --color-border-inverse: var(--wds-color-border-inverse);
+  --color-border-strong: var(--wds-color-border-strong);
+  --color-border-subtle: var(--wds-color-border-subtle);
+  --color-chart-axis: var(--wds-color-chart-axis);
+  --color-chart-categorical-1: var(--wds-color-chart-categorical-1);
+  --color-chart-categorical-2: var(--wds-color-chart-categorical-2);
+  --color-chart-categorical-3: var(--wds-color-chart-categorical-3);
+  --color-chart-categorical-4: var(--wds-color-chart-categorical-4);
+  --color-chart-categorical-5: var(--wds-color-chart-categorical-5);
+  --color-chart-categorical-6: var(--wds-color-chart-categorical-6);
+  --color-chart-grid: var(--wds-color-chart-grid);
+  --color-chart-label: var(--wds-color-chart-label);
+  --color-chart-negative: var(--wds-color-chart-negative);
+  --color-chart-neutral: var(--wds-color-chart-neutral);
+  --color-chart-positive: var(--wds-color-chart-positive);
+  --color-chart-sequential-1: var(--wds-color-chart-sequential-1);
+  --color-chart-sequential-2: var(--wds-color-chart-sequential-2);
+  --color-chart-sequential-3: var(--wds-color-chart-sequential-3);
+  --color-chart-sequential-4: var(--wds-color-chart-sequential-4);
+  --color-chart-sequential-5: var(--wds-color-chart-sequential-5);
+  --color-control-background: var(--wds-color-control-background);
+  --color-control-background-hover: var(--wds-color-control-background-hover);
+  --color-control-border: var(--wds-color-control-border);
+  --color-control-border-focus: var(--wds-color-control-border-focus);
+  --color-control-border-hover: var(--wds-color-control-border-hover);
+  --color-control-border-invalid: var(--wds-color-control-border-invalid);
+  --color-control-border-soft: var(--wds-color-control-border-soft);
+  --color-control-checked: var(--wds-color-control-checked);
+  --color-control-checked-foreground: var(--wds-color-control-checked-foreground);
+  --color-control-placeholder: var(--wds-color-control-placeholder);
+  --color-control-thumb: var(--wds-color-control-thumb);
+  --color-control-track: var(--wds-color-control-track);
+  --color-disabled-background: var(--wds-color-disabled-background);
+  --color-disabled-border: var(--wds-color-disabled-border);
+  --color-disabled-foreground: var(--wds-color-disabled-foreground);
+  --color-feedback-danger-background: var(--wds-color-feedback-danger-background);
+  --color-feedback-danger-border: var(--wds-color-feedback-danger-border);
+  --color-feedback-danger-foreground: var(--wds-color-feedback-danger-foreground);
+  --color-feedback-danger-icon: var(--wds-color-feedback-danger-icon);
+  --color-feedback-danger-on-solid: var(--wds-color-feedback-danger-on-solid);
+  --color-feedback-danger-solid: var(--wds-color-feedback-danger-solid);
+  --color-feedback-info-background: var(--wds-color-feedback-info-background);
+  --color-feedback-info-border: var(--wds-color-feedback-info-border);
+  --color-feedback-info-foreground: var(--wds-color-feedback-info-foreground);
+  --color-feedback-info-icon: var(--wds-color-feedback-info-icon);
+  --color-feedback-info-on-solid: var(--wds-color-feedback-info-on-solid);
+  --color-feedback-info-solid: var(--wds-color-feedback-info-solid);
+  --color-feedback-progress-background: var(--wds-color-feedback-progress-background);
+  --color-feedback-progress-border: var(--wds-color-feedback-progress-border);
+  --color-feedback-progress-foreground: var(--wds-color-feedback-progress-foreground);
+  --color-feedback-progress-icon: var(--wds-color-feedback-progress-icon);
+  --color-feedback-progress-on-solid: var(--wds-color-feedback-progress-on-solid);
+  --color-feedback-progress-solid: var(--wds-color-feedback-progress-solid);
+  --color-feedback-success-background: var(--wds-color-feedback-success-background);
+  --color-feedback-success-border: var(--wds-color-feedback-success-border);
+  --color-feedback-success-foreground: var(--wds-color-feedback-success-foreground);
+  --color-feedback-success-icon: var(--wds-color-feedback-success-icon);
+  --color-feedback-success-on-solid: var(--wds-color-feedback-success-on-solid);
+  --color-feedback-success-solid: var(--wds-color-feedback-success-solid);
+  --color-feedback-warning-background: var(--wds-color-feedback-warning-background);
+  --color-feedback-warning-border: var(--wds-color-feedback-warning-border);
+  --color-feedback-warning-foreground: var(--wds-color-feedback-warning-foreground);
+  --color-feedback-warning-icon: var(--wds-color-feedback-warning-icon);
+  --color-feedback-warning-on-solid: var(--wds-color-feedback-warning-on-solid);
+  --color-feedback-warning-solid: var(--wds-color-feedback-warning-solid);
+  --color-focus-ring: var(--wds-color-focus-ring);
+  --color-focus-ring-offset: var(--wds-color-focus-ring-offset);
+  --color-interactive-hover: var(--wds-color-interactive-hover);
+  --color-interactive-pressed: var(--wds-color-interactive-pressed);
+  --color-interactive-selected: var(--wds-color-interactive-selected);
+  --color-interactive-selected-foreground: var(--wds-color-interactive-selected-foreground);
+  --color-interactive-selected-hover: var(--wds-color-interactive-selected-hover);
+  --color-label-danger-background: var(--wds-color-label-danger-background);
+  --color-label-danger-foreground: var(--wds-color-label-danger-foreground);
+  --color-label-danger-solid: var(--wds-color-label-danger-solid);
+  --color-label-info-background: var(--wds-color-label-info-background);
+  --color-label-info-foreground: var(--wds-color-label-info-foreground);
+  --color-label-info-solid: var(--wds-color-label-info-solid);
+  --color-label-progress-background: var(--wds-color-label-progress-background);
+  --color-label-progress-foreground: var(--wds-color-label-progress-foreground);
+  --color-label-progress-solid: var(--wds-color-label-progress-solid);
+  --color-label-success-background: var(--wds-color-label-success-background);
+  --color-label-success-foreground: var(--wds-color-label-success-foreground);
+  --color-label-success-solid: var(--wds-color-label-success-solid);
+  --color-label-warning-background: var(--wds-color-label-warning-background);
+  --color-label-warning-foreground: var(--wds-color-label-warning-foreground);
+  --color-label-warning-solid: var(--wds-color-label-warning-solid);
+  --color-nav-background: var(--wds-color-nav-background);
+  --color-nav-border: var(--wds-color-nav-border);
+  --color-nav-indicator: var(--wds-color-nav-indicator);
+  --color-nav-item-background-active: var(--wds-color-nav-item-background-active);
+  --color-nav-item-background-hover: var(--wds-color-nav-item-background-hover);
+  --color-nav-item-foreground: var(--wds-color-nav-item-foreground);
+  --color-nav-item-foreground-active: var(--wds-color-nav-item-foreground-active);
+  --color-overlay-scrim: var(--wds-color-overlay-scrim);
+  --color-surface-card: var(--wds-color-surface-card);
+  --color-surface-inverse: var(--wds-color-surface-inverse);
+  --color-surface-overlay: var(--wds-color-surface-overlay);
+  --color-surface-raised: var(--wds-color-surface-raised);
+  --color-surface-sunken: var(--wds-color-surface-sunken);
+  --color-text-brand: var(--wds-color-text-brand);
+  --color-text-disabled: var(--wds-color-text-disabled);
+  --color-text-inverse: var(--wds-color-text-inverse);
+  --color-text-link: var(--wds-color-text-link);
+  --color-text-link-hover: var(--wds-color-text-link-hover);
+  --color-text-muted: var(--wds-color-text-muted);
+  --color-text-primary: var(--wds-color-text-primary);
+  --color-text-secondary: var(--wds-color-text-secondary);
+  --shadow-modal: var(--wds-elevation-modal);
+  --shadow-overlay: var(--wds-elevation-overlay);
+  --shadow-raised: var(--wds-elevation-raised);
+  --ease-enter: var(--wds-motion-easing-enter);
+  --ease-exit: var(--wds-motion-easing-exit);
+  --ease-standard: var(--wds-motion-easing-standard);
+  --radius-container-lg: var(--wds-radius-container-lg);
+  --radius-container-md: var(--wds-radius-container-md);
+  --radius-container-sm: var(--wds-radius-container-sm);
+  --radius-container-xl: var(--wds-radius-container-xl);
+  --radius-control-lg: var(--wds-radius-control-lg);
+  --radius-control-md: var(--wds-radius-control-md);
+  --radius-control-sm: var(--wds-radius-control-sm);
+  --radius-pill: var(--wds-radius-pill);
+  --container-content: var(--wds-size-container-content);
+  --container-prose: var(--wds-size-container-prose);
+  --spacing-control-lg: var(--wds-size-control-lg);
+  --spacing-control-md: var(--wds-size-control-md);
+  --spacing-control-sm: var(--wds-size-control-sm);
+  --spacing-icon-lg: var(--wds-size-icon-lg);
+  --spacing-icon-md: var(--wds-size-icon-md);
+  --spacing-icon-sm: var(--wds-size-icon-sm);
+  --spacing-touch-target: var(--wds-size-touch-target);
+  --spacing-inline-lg: var(--wds-space-inline-lg);
+  --spacing-inline-md: var(--wds-space-inline-md);
+  --spacing-inline-sm: var(--wds-space-inline-sm);
+  --spacing-inline-xs: var(--wds-space-inline-xs);
+  --spacing-inset-lg: var(--wds-space-inset-lg);
+  --spacing-inset-md: var(--wds-space-inset-md);
+  --spacing-inset-sm: var(--wds-space-inset-sm);
+  --spacing-inset-xl: var(--wds-space-inset-xl);
+  --spacing-inset-xs: var(--wds-space-inset-xs);
+  --spacing-layout-gutter: var(--wds-space-layout-gutter);
+  --spacing-layout-gutter-wide: var(--wds-space-layout-gutter-wide);
+  --spacing-layout-section: var(--wds-space-layout-section);
+  --spacing-stack-lg: var(--wds-space-stack-lg);
+  --spacing-stack-md: var(--wds-space-stack-md);
+  --spacing-stack-sm: var(--wds-space-stack-sm);
+  --spacing-stack-xl: var(--wds-space-stack-xl);
+  --spacing-stack-xs: var(--wds-space-stack-xs);
+  --font-body: var(--wds-typography-family-body);
+  --font-display: var(--wds-typography-family-display);
+  --font-mono: var(--wds-typography-family-mono);
+
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+  --breakpoint-2xl: 96rem;
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@utility z-base {
+  z-index: var(--wds-layer-base);
+}
+
+@utility z-dropdown {
+  z-index: var(--wds-layer-dropdown);
+}
+
+@utility z-modal {
+  z-index: var(--wds-layer-modal);
+}
+
+@utility z-overlay {
+  z-index: var(--wds-layer-overlay);
+}
+
+@utility z-popover {
+  z-index: var(--wds-layer-popover);
+}
+
+@utility z-sticky {
+  z-index: var(--wds-layer-sticky);
+}
+
+@utility z-toast {
+  z-index: var(--wds-layer-toast);
+}
+
+@utility z-tooltip {
+  z-index: var(--wds-layer-tooltip);
+}
+
+@utility duration-deliberate {
+  transition-duration: var(--wds-motion-duration-deliberate);
+}
+
+@utility duration-fast {
+  transition-duration: var(--wds-motion-duration-fast);
+}
+
+@utility duration-instant {
+  transition-duration: var(--wds-motion-duration-instant);
+}
+
+@utility duration-moderate {
+  transition-duration: var(--wds-motion-duration-moderate);
+}
+
+@utility duration-slow {
+  transition-duration: var(--wds-motion-duration-slow);
+}
+
+@utility text-body-lg {
+  font-family: var(--wds-typography-body-lg-font-family);
+  font-size: var(--wds-typography-body-lg-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-body-lg-font-weight));
+  line-height: var(--wds-typography-body-lg-line-height);
+  letter-spacing: var(--wds-typography-body-lg-letter-spacing);
+}
+
+@utility text-body-md {
+  font-family: var(--wds-typography-body-md-font-family);
+  font-size: var(--wds-typography-body-md-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-body-md-font-weight));
+  line-height: var(--wds-typography-body-md-line-height);
+  letter-spacing: var(--wds-typography-body-md-letter-spacing);
+}
+
+@utility text-body-sm {
+  font-family: var(--wds-typography-body-sm-font-family);
+  font-size: var(--wds-typography-body-sm-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-body-sm-font-weight));
+  line-height: var(--wds-typography-body-sm-line-height);
+  letter-spacing: var(--wds-typography-body-sm-letter-spacing);
+}
+
+@utility text-caption {
+  font-family: var(--wds-typography-caption-font-family);
+  font-size: var(--wds-typography-caption-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-caption-font-weight));
+  line-height: var(--wds-typography-caption-line-height);
+  letter-spacing: var(--wds-typography-caption-letter-spacing);
+}
+
+@utility text-code {
+  font-family: var(--wds-typography-code-font-family);
+  font-size: var(--wds-typography-code-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-code-font-weight));
+  line-height: var(--wds-typography-code-line-height);
+  letter-spacing: var(--wds-typography-code-letter-spacing);
+}
+
+@utility text-display-lg {
+  font-family: var(--wds-typography-display-lg-font-family);
+  font-size: var(--wds-typography-display-lg-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-display-lg-font-weight));
+  line-height: var(--wds-typography-display-lg-line-height);
+  letter-spacing: var(--wds-typography-display-lg-letter-spacing);
+}
+
+@utility text-display-md {
+  font-family: var(--wds-typography-display-md-font-family);
+  font-size: var(--wds-typography-display-md-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-display-md-font-weight));
+  line-height: var(--wds-typography-display-md-line-height);
+  letter-spacing: var(--wds-typography-display-md-letter-spacing);
+}
+
+@utility text-heading-lg {
+  font-family: var(--wds-typography-heading-lg-font-family);
+  font-size: var(--wds-typography-heading-lg-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-heading-lg-font-weight));
+  line-height: var(--wds-typography-heading-lg-line-height);
+  letter-spacing: var(--wds-typography-heading-lg-letter-spacing);
+}
+
+@utility text-heading-md {
+  font-family: var(--wds-typography-heading-md-font-family);
+  font-size: var(--wds-typography-heading-md-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-heading-md-font-weight));
+  line-height: var(--wds-typography-heading-md-line-height);
+  letter-spacing: var(--wds-typography-heading-md-letter-spacing);
+}
+
+@utility text-heading-sm {
+  font-family: var(--wds-typography-heading-sm-font-family);
+  font-size: var(--wds-typography-heading-sm-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-heading-sm-font-weight));
+  line-height: var(--wds-typography-heading-sm-line-height);
+  letter-spacing: var(--wds-typography-heading-sm-letter-spacing);
+}
+
+@utility text-heading-xl {
+  font-family: var(--wds-typography-heading-xl-font-family);
+  font-size: var(--wds-typography-heading-xl-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-heading-xl-font-weight));
+  line-height: var(--wds-typography-heading-xl-line-height);
+  letter-spacing: var(--wds-typography-heading-xl-letter-spacing);
+}
+
+@utility text-label-lg {
+  font-family: var(--wds-typography-label-lg-font-family);
+  font-size: var(--wds-typography-label-lg-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-label-lg-font-weight));
+  line-height: var(--wds-typography-label-lg-line-height);
+  letter-spacing: var(--wds-typography-label-lg-letter-spacing);
+}
+
+@utility text-label-md {
+  font-family: var(--wds-typography-label-md-font-family);
+  font-size: var(--wds-typography-label-md-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-label-md-font-weight));
+  line-height: var(--wds-typography-label-md-line-height);
+  letter-spacing: var(--wds-typography-label-md-letter-spacing);
+}
+
+@utility text-label-sm {
+  font-family: var(--wds-typography-label-sm-font-family);
+  font-size: var(--wds-typography-label-sm-font-size);
+  font-weight: var(--tw-font-weight, var(--wds-typography-label-sm-font-weight));
+  line-height: var(--wds-typography-label-sm-line-height);
+  letter-spacing: var(--wds-typography-label-sm-letter-spacing);
+}

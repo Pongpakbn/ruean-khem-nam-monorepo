@@ -1,6 +1,5 @@
 'use client';
 
-import { HomeIcon, MoreHorizontalIcon, PlusIcon } from '@pongpakbn/icons';
 import {
   Badge,
   BottomNavigation,
@@ -12,7 +11,8 @@ import {
   SidebarInset,
   SidebarItem,
   Toaster,
-} from '@pongpakbn/ui';
+} from '@rkn/ui';
+import { HomeIcon, MoreHorizontalIcon, PlusIcon } from '@rkn/ui/icons';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';

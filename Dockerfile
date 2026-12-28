@@ -14,7 +14,6 @@ RUN chown node:node /app
 USER node
 # โหลดแพ็กเกจแยกชั้น แก้แค่โค้ดแล้ว build ใหม่จะได้ไม่ต้องโหลดทั้งหมดอีก
 COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY --chown=node:node vendor vendor
 RUN pnpm fetch
 COPY --chown=node:node . .
 RUN pnpm install --frozen-lockfile --offline && pnpm build && rm -rf apps/*/.next/cache

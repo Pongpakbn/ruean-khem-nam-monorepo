@@ -28,5 +28,41 @@
         "noDescendingSpecificity": "off"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/ui/**", "tools/design-lint/plugin/**"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noAriaHiddenOnFocusable": "off",
+            "noNoninteractiveElementToInteractiveRole": "off",
+            "noRedundantRoles": "off",
+            "noStaticElementInteractions": "off",
+            "useButtonType": "off",
+            "useFocusableInteractive": "off",
+            "useKeyWithClickEvents": "off",
+            "useSemanticElements": "off"
+          },
+          "complexity": {
+            "noUselessFragments": "off",
+            "useOptionalChain": "off"
+          },
+          "correctness": {
+            "noUnusedFunctionParameters": "off",
+            "noUnusedImports": "off"
+          },
+          "style": {
+            "noNonNullAssertion": "off"
+          },
+          "suspicious": {
+            "noDocumentCookie": "off",
+            "noExplicitAny": "off",
+            "noTemplateCurlyInString": "off",
+            "useIterableCallbackReturn": "off"
+          }
+        }
+      }
+    }
+  ]
 }

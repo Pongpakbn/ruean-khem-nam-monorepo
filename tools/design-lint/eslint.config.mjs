@@ -1,7 +1,8 @@
 // ตรวจเฉพาะกฎของ Workspace Design System ส่วนกฎทั่วไปใช้ Biome
 // แยกเป็นแพ็กเกจของตัวเองเพราะตัวอ่านของ ESLint ยังไม่รองรับ TypeScript 7 ที่โปรเจกต์ใช้
-import wds from '@pongpakbn/eslint-plugin';
+
 import tseslint from 'typescript-eslint';
+import wds from './plugin/index.js';
 
 export default [
   {

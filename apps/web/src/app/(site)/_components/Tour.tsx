@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@pongpakbn/ui';
+import { Button } from '@rkn/ui';
 import Image from 'next/image';
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import drone from '../_img/drone.webp';

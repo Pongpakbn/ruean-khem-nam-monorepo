@@ -12,12 +12,8 @@
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.1",
     "@fontsource/noto-serif-thai": "^5.3.1",
-    "@pongpakbn/fonts": "0.24.0",
-    "@pongpakbn/icons": "0.24.0",
-    "@pongpakbn/themes": "0.24.0",
-    "@pongpakbn/tokens": "0.24.0",
-    "@pongpakbn/ui": "0.24.0",
     "@rkn/shared": "workspace:*",
+    "@rkn/ui": "workspace:*",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

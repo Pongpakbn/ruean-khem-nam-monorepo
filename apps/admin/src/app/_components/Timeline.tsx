@@ -1,5 +1,5 @@
-import { CheckIcon } from '@pongpakbn/icons';
-import { cn } from '@pongpakbn/ui';
+import { cn } from '@rkn/ui';
+import { CheckIcon } from '@rkn/ui/icons';
 import type { ReactNode } from 'react';
 
 export interface TimelineStep {

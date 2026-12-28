@@ -1,4 +1,4 @@
-import { ArrowLeftIcon } from '@pongpakbn/icons';
+import { ArrowLeftIcon } from '@rkn/ui/icons';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 

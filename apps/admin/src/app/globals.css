@@ -1,8 +1,8 @@
 /* ลำดับมีผล ตาม Workspace Design System */
 @import "tailwindcss";
-@import "@pongpakbn/tokens/preset/default.css";
-@import "@pongpakbn/ui/styles.css";
-@import "@pongpakbn/fonts/styles.css";
+@import "@rkn/ui/tokens.css";
+@import "@rkn/ui/styles.css";
+@import "@rkn/ui/fonts.css";
 
 /* DataTableToolbar กับ StatCard ในแพ็กเกจใช้ความกว้างที่ preset นี้ไม่มี ถ้าไม่เติม ตัวกรองจะกว้างเต็มแถว
    24 คือความสูงช่องของปฏิทินจอกว้าง */

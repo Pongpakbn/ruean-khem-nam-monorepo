@@ -2,7 +2,7 @@ import type { NextConfig } from 'next';
 
 export default {
   poweredByHeader: false,
-  transpilePackages: ['@rkn/shared'],
+  transpilePackages: ['@rkn/shared', '@rkn/ui'],
   // ไม่ให้ Next.js สร้างไฟล์ AGENTS.md เองทุกครั้งที่รัน
   agentRules: false,
   experimental: { agentUpgrade: false },

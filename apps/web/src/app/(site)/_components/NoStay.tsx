@@ -1,4 +1,4 @@
-import { Button } from '@pongpakbn/ui';
+import { Button } from '@rkn/ui';
 import Link from 'next/link';
 import { Phones } from './Phones';
 

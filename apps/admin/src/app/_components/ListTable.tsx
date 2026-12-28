@@ -6,7 +6,7 @@ import {
   DataTableToolbar,
   type DataTableToolbarProps,
   EmptyState,
-} from '@pongpakbn/ui';
+} from '@rkn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import {
   compareValues,

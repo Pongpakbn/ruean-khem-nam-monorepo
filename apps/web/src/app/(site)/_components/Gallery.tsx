@@ -1,8 +1,8 @@
 'use client';
 
-import { ChevronLeftIcon, ChevronRightIcon } from '@pongpakbn/icons';
-import { IconButton } from '@pongpakbn/ui';
 import type { SitePhoto } from '@rkn/shared';
+import { IconButton } from '@rkn/ui';
+import { ChevronLeftIcon, ChevronRightIcon } from '@rkn/ui/icons';
 import Image, { type StaticImageData } from 'next/image';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import bed from '../_img/bed.webp';

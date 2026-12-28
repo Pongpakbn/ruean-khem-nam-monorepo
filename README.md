@@ -261,8 +261,8 @@ pnpm db:generate
 - `apps/web` และ `apps/admin` ห้ามต่อฐานข้อมูลเอง ต้องเรียกผ่าน API และคำสั่งหลังบ้านต้องอยู่ใน `adminApi` ซึ่งตรวจล็อกอินทุกคำสั่ง
 - โค้ดใน `apps/api` และ `packages` ต้องใส่ `.ts` ท้ายชื่อไฟล์ตอน import เพราะ Node.js รันไฟล์ TypeScript ตรง ๆ โดยไม่ต้อง build
 - เงินทุกก้อนอยู่ในตาราง `payments` ยอดค้างคำนวณจากตารางนี้เสมอ ห้ามเก็บยอดคงเหลือไว้ที่อื่น
-- หน้าจอหลังบ้านใช้ component จาก `@pongpakbn/ui` ก่อนเสมอ ชิ้นส่วนที่ประกอบเพิ่มอยู่ใน `apps/admin/src/app/_components/ui.tsx` สีและระยะใช้ชื่อ token เท่านั้น `pnpm lint` จับให้
-- แพ็กเกจ `@pongpakbn/*` อยู่ใน `vendor/` เป็นไฟล์ที่ build จากซอร์ส ไม่ได้โหลดจาก GitHub Packages อัปเดตโดยรัน `pnpm pack` ใน repo `work-space` เอาไฟล์มาแทน แล้วแก้ชื่อไฟล์ใน `pnpm-workspace.yaml`
+- หน้าจอหลังบ้านใช้ component จาก `@rkn/ui` ก่อนเสมอ ชิ้นส่วนที่ประกอบเพิ่มอยู่ใน `apps/admin/src/app/_components/ui.tsx` สีและระยะใช้ชื่อ token เท่านั้น `pnpm lint` จับให้
+- คอมโพเนนต์ ไอคอน สี และฟอนต์เป็นโค้ดของโปรเจกต์นี้ใน `packages/ui` ขาดหรืออยากเปลี่ยนอะไรแก้ที่นั่นได้เลย
 - เรื่องวันที่ให้ใช้ฟังก์ชันจาก `packages/shared/src/dates.ts` เท่านั้น เพราะเครื่องที่รันอาจไม่ได้ตั้งเวลาไทย
 - ตัวที่ใช้จริง (`pnpm build` แล้ว `pnpm start`) ต้องตั้ง `DATABASE_URL`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` ถ้าไม่ตั้ง ไม่มีใครเข้าหลังบ้านได้
 - ห้ามใส่รหัสหรือ API key จริงใน repo

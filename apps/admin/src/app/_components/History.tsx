@@ -1,7 +1,7 @@
 'use client';
 
-import { Button } from '@pongpakbn/ui';
 import type { Activity } from '@rkn/shared';
+import { Button } from '@rkn/ui';
 import { useState } from 'react';
 import { actorName, dateTime, describeActivity } from '../_lib/format';
 import { EventTimeline, TimelineEvent } from './Timeline';

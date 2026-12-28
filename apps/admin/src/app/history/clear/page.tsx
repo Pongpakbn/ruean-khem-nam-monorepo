@@ -1,7 +1,7 @@
 'use client';
 
-import { EmptyState } from '@pongpakbn/ui';
 import { TEXT_SOURCE_LABEL, type TextRow } from '@rkn/shared';
+import { EmptyState } from '@rkn/ui';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Header } from '../../_components/Header';
 import { type ListColumn, ListTable } from '../../_components/ListTable';

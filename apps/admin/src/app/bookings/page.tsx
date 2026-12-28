@@ -1,6 +1,6 @@
 'use client';
-import { EmptyState, SegmentedControl } from '@pongpakbn/ui';
 import { type BookingStatus, type BookingView, STATUS_LABEL } from '@rkn/shared';
+import { EmptyState, SegmentedControl } from '@rkn/ui';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Header } from '../_components/Header';
 import { type ListColumn, ListTable } from '../_components/ListTable';

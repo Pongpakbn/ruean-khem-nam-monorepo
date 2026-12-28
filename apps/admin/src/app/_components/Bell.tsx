@@ -1,7 +1,7 @@
 'use client';
 
-import { BellIcon } from '@pongpakbn/icons';
-import { Badge, IconButton, Popover, PopoverContent, PopoverTrigger } from '@pongpakbn/ui';
+import { Badge, IconButton, Popover, PopoverContent, PopoverTrigger } from '@rkn/ui';
+import { BellIcon } from '@rkn/ui/icons';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useToday } from '../_lib/api';

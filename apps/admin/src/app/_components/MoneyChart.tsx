@@ -1,6 +1,6 @@
 'use client';
 
-import { Chart, cn, ErrorState, Skeleton } from '@pongpakbn/ui';
+import { Chart, cn, ErrorState, Skeleton } from '@rkn/ui';
 import type { CSSProperties } from 'react';
 import { useMoney } from '../_lib/api';
 import { baht, shortMonth } from '../_lib/format';

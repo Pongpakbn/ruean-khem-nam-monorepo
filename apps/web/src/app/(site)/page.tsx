@@ -1,5 +1,3 @@
-import { ExternalLinkIcon, MessageCircleIcon, PhoneIcon } from '@pongpakbn/icons';
-import { Button, List, ListItem, SectionCard } from '@pongpakbn/ui';
 import {
   addMonths,
   baht,
@@ -8,6 +6,8 @@ import {
   todayInThailand,
   WEB_MAX_NIGHTS,
 } from '@rkn/shared';
+import { Button, List, ListItem, SectionCard } from '@rkn/ui';
+import { ExternalLinkIcon, MessageCircleIcon, PhoneIcon } from '@rkn/ui/icons';
 import type { Metadata } from 'next';
 import Image, { type StaticImageData } from 'next/image';
 import { Booking } from './_components/Booking';
