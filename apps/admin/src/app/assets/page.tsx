@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircleIcon, ClockIcon, DatabaseIcon, PlusIcon } from '@pongpakbn/icons';
+import { CONDITION_LABEL, type Condition, type Item, itemSchema, type Repair } from '@rkn/shared';
 import {
   ActionMenu,
   Badge,
@@ -15,8 +15,8 @@ import {
   StatGrid,
   Switch,
   Tag,
-} from '@pongpakbn/ui';
-import { CONDITION_LABEL, type Condition, type Item, itemSchema, type Repair } from '@rkn/shared';
+} from '@rkn/ui';
+import { CheckCircleIcon, ClockIcon, DatabaseIcon, PlusIcon } from '@rkn/ui/icons';
 import { useSearchParams } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Header } from '../_components/Header';

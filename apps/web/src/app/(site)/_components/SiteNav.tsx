@@ -1,7 +1,7 @@
 'use client';
 
-import { VolumeXIcon } from '@pongpakbn/icons';
-import { Button } from '@pongpakbn/ui';
+import { Button } from '@rkn/ui';
+import { VolumeXIcon } from '@rkn/ui/icons';
 import { useEffect, useRef, useState } from 'react';
 import { streamSound } from '../_lib/sound';
 

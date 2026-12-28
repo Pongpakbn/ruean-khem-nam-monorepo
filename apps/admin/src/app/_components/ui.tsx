@@ -1,6 +1,6 @@
 'use client';
 
-import { MinusIcon, PlusIcon } from '@pongpakbn/icons';
+import { type BookingSource, type BookingStatus, STATUS_LABEL } from '@rkn/shared';
 import {
   Alert,
   AmountInput,
@@ -25,8 +25,8 @@ import {
   RadioGroup,
   Skeleton,
   toast,
-} from '@pongpakbn/ui';
-import { type BookingSource, type BookingStatus, STATUS_LABEL } from '@rkn/shared';
+} from '@rkn/ui';
+import { MinusIcon, PlusIcon } from '@rkn/ui/icons';
 import Link from 'next/link';
 import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { fileUrl, messageOf } from '../_lib/api';

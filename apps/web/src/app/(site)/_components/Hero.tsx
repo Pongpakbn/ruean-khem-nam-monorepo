@@ -1,7 +1,7 @@
 'use client';
 
-import { MoonIcon, SunIcon } from '@pongpakbn/icons';
-import { SegmentedControl } from '@pongpakbn/ui';
+import { SegmentedControl } from '@rkn/ui';
+import { MoonIcon, SunIcon } from '@rkn/ui/icons';
 import type { StaticImageData } from 'next/image';
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import morning1672 from '../_img/morning-1672.webp';

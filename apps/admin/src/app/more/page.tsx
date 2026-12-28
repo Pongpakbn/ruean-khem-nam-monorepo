@@ -1,6 +1,6 @@
 'use client';
 
-import { cn, List, ListItem } from '@pongpakbn/ui';
+import { cn, List, ListItem } from '@rkn/ui';
 import { Header } from '../_components/Header';
 import { CARD, Page, RouterLink, ruled } from '../_components/ui';
 import { MORE } from '../_lib/menu';

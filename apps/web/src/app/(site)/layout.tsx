@@ -1,6 +1,6 @@
 import './site.css';
-import { readTheme, ThemeProvider, ThemeScript } from '@pongpakbn/themes';
-import { WdsProvider } from '@pongpakbn/ui';
+import { WdsProvider } from '@rkn/ui';
+import { readTheme, ThemeProvider, ThemeScript } from '@rkn/ui/themes';
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';

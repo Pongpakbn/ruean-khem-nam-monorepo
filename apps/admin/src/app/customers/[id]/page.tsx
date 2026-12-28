@@ -1,16 +1,5 @@
 'use client';
 
-import { BedDoubleIcon, HistoryIcon } from '@pongpakbn/icons';
-import {
-  Alert,
-  Button,
-  Disclosure,
-  EmptyState,
-  Field,
-  Input,
-  Select,
-  Textarea,
-} from '@pongpakbn/ui';
 import {
   type CustomerDetail,
   type CustomerEdit,
@@ -21,6 +10,8 @@ import {
   type OldCustomer,
   phoneSchema,
 } from '@rkn/shared';
+import { Alert, Button, Disclosure, EmptyState, Field, Input, Select, Textarea } from '@rkn/ui';
+import { BedDoubleIcon, HistoryIcon } from '@rkn/ui/icons';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { BookingList } from '../../_components/BookingList';

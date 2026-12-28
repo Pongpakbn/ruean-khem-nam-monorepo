@@ -1,8 +1,8 @@
 'use client';
 
-import { CalendarIcon, PlusIcon } from '@pongpakbn/icons';
-import { Alert, Badge, Skeleton } from '@pongpakbn/ui';
 import { addDays, type CalendarNight, nightsOf } from '@rkn/shared';
+import { Alert, Badge, Skeleton } from '@rkn/ui';
+import { CalendarIcon, PlusIcon } from '@rkn/ui/icons';
 import Link from 'next/link';
 import { useCalendar } from '../_lib/api';
 import { shortDate } from '../_lib/format';

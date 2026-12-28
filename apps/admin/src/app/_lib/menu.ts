@@ -7,7 +7,7 @@ import {
   ListIcon,
   SettingsIcon,
   UserIcon,
-} from '@pongpakbn/icons';
+} from '@rkn/ui/icons';
 
 const MENU = [
   { href: '/', label: 'แดชบอร์ด', hint: 'งานค้างและคนเข้าออก', Icon: GridIcon },

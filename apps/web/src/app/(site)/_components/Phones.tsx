@@ -1,5 +1,5 @@
-import { PhoneIcon } from '@pongpakbn/icons';
-import { Button } from '@pongpakbn/ui';
+import { Button } from '@rkn/ui';
+import { PhoneIcon } from '@rkn/ui/icons';
 import { Fragment } from 'react';
 import { phonesOf } from '../_lib/contact';
 

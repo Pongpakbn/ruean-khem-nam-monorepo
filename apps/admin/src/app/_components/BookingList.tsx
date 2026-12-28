@@ -1,5 +1,5 @@
-import { cn, List, ListItem } from '@pongpakbn/ui';
 import type { BookingView } from '@rkn/shared';
+import { cn, List, ListItem } from '@rkn/ui';
 import { describeStay, nightsText, shortDate } from '../_lib/format';
 import { nextStep } from '../_lib/nextStep';
 import { RouterLink, ruled, StatusBadge } from './ui';

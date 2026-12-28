@@ -1,8 +1,8 @@
 'use client';
 
-import { ImageIcon } from '@pongpakbn/icons';
-import { Badge, Button } from '@pongpakbn/ui';
 import { type BookingDetail, MAX_SLIPS, type SlipCheck } from '@rkn/shared';
+import { Badge, Button } from '@rkn/ui';
+import { ImageIcon } from '@rkn/ui/icons';
 import { useRef } from 'react';
 import { useAttachSlip, useRemoveSlip } from '../_lib/api';
 import { baht, dateTime } from '../_lib/format';

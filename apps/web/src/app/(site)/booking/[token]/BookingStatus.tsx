@@ -1,18 +1,10 @@
 'use client';
 
-import { CheckIcon, CopyIcon } from '@pongpakbn/icons';
-import {
-  Alert,
-  type AlertTone,
-  Button,
-  Field,
-  FileDropzone,
-  SectionCard,
-  Spinner,
-} from '@pongpakbn/ui';
 import { baht, describePeople, describeStay, type GuestBooking } from '@rkn/shared';
 import { ApiError, messageOf, request } from '@rkn/shared/client';
 import { shrink } from '@rkn/shared/image';
+import { Alert, type AlertTone, Button, Field, FileDropzone, SectionCard, Spinner } from '@rkn/ui';
+import { CheckIcon, CopyIcon } from '@rkn/ui/icons';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PhoneLine, Phones } from '../../_components/Phones';
