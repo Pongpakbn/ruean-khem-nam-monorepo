@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { actionsFor, cancellationPolicy, holdUntil } from './booking.ts';
+import { actionsFor, cancellationPolicy, holdUntil, refundOnCancel } from './booking.ts';
 import { newBookingSchema, phoneSchema } from './schemas.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
 
@@ -41,6 +41,11 @@ test('เวลาโอนไม่หมดกลางดึก เลื่�
   expect(until('06:00:00')).toBe(at('2027-01-10T09:00:00'));
   expect(until('21:30:00', '2027-01-11')).toBe(at('2027-01-11T09:00:00'));
   expect(until('21:30:00', '2027-01-10')).toBe(at('2027-01-10T22:30:00'));
+});
+
+test('ยอดคืนเมื่อยกเลิกช้าไม่ติดลบ แม้เงินที่เหลือน้อยกว่ามัดจำ', () => {
+  const b = { paid: 200, deposit: 500, depositPaid: 500 };
+  expect(refundOnCancel('guest', b, { refund: 0 })).toBe(0);
 });
 
 test('ปุ่มที่กดได้ขึ้นกับสถานะ', () => {

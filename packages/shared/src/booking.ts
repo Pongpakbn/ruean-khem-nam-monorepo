@@ -177,13 +177,17 @@ export function cancellationPolicy(
 
 /**
  * ยอดที่ต้องคืนเมื่อยกเลิก ค่าที่พักที่จ่ายล่วงหน้าเกินมัดจำคืนเสมอ
+ * โอนเต็มมาก้อนเดียว depositPaid จะมากกว่ามัดจำ จึงริบได้ไม่เกินยอดมัดจำของการจอง
  * เคยคืนเงินที่รับเกินไปแล้ว ยอดที่รับอาจเหลือน้อยกว่ามัดจำ จึงต้องไม่ให้ติดลบ
  */
 export const refundOnCancel = (
   by: 'guest' | 'us',
-  b: { paid: number; depositPaid: number },
+  b: { paid: number; deposit: number; depositPaid: number },
   policy: Pick<CancellationPolicy, 'refund'>,
-): number => (by === 'us' ? b.paid : Math.max(0, policy.refund + (b.paid - b.depositPaid)));
+): number =>
+  by === 'us' || policy.refund > 0
+    ? b.paid
+    : Math.max(0, b.paid - Math.min(b.depositPaid, b.deposit));
 
 /** ช่วงที่ลูกค้าและแอดมินน่าจะหลับ (ชั่วโมงตามเวลาไทย) */
 const NIGHT_FROM = 22;

@@ -224,7 +224,7 @@ describe('เงิน', () => {
     expect(b).toMatchObject({ refundedOn: null, paid: 800, refundDue: 300 });
   });
 
-  test('ลดคืนหลังจ่ายครบ คืนส่วนเกินได้ กดผิดถอยได้ และยกเลิกทีหลังยอดคืนไม่ติดลบ', async () => {
+  test('ลดคืนหลังจ่ายครบ คืนส่วนเกินได้ กดผิดถอยได้ และยกเลิกทีหลังริบได้แค่ยอดมัดจำ', async () => {
     let b = await mustAct(await book({ checkOut: '2027-01-23' }), 'receive_deposit', {
       amount: 1500,
     });
@@ -241,10 +241,10 @@ describe('เงิน', () => {
     b = await mustAct(b, 'void_payment', { paymentId: b.payments.at(-1).id });
     expect(b).toMatchObject({ status: 'confirmed', paid: 3000, balance: -2000 });
     b = await mustAct(b, 'pay_refund');
-    // เหลือเงินที่รับ 1,000 น้อยกว่ามัดจำเดิม 1,500
+    // ตอนรับลงไว้ 1,500 แต่มัดจำของการจองคือ 500 จึงริบได้แค่ 500 จากเงินที่เหลือ 1,000
     at('2027-01-20T12:00:00+07:00');
     b = await mustAct(b, 'cancel', { by: 'guest' });
-    expect(b).toMatchObject({ refundDue: 0 });
+    expect(b).toMatchObject({ refundDue: 500 });
     // เอารายการคืนออกหลังยกเลิกไม่ได้ ต้องนำกลับมาก่อน ยอดที่ต้องคืนจึงไม่หาย
     const refund = { paymentId: b.payments.at(-1).id };
     expect((await act(b, 'void_payment', refund)).status).toBe(409);
@@ -416,6 +416,35 @@ describe('เงิน', () => {
         paid: 500,
       });
     });
+  });
+
+  test('โอนเต็มก้อนเดียวกับโอนสองก้อน ยอดที่ต้องคืนเท่ากัน ส่วนที่เกินมัดจำคืนเสมอ', async () => {
+    const oneStep = async (day: number) =>
+      mustAct(
+        await book({ checkIn: `2027-01-${day}`, checkOut: `2027-01-${day + 1}` }),
+        'receive_deposit',
+        {
+          amount: 1000,
+        },
+      );
+    const twoSteps = async (day: number) =>
+      mustAct(
+        await confirmed({ checkIn: `2027-01-${day}`, checkOut: `2027-01-${day + 1}` }),
+        'receive_payment',
+        { kind: 'balance', amount: 500 },
+      );
+    const early = [await oneStep(20), await twoSteps(22)];
+    const late = [await oneStep(24), await twoSteps(26)];
+    const us = await oneStep(28);
+    const gone = [await oneStep(14), await twoSteps(16)];
+    for (const b of early)
+      expect(await mustAct(b, 'cancel', { by: 'guest' })).toMatchObject({ refundDue: 1000 });
+    at('2027-01-17T12:00:00+07:00');
+    for (const b of gone) expect(await mustAct(b, 'no_show')).toMatchObject({ refundDue: 500 });
+    at('2027-01-22T12:00:00+07:00');
+    for (const b of late)
+      expect(await mustAct(b, 'cancel', { by: 'guest' })).toMatchObject({ refundDue: 500 });
+    expect(await mustAct(us, 'cancel', { by: 'us' })).toMatchObject({ refundDue: 1000 });
   });
 
   test('คืนมัดจำแล้วนำการจองกลับมา ต้องมัดจำใหม่', async () => {
