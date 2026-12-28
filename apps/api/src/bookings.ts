@@ -372,7 +372,8 @@ export async function editBooking(ctx: Context, id: string, input: EditBooking) 
   const stayChanged = PRICED.some((k) => stay[k] !== b[k]);
   const values: Parameters<typeof updateBooking>[3] = {
     ...changes,
-    ...(late ? { status: 'confirmed' } : {}),
+    // เงินก้อนนี้ที่บ้านตรวจแล้ว เวลาแนบสลิปที่ค้างอยู่จะทำให้ถูกมองว่าระบบยืนยันเอง แล้วลบเงินได้
+    ...(late ? { status: 'confirmed', slipAt: null } : {}),
   };
 
   if (stayChanged) {

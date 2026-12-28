@@ -309,6 +309,20 @@ describe('เงิน', () => {
       expect(await mustAct(b, 'restore')).toMatchObject({ status: 'pending_deposit' });
     });
 
+    test('ย้ายวันแล้วไม่ใช่รายการที่ระบบยืนยันเอง แม้เคยแนบสลิปเพิ่ม เงินที่ตรวจแล้วจึงไม่ถูกลบ', async () => {
+      const late = await lateBooking();
+      // สลิปที่ลูกค้าแนบหลังรับเงินช้า ค้างเวลาแนบไว้ที่รายการ
+      await getDb().execute(sql`update bookings set slip_at = ${Date.now()} where id = ${late.id}`);
+      const moved = await ok('PATCH', `/bookings/${late.id}`, {
+        version: late.version,
+        checkIn: '2027-02-01',
+        checkOut: '2027-02-02',
+      });
+      expect(moved).toMatchObject({ status: 'confirmed', paid: 500, slipAt: null });
+      expect(moved.actions).not.toContain('reject_slip');
+      expect((await act(moved, 'reject_slip')).status).toBe(409);
+    });
+
     test('เลยเวลาแล้วเตือนจนกว่าจะเช็ก กดไม่ได้โอนแล้วเงียบ แต่เงินเข้าทีหลังยังรับได้', async () => {
       const lapsed = async () =>
         (await ok('GET', '/today')).lapsed.map((x: { id: string }) => x.id);
