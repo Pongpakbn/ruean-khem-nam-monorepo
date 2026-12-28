@@ -109,9 +109,9 @@ export const Muted = ({ children }: { children: ReactNode }) => (
   <p className="text-body-sm text-text-secondary">{children}</p>
 );
 
-/** ช่องตารางที่มีเรื่องหลักกับรายละเอียดข้างใต้ มือถือตารางเป็นรายการที่ค่าชิดขวา จึงต้องชิดขวาทั้งสองบรรทัด */
+/** ช่องตารางที่มีเรื่องหลักกับรายละเอียดข้างใต้ */
 export const Stacked = ({ children }: { children: ReactNode }) => (
-  <span className="flex flex-col items-end text-end sm:items-start sm:text-start">{children}</span>
+  <span className="flex flex-col items-start">{children}</span>
 );
 
 export const StatusBadge = ({ status }: { status: BookingStatus }) => (
