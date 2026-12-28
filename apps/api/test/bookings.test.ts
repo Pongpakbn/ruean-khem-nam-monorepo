@@ -162,6 +162,24 @@ describe('มัดจำและหมดเวลา', () => {
     expect(await mustAct(c, 'waive_deposit')).toMatchObject({ status: 'confirmed', deposit: 0 });
   });
 
+  test('ยอดรวม 0 บาทเป็นจองแล้วเลย วันไม่หลุดเองเพราะไม่มีอะไรให้โอน', async () => {
+    const b = await book({ adjustment: -1000 });
+    expect(b).toMatchObject({
+      ...{ status: 'confirmed', total: 0, deposit: 0, depositWaived: true },
+      holdExpiresAt: null,
+    });
+  });
+
+  test('ลดเหลือ 0 บาททีหลังแล้วกดรับมัดจำ บอกให้กดไม่ต้องมัดจำ', async () => {
+    let b = await book();
+    b = (await admin('PATCH', `/bookings/${b.id}`, { version: b.version, adjustment: -1000 })).body;
+    expect(await act(b, 'receive_deposit')).toMatchObject({
+      status: 409,
+      body: { error: { message: expect.stringContaining('ไม่ต้องมัดจำ') } },
+    });
+    expect(await mustAct(b, 'waive_deposit')).toMatchObject({ status: 'confirmed' });
+  });
+
   test('ต่อเวลาโอนได้', async () => {
     const b = await book();
     at('2027-01-10T14:00:00+07:00');

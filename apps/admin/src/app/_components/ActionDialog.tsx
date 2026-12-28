@@ -100,6 +100,11 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
             เช็กยอดเข้าบัญชีก่อนกด
             {b.slipAt !== null && ` ลูกค้าแนบสลิปเมื่อ ${dateTime(b.slipAt)} เวลาโอนต้องใกล้กัน`}
           </p>
+          {b.deposit === 0 && (
+            <Alert tone="info" title="รายการนี้ไม่มียอดมัดจำ">
+              ปิดหน้าต่างนี้ แล้วเลือก “ไม่ต้องมัดจำ” ในเมนูของการจอง
+            </Alert>
+          )}
           <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
           {methodField}
           <div className="flex flex-wrap items-center justify-between gap-inline-sm">

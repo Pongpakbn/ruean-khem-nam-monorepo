@@ -250,7 +250,9 @@ export async function createBooking(ctx: Context, input: NewBooking, web?: FromW
     throw new AppError('stale', 'ราคาเพิ่งเปลี่ยน ดูยอดใหม่ก่อนกดจองอีกครั้ง');
   const id = newId();
   const list = nightsOf(input.checkIn, input.checkOut);
-  const adminHold = input.waiveDeposit ? null : holdUntil(input.checkIn, today, now, settings);
+  // ที่บ้านลงยอด 0 บาท ไม่มีอะไรให้โอน ถ้านับเวลารอโอน วันจะหลุดเอง
+  const noDeposit = input.waiveDeposit || (!web && price.deposit === 0);
+  const adminHold = noDeposit ? null : holdUntil(input.checkIn, today, now, settings);
   const hold = web ? now + WEB_HOLD : adminHold;
   await runBatch(
     db,
@@ -286,9 +288,9 @@ export async function createBooking(ctx: Context, input: NewBooking, web?: FromW
         rates,
         adjustment: input.adjustment,
         total: price.total,
-        deposit: input.waiveDeposit ? 0 : price.deposit,
-        depositWaived: input.waiveDeposit,
-        status: input.waiveDeposit ? 'confirmed' : 'pending_deposit',
+        deposit: noDeposit ? 0 : price.deposit,
+        depositWaived: noDeposit,
+        status: noDeposit ? 'confirmed' : 'pending_deposit',
         holdExpiresAt: hold,
         createdAt: now,
         updatedAt: now,
@@ -540,6 +542,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
   switch (input.action) {
     case 'receive_deposit': {
       const amount = input.amount ?? b.deposit;
+      if (amount === 0) throw new AppError('not_allowed', 'รายการนี้ไม่มียอดมัดจำ ให้กด "ไม่ต้องมัดจำ"');
       if (amount > b.total) throw new AppError('invalid', 'ยอดมัดจำเกินยอดรวม', { field: 'amount' });
       values = { status: 'confirmed', depositPaid: amount, holdExpiresAt: null };
       pay('deposit', amount, input.method);
