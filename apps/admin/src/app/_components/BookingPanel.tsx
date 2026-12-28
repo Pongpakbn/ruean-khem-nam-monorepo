@@ -229,7 +229,8 @@ function noticeOf(b: BookingDetail, now: number) {
     return (
       <Alert tone="info" title={`ระบบยืนยันจากสลิปแล้ว มัดจำ ${baht(b.deposit)}`}>
         {b.slipAt !== null && `แนบเมื่อ ${dateTime(b.slipAt)} `}
-        ระบบเห็นแค่ว่าสลิปมี QR และไม่ซ้ำ ถ้าไม่มีเงินเข้าบัญชีให้กด “แจ้งปัญหาสลิป”
+        ระบบเห็นแค่ว่าสลิปมี QR และไม่ซ้ำ เช็กยอดเข้าบัญชี ถ้าเข้าแล้วกด “เงินเข้าแล้ว” ถ้าไม่เข้ากด “แจ้งปัญหาสลิป”
+        ยังไม่เช็กจะกดเข้าพักไม่ได้
       </Alert>
     );
   if (hasLateSlip(b))
@@ -377,17 +378,19 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
     'receive_deposit',
   )
     ? { label: 'รับมัดจำแล้ว', onClick: () => setAsking('receive_deposit') }
-    : can('check_in') && arrived
-      ? { label: 'เข้าพักแล้ว', onClick: () => setAsking('check_in') }
-      : can('check_out')
-        ? { label: 'ออกแล้ว', onClick: () => setAsking('check_out') }
-        : refundable && !late
-          ? { label: REFUNDED, onClick: () => setAsking('pay_refund') }
-          : unpaid
-            ? { label: 'รับเงิน', onClick: () => setAsking('receive_payment') }
-            : toCheck
-              ? checkStay
-              : undefined;
+    : can('confirm_money')
+      ? { label: 'เงินเข้าแล้ว', onClick: () => setAsking('confirm_money') }
+      : can('check_in') && arrived
+        ? { label: 'เข้าพักแล้ว', onClick: () => setAsking('check_in') }
+        : can('check_out')
+          ? { label: 'ออกแล้ว', onClick: () => setAsking('check_out') }
+          : refundable && !late
+            ? { label: REFUNDED, onClick: () => setAsking('pay_refund') }
+            : unpaid
+              ? { label: 'รับเงิน', onClick: () => setAsking('receive_payment') }
+              : toCheck
+                ? checkStay
+                : undefined;
   // ใกล้วันเข้าพักแล้ว ข้อความเตือนมีประโยชน์กว่าใบยืนยัน ใบยืนยันย้ายไปอยู่ในเมนู
   const soon = b.status === 'confirmed' && b.checkIn <= addDays(today, REMIND_DAYS);
   /** ข้อความแจ้งโอนที่ไม่มีเลขบัญชีใช้ไม่ได้ จึงไม่ให้คัดลอก */

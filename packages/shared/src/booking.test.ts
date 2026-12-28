@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { actionsFor, cancellationPolicy, holdUntil } from './booking.ts';
+import { actionsFor, cancellationPolicy, holdUntil, refundOnCancel } from './booking.ts';
 import { newBookingSchema, phoneSchema } from './schemas.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
 
@@ -43,6 +43,11 @@ test('เวลาโอนไม่หมดกลางดึก เลื่�
   expect(until('21:30:00', '2027-01-10')).toBe(at('2027-01-10T22:30:00'));
 });
 
+test('ยอดคืนเมื่อยกเลิกช้าไม่ติดลบ แม้เงินที่เหลือน้อยกว่ามัดจำ', () => {
+  const b = { paid: 200, deposit: 500, depositPaid: 500 };
+  expect(refundOnCancel('guest', b, { refund: 0 })).toBe(0);
+});
+
 test('ปุ่มที่กดได้ขึ้นกับสถานะ', () => {
   const none = { balance: 0, writtenOff: 0, source: 'phone', expiredAt: null } as const;
   expect(actionsFor({ ...none, status: 'confirmed', paid: 500, slipAt: null })).toEqual([
@@ -51,6 +56,13 @@ test('ปุ่มที่กดได้ขึ้นกับสถานะ',
     'no_show',
     'receive_payment',
     'pay_refund',
+    'void_payment',
+  ]);
+  // ระบบยืนยันจากสลิปเอง ยังไม่เช็กเงิน ปุ่มที่ถือว่าเงินเข้าแล้วหายไป
+  expect(actionsFor({ ...none, status: 'confirmed', paid: 500, slipAt: 1 })).toEqual([
+    'confirm_money',
+    'reject_slip',
+    'cancel',
     'void_payment',
   ]);
   const late = ['receive_late', 'restore', 'pay_refund', 'void_payment'];

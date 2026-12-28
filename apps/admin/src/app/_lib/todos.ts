@@ -1,5 +1,6 @@
 import {
   type BookingView,
+  isAutoBooked,
   isFirstWebHold,
   refundOwed,
   reviewUrgent,
@@ -49,8 +50,17 @@ export function todosOf(t: TodayView, now: number): Todo[] {
       tone: urgent(b) ? 'danger' : 'warning',
       action: { label: 'รับมัดจำแล้ว', ask: 'receive_deposit', bookingId: b.id },
     }));
+  const moneyChecks = (list: BookingView[]) =>
+    of(list, (b) => ({
+      key: `money:${b.id}`,
+      detail: `${nextStep(b, now)}${attached(b)}`,
+      tag: urgent(b) ? 'ด่วน เช็กเงินเข้า' : 'เช็กเงินเข้า',
+      tone: urgent(b) ? 'danger' : 'warning',
+      action: { label: 'เงินเข้าแล้ว', ask: 'confirm_money', bookingId: b.id },
+    }));
   return [
     ...waiting(t.waiting.filter(urgent)),
+    ...moneyChecks(t.slipBooked.filter(urgent)),
     ...of(t.lateSlips, (b) => ({
       key: `late:${b.id}`,
       detail: `${nextStep(b, now)}${attached(b)}`,
@@ -68,6 +78,7 @@ export function todosOf(t: TodayView, now: number): Todo[] {
     })),
     // ลูกค้าเพิ่งกดจองบนเว็บและกำลังโอนอยู่ ยังไม่มีอะไรให้ทำ
     ...waiting(t.waiting.filter((b) => !urgent(b) && !isFirstWebHold(b))),
+    ...moneyChecks(t.slipBooked.filter((b) => !urgent(b))),
     // การจองที่รับเงินเกินอาจอยู่ในกลุ่มอื่นด้วย key จึงต้องไม่ซ้ำกัน
     ...of(t.refunds, (b) => ({
       key: `refund:${b.id}`,
@@ -86,12 +97,16 @@ export function todosOf(t: TodayView, now: number): Todo[] {
       tone: 'danger',
       action: { label: 'รับเงิน', ask: 'receive_payment', bookingId: b.id },
     })),
-    ...of(t.overdue, (b) => ({
-      detail: 'เลยวันเข้าพักแล้ว กดว่ามาหรือไม่มา',
-      tag: 'ยังไม่ได้กดเข้าพัก',
-      tone: 'warning',
-      action: { label: 'เลือก', href: page(b) },
-    })),
+    // ยังไม่เช็กเงินกดเข้าพักหรือไม่มาไม่ได้ เรื่องเช็กเงินขึ้นอยู่แล้ว
+    ...of(
+      t.overdue.filter((b) => !isAutoBooked(b)),
+      (b) => ({
+        detail: 'เลยวันเข้าพักแล้ว กดว่ามาหรือไม่มา',
+        tag: 'ยังไม่ได้กดเข้าพัก',
+        tone: 'warning',
+        action: { label: 'เลือก', href: page(b) },
+      }),
+    ),
     ...t.unchecked.map((b) => ({
       key: `check:${b.id}`,
       href: page(b),

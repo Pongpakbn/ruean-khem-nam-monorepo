@@ -100,6 +100,11 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
             เช็กยอดเข้าบัญชีก่อนกด
             {b.slipAt !== null && ` ลูกค้าแนบสลิปเมื่อ ${dateTime(b.slipAt)} เวลาโอนต้องใกล้กัน`}
           </p>
+          {b.deposit === 0 && (
+            <Alert tone="info" title="รายการนี้ไม่มียอดมัดจำ">
+              ปิดหน้าต่างนี้ แล้วเลือก “ไม่ต้องมัดจำ” ในเมนูของการจอง
+            </Alert>
+          )}
           <AmountField label="ยอดที่ได้รับ" value={amount} onChange={setAmount} />
           {methodField}
           <div className="flex flex-wrap items-center justify-between gap-inline-sm">
@@ -120,6 +125,17 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
           'ยืนยันการจองแล้ว',
         ),
       blocked: Number(amount) < 1,
+    },
+    confirm_money: {
+      title: 'เงินเข้าแล้ว',
+      button: 'ยืนยันว่าเงินเข้าแล้ว',
+      body: (
+        <p>
+          เช็กใน LINE ธนาคารว่ามีเงินเข้า <b>{baht(b.deposit)}</b> จริง
+          {b.slipAt !== null && ` ลูกค้าแนบสลิปเมื่อ ${dateTime(b.slipAt)} เวลาโอนต้องใกล้กัน`}
+        </p>
+      ),
+      submit: () => send({ action: 'confirm_money', version }, 'บันทึกว่าเงินเข้าแล้ว'),
     },
     receive_late: {
       title: 'ลูกค้าโอนมาหลังวันหลุดไปแล้ว',

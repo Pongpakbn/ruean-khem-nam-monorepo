@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BookingView } from './api.ts';
+import { isAutoBooked } from './booking.ts';
 import { HEARD_FROM } from './customers.ts';
 import { addDays, addMonths, daysBetween, todayInThailand } from './dates.ts';
 import { CABIN_GUESTS } from './pricing.ts';
@@ -106,12 +107,16 @@ export const isFirstWebHold = (
   b.holdExpiresAt !== null &&
   b.holdExpiresAt <= b.createdAt + WEB_HOLD;
 
+/** มีสลิปที่ที่บ้านยังไม่ได้เช็กเงิน รวมรายการที่ระบบยืนยันเองแล้ว */
+const awaitsMoneyCheck = (b: Pick<BookingView, 'status' | 'slipAt'>): boolean =>
+  b.status === 'pending_review' || isAutoBooked(b);
+
 /** สลิปที่ต้องรีบตรวจ: ค้างเกินกำหนด หรืออีกไม่เกิน 2 วันจะเข้าพัก */
 export const reviewOverdue = (b: Pick<BookingView, 'status' | 'slipAt'>, now: number): boolean =>
-  b.status === 'pending_review' && b.slipAt !== null && now - b.slipAt >= REVIEW_WITHIN;
+  awaitsMoneyCheck(b) && b.slipAt !== null && now - b.slipAt >= REVIEW_WITHIN;
 export const reviewUrgent = (
   b: Pick<BookingView, 'status' | 'slipAt' | 'checkIn'>,
   now: number,
 ): boolean =>
-  b.status === 'pending_review' &&
+  awaitsMoneyCheck(b) &&
   (reviewOverdue(b, now) || daysBetween(todayInThailand(now), b.checkIn) <= 2);

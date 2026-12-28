@@ -366,8 +366,9 @@ export function BookingForm({
 
   /** รับมัดจำมาแล้วให้ลงต่อเลย ถ้าลงไม่ผ่าน การจองยังอยู่ เปิดให้กดรับมัดจำเองต่อ */
   async function created(b: BookingDetail) {
-    if (deposit !== 'paid') {
-      done(waiveDeposit ? 'จองแล้ว' : 'กันวันไว้แล้ว รอมัดจำ');
+    // ไม่ต้องมัดจำหรือยอด 0 บาท จองแล้วเลย ไม่มีเงินให้ลง
+    if (b.status === 'confirmed' || deposit !== 'paid') {
+      done(b.status === 'confirmed' ? 'จองแล้ว' : 'กันวันไว้แล้ว รอมัดจำ');
       return onSaved(b);
     }
     try {

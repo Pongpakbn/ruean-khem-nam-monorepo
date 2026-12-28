@@ -37,6 +37,7 @@ export type BookingSource = keyof typeof SOURCE_LABEL;
 
 export const BOOKING_ACTIONS = [
   'receive_deposit',
+  'confirm_money',
   'receive_late',
   'reject_slip',
   'waive_deposit',
@@ -59,6 +60,8 @@ export type BookingAction = (typeof BOOKING_ACTIONS)[number];
 /** สถานะที่กดแต่ละอย่างได้ */
 const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   receive_deposit: ['pending_deposit', 'pending_review'],
+  // ระบบยืนยันเองแล้ว ที่บ้านเช็กว่าเงินเข้าจริง ดู isAutoBooked
+  confirm_money: ['confirmed'],
   // โอนมาหลังวันหลุดไปแล้ว เก็บยอดไว้ก่อน แล้วค่อยนำกลับมา ย้ายวัน หรือคืนเงิน
   receive_late: ['expired', 'cancelled'],
   // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่ ที่ confirmed ได้เฉพาะรายการที่ระบบยืนยันเอง ดู isAutoBooked
@@ -112,11 +115,23 @@ export const isUncheckedLapse = (b: {
   b.status === 'expired' && b.source !== 'web' && b.expiredAt !== null && b.slipAt === null;
 
 /**
- * ระบบยืนยันจาก QR สลิปให้เอง และที่บ้านยังไม่ได้กดอะไรกับรายการนี้เลย (กดอะไรก็ตาม slipAt จะถูกล้าง)
- * ระบบเช็กไม่ได้ว่าเงินเข้าจริง จึงยังต้องแจ้งปัญหาสลิปได้
+ * ระบบยืนยันจาก QR สลิปให้เอง และที่บ้านยังไม่ได้เช็กว่าเงินเข้า (เช็กแล้ว slipAt จะถูกล้าง)
+ * ระบบเช็กไม่ได้ว่าเงินเข้าจริง ที่บ้านจึงต้องกดเงินเข้าแล้ว หรือแจ้งปัญหาสลิป
  */
 export const isAutoBooked = (b: { status: BookingStatus; slipAt: number | null }): boolean =>
   b.status === 'confirmed' && b.slipAt !== null;
+
+/** ปุ่มที่ถือว่าเงินเข้าแล้ว */
+const AFTER_MONEY_CHECK: readonly BookingAction[] = [
+  'check_in',
+  'no_show',
+  'receive_payment',
+  'pay_refund',
+];
+export const lockedUntilMoneyChecked = (
+  action: BookingAction,
+  b: { status: BookingStatus; slipAt: number | null },
+): boolean => isAutoBooked(b) && AFTER_MONEY_CHECK.includes(action);
 
 export const actionsFor = (b: {
   status: BookingStatus;
@@ -128,6 +143,8 @@ export const actionsFor = (b: {
   slipAt: number | null;
 }): BookingAction[] =>
   BOOKING_ACTIONS.filter((a) => {
+    if (lockedUntilMoneyChecked(a, b)) return false;
+    if (a === 'confirm_money') return isAutoBooked(b);
     if (a === 'receive_late') return canReceiveLate(b);
     if (a === 'dismiss_slip') return hasLateSlip(b);
     if (a === 'no_transfer') return isUncheckedLapse(b);
@@ -177,13 +194,17 @@ export function cancellationPolicy(
 
 /**
  * ยอดที่ต้องคืนเมื่อยกเลิก ค่าที่พักที่จ่ายล่วงหน้าเกินมัดจำคืนเสมอ
+ * โอนเต็มมาก้อนเดียว depositPaid จะมากกว่ามัดจำ จึงริบได้ไม่เกินยอดมัดจำของการจอง
  * เคยคืนเงินที่รับเกินไปแล้ว ยอดที่รับอาจเหลือน้อยกว่ามัดจำ จึงต้องไม่ให้ติดลบ
  */
 export const refundOnCancel = (
   by: 'guest' | 'us',
-  b: { paid: number; depositPaid: number },
+  b: { paid: number; deposit: number; depositPaid: number },
   policy: Pick<CancellationPolicy, 'refund'>,
-): number => (by === 'us' ? b.paid : Math.max(0, policy.refund + (b.paid - b.depositPaid)));
+): number =>
+  by === 'us' || policy.refund > 0
+    ? b.paid
+    : Math.max(0, b.paid - Math.min(b.depositPaid, b.deposit));
 
 /** ช่วงที่ลูกค้าและแอดมินน่าจะหลับ (ชั่วโมงตามเวลาไทย) */
 const NIGHT_FROM = 22;
