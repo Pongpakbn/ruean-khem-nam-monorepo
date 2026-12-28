@@ -58,6 +58,13 @@ test('ปุ่มที่กดได้ขึ้นกับสถานะ',
     'pay_refund',
     'void_payment',
   ]);
+  // ระบบยืนยันจากสลิปเอง ยังไม่เช็กเงิน ปุ่มที่ถือว่าเงินเข้าแล้วหายไป
+  expect(actionsFor({ ...none, status: 'confirmed', paid: 500, slipAt: 1 })).toEqual([
+    'confirm_money',
+    'reject_slip',
+    'cancel',
+    'void_payment',
+  ]);
   const late = ['receive_late', 'restore', 'pay_refund', 'void_payment'];
   expect(actionsFor({ ...none, status: 'expired', paid: 0, slipAt: null })).toEqual(late);
   expect(actionsFor({ ...none, status: 'cancelled', paid: 0, slipAt: null })).toEqual(late);

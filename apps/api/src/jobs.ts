@@ -40,6 +40,10 @@ export function morningText(t: TodayView, now: number): string | null {
         (b) =>
           `สลิปรอตรวจ${b.slipAt !== null && reviewUrgent(b, now) ? ' (ด่วน)' : ''}: ${b.guestName} มัดจำ ${baht(b.deposit)}`,
       ),
+    ...t.slipBooked.map(
+      (b) =>
+        `เช็กเงินเข้า${reviewUrgent(b, now) ? ' (ด่วน)' : ''}: ${b.guestName} มัดจำ ${baht(b.deposit)}`,
+    ),
     ...t.lateSlips.map((b) => `แนบสลิปช้า วันหลุดไปแล้ว: ${b.guestName}`),
     ...t.lapsed.map((b) => `เลยเวลาโอน เช็กว่าเงินเข้าหรือยัง: ${b.guestName} มัดจำ ${baht(b.deposit)}`),
     ...t.overdue.map((b) => `เลยวันเข้าพัก ยังไม่ได้กด: ${b.guestName}`),
@@ -95,7 +99,7 @@ function slipMessages(t: TodayView, now: number): Message[] {
       if (b.source !== 'web' || b.slipAt === null) return [];
       return {
         key: `slip:${b.id}:${b.slipAt}`,
-        text: `จองจากเว็บสำเร็จ: ${about(b, b.slipAt)}\nระบบยืนยันจาก QR สลิป ยังไม่รู้ว่าเงินเข้าจริง เทียบกับ LINE ธนาคาร ถ้าไม่เข้าให้กดแจ้งปัญหาสลิปในหลังบ้าน`,
+        text: `จองจากเว็บสำเร็จ: ${about(b, b.slipAt)}\nระบบยืนยันจาก QR สลิป ยังไม่รู้ว่าเงินเข้าจริง เทียบกับ LINE ธนาคาร แล้วกดเงินเข้าแล้ว หรือแจ้งปัญหาสลิป ในหลังบ้าน`,
       };
     }),
     ...[...waiting, ...t.lateSlips].flatMap((b) => {

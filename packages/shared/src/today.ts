@@ -67,7 +67,8 @@ export function sortToday(
     leaving: of('checked_in', (b) => b.checkOut <= today),
     overdue: of('confirmed', (b) => b.checkIn < today),
     // ลบซ้ำหลังกู้แล้วยอดคืนเดิมอาจกลับมา แต่ไม่รู้แล้วว่าต้องคืนใคร
-    refunds: bookings.filter((b) => needsRefund(b) && !b.erased),
+    // ยังไม่ได้เช็กเงินเข้า คืนเงินไม่ได้ จึงรอให้เช็กก่อน
+    refunds: bookings.filter((b) => needsRefund(b) && !b.erased && !isAutoBooked(b)),
     lateSlips: bookings.filter(hasLateSlip),
     slipBooked: bookings.filter(isAutoBooked),
     lapsed: bookings.filter((b) => isUncheckedLapse(b) && !b.erased),

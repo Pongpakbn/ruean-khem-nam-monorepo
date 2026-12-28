@@ -2,7 +2,13 @@
 
 import { BedDoubleIcon, CheckCircleIcon, InfoIcon, ListIcon } from '@pongpakbn/icons';
 import { Alert, Badge, Button, EmptyState, ErrorState, Skeleton } from '@pongpakbn/ui';
-import { addDays, type BookingView, type TodayView, todayInThailand } from '@rkn/shared';
+import {
+  addDays,
+  type BookingView,
+  isAutoBooked,
+  type TodayView,
+  todayInThailand,
+} from '@rkn/shared';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 import { BookingDialog } from './_components/ActionDialog';
@@ -61,6 +67,7 @@ function Guests({ t, ask, open }: Handlers & { t: TodayView | undefined }) {
           {b.balance > 0 && (
             <p className="text-feedback-warning-foreground">เก็บอีก {baht(b.balance)}</p>
           )}
+          {isAutoBooked(b) && <p className="text-feedback-warning-foreground">ยังไม่ได้เช็กเงินเข้า</p>}
           {b.note && <p>โน้ต: {b.note}</p>}
           <PhoneLink phone={b.phone} />
         </div>
@@ -80,7 +87,11 @@ function Guests({ t, ask, open }: Handlers & { t: TodayView | undefined }) {
       card(b, <Badge tone="warning">ออกวันนี้</Badge>, asks(b, 'ออกแล้ว', 'check_out')),
     ),
     ...t.arriving.map((b) =>
-      card(b, <Badge tone="success">เข้าวันนี้</Badge>, asks(b, 'เข้าพักแล้ว', 'check_in')),
+      card(
+        b,
+        <Badge tone="success">เข้าวันนี้</Badge>,
+        isAutoBooked(b) ? asks(b, 'เงินเข้าแล้ว', 'confirm_money') : asks(b, 'เข้าพักแล้ว', 'check_in'),
+      ),
     ),
     ...t.staying.map((b) =>
       card(

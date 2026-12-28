@@ -126,6 +126,17 @@ export function ActionDialog({ asking, b, onClose }: AskProps & { b: BookingDeta
         ),
       blocked: Number(amount) < 1,
     },
+    confirm_money: {
+      title: 'เงินเข้าแล้ว',
+      button: 'ยืนยันว่าเงินเข้าแล้ว',
+      body: (
+        <p>
+          เช็กใน LINE ธนาคารว่ามีเงินเข้า <b>{baht(b.deposit)}</b> จริง
+          {b.slipAt !== null && ` ลูกค้าแนบสลิปเมื่อ ${dateTime(b.slipAt)} เวลาโอนต้องใกล้กัน`}
+        </p>
+      ),
+      submit: () => send({ action: 'confirm_money', version }, 'บันทึกว่าเงินเข้าแล้ว'),
+    },
     receive_late: {
       title: 'ลูกค้าโอนมาหลังวันหลุดไปแล้ว',
       button: 'บันทึกเงินที่โอนมา',

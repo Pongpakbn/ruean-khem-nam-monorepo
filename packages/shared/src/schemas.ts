@@ -83,6 +83,7 @@ export const bookingActionSchema = z.discriminatedUnion('action', [
     method,
   }),
   z.strictObject({ action: z.literal('receive_late'), version, amount: amountSchema, method }),
+  z.strictObject({ action: z.literal('confirm_money'), version }),
   z.strictObject({ action: z.literal('reject_slip'), version }),
   z.strictObject({ action: z.literal('waive_deposit'), version }),
   z.strictObject({ action: z.literal('extend_hold'), version }),

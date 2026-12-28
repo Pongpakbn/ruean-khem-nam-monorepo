@@ -29,6 +29,7 @@ import {
   isAutoBooked,
   isUncheckedLapse,
   LATE_SLIP,
+  lockedUntilMoneyChecked,
   MAX_SLIPS,
   type NewBooking,
   nightsOf,
@@ -502,6 +503,8 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
   const b = await loadToChange(ctx, id);
   if (!canDo(input.action, b.status) || (input.action === 'dismiss_slip' && !hasLateSlip(b)))
     throw new AppError('not_allowed', `รายการนี้สถานะ "${STATUS_LABEL[b.status]}" ทำแบบนี้ไม่ได้`);
+  if (lockedUntilMoneyChecked(input.action, b))
+    throw new AppError('not_allowed', 'ยังไม่ได้เช็กเงินเข้า กด "เงินเข้าแล้ว" หรือ "แจ้งปัญหาสลิป" ก่อน');
 
   const settings = await loadSettings(db);
   const newHold = () => holdUntil(b.checkIn, today, now, settings);
@@ -548,6 +551,10 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       pay('deposit', amount, input.method);
       break;
     }
+    case 'confirm_money':
+      if (!isAutoBooked(b)) throw new AppError('not_allowed', 'รายการนี้เช็กเงินไปแล้ว');
+      detail.amount = b.paid;
+      break;
     case 'receive_late': {
       if (!canReceiveLate(b))
         throw new AppError('not_allowed', 'รายการนี้คิดยอดคืนตอนยกเลิกไปแล้ว รับเงินเพิ่มไม่ได้');
@@ -621,6 +628,8 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         cancelReason: input.reason,
         refundDue,
         holdExpiresAt: null,
+        // นำกลับมาต้องยังรอเช็กเงินอยู่ ไม่อย่างนั้นยกเลิกแล้วนำกลับก็ข้ามการเช็กได้
+        ...(isAutoBooked(b) ? { slipAt: b.slipAt } : {}),
       };
       Object.assign(detail, { by: input.by, reason: input.reason, refundDue });
       release = 'all';
@@ -640,6 +649,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         cancelReason: null,
         refundDue: null,
         writtenOff: 0,
+        ...(b.status === 'cancelled' && depositPaid > 0 ? { slipAt: b.slipAt } : {}),
       };
       detail.from = b.status;
       release = 'all';
@@ -734,8 +744,8 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     db,
     [
       ...sweep(now),
-      // ที่บ้านกดอะไรก็ตามแปลว่าเห็นสลิปแล้ว ไม่ต้องเตือนให้ตรวจอีก
-      updateBooking(ctx, id, input.version, { ...values, slipAt: null }),
+      // ที่บ้านกดอะไรก็ตามแปลว่าเห็นสลิปแล้ว ไม่ต้องเตือนให้ตรวจอีก (ยกเว้นที่ตั้ง slipAt ไว้ข้างบน)
+      updateBooking(ctx, id, input.version, { slipAt: null, ...values }),
       ...extra,
       ...(release ? [releaseNights(db, id, release === 'all' ? undefined : today)] : []),
       ...(retake.length > 0 ? [takeNights(id, retake)] : []),

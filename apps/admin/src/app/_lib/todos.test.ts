@@ -34,6 +34,7 @@ const today = (o: Partial<TodayView>) =>
     refunds: [],
     unpaid: [],
     overdue: [],
+    slipBooked: [],
     unchecked: [],
     repairs: [],
     missingBill: false,
@@ -79,6 +80,12 @@ test('สลิปที่ค้างนานหรือใกล้เข�
   expect(list[0]?.tag).toContain('ด่วน');
   expect(list[2]?.tag).toBe('แนบสลิปช้า วันไม่ว่างแล้ว');
   expect(list[3]?.detail).toContain('เช็กว่าโอนมัดจำ 500 บาท มาหรือยัง');
+});
+
+test('สลิปที่ระบบยืนยันเองขึ้นให้เช็กเงิน และไม่ขึ้นให้กดเข้าพักซ้ำ', () => {
+  const auto = b({ slipAt: NOW, checkIn: '2027-01-09' });
+  const list = todosOf(today({ slipBooked: [auto], overdue: [auto] }), NOW);
+  expect(list.map((d) => [d.tag, d.action.label])).toEqual([['ด่วน เช็กเงินเข้า', 'เงินเข้าแล้ว']]);
 });
 
 test('ข้อความเตือนใส่แผนที่เมื่อมี', () => {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { readBarcodes } from 'zxing-wasm/reader';
 import { backupDaily } from '../src/daily-backup.ts';
 import { getDb } from '../src/db.ts';
-import { runJobs } from '../src/jobs.ts';
+import { morningText, runJobs } from '../src/jobs.ts';
 import { rclone } from '../src/rclone.ts';
 import { act, admin, book, guest, line, mustAct, unavailable, upload } from './client.ts';
 import { promptPayText, qrImage, slipImage, slipText } from './qr.ts';
@@ -261,6 +261,42 @@ describe('แนบสลิป', () => {
     });
     expect((await admin('GET', '/today')).body.month.income).toBe(b.deposit);
     expect((await attach(token, JPG)).status).toBe(409);
+  });
+
+  test('ระบบยืนยันแล้วยังต้องเช็กเงิน ยังไม่กดจะเข้าพักไม่ได้ และเตือนจนกว่าจะกด', async () => {
+    const token = await reserve();
+    await attach(token, await slipImage('REF0000000000001'));
+    at('2027-01-19T08:00:00+07:00');
+    const today = (await admin('GET', '/today')).body;
+    expect(today.slipBooked).toHaveLength(1);
+    expect(morningText(today, Date.now())).toContain('เช็กเงินเข้า (ด่วน): ลูกค้าเว็บ');
+    at('2027-01-20T14:00:00+07:00');
+    let b = await home(token);
+    for (const [action, o] of [
+      ['check_in', {}],
+      ['no_show', {}],
+      ['receive_payment', { kind: 'balance', amount: 100 }],
+      ['pay_refund', {}],
+    ] as const)
+      expect(await act(b, action, o)).toMatchObject({
+        status: 409,
+        body: { error: { message: expect.stringContaining('เช็กเงินเข้า') } },
+      });
+    b = await mustAct(b, 'confirm_money');
+    expect(b).toMatchObject({ status: 'confirmed', paid: 500, slipAt: null });
+    expect(b.activity[0]).toMatchObject({ action: 'confirm_money', detail: { amount: 500 } });
+    expect((await act(b, 'confirm_money')).status).toBe(409);
+    expect((await admin('GET', '/today')).body.slipBooked).toEqual([]);
+    expect(await mustAct(b, 'check_in')).toMatchObject({ status: 'checked_in' });
+  });
+
+  test('ยกเลิกรายการที่ยังไม่เช็กเงินแล้วนำกลับมา ยังต้องเช็กเงินอยู่', async () => {
+    const token = await reserve();
+    await attach(token, await slipImage('REF0000000000001'));
+    const cancelled = await mustAct(await home(token), 'cancel', { by: 'guest' });
+    const b = await mustAct(cancelled, 'restore');
+    expect(b).toMatchObject({ status: 'confirmed', slipAt: Date.now() });
+    expect(b.actions).toContain('confirm_money');
   });
 
   test('ระบบยืนยันแล้วแต่เงินไม่เข้า แจ้งปัญหาสลิปได้ มัดจำถูกเอาออกและลูกค้าต้องแนบใหม่', async () => {

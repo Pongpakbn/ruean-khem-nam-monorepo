@@ -139,6 +139,7 @@ const ACTION_TEXT: Record<string, string> = {
   move: 'เปลี่ยนวัน',
   expire: 'หมดเวลาโอน ปล่อยวันว่าง',
   receive_deposit: 'รับมัดจำแล้ว',
+  confirm_money: 'เช็กแล้ว เงินเข้า',
   receive_late: 'รับเงินที่โอนช้า',
   waive_deposit: 'ยกเว้นมัดจำ',
   extend_hold: 'ต่อเวลาโอน',
@@ -251,6 +252,7 @@ const GROUP_ACTIONS: Record<Exclude<ActivityGroup, 'การจอง' | 'ท�
   สลิป: ['attach_slip', 'remove_slip', 'reject_slip', 'dismiss_slip'],
   การเงิน: [
     'receive_deposit',
+    'confirm_money',
     'receive_late',
     'receive_payment',
     'pay_refund',

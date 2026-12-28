@@ -4,6 +4,7 @@ import {
   daysBetween,
   hasLateMoney,
   hasLateSlip,
+  isAutoBooked,
   isUncheckedLapse,
   refundOwed,
   todayInThailand,
@@ -41,6 +42,7 @@ export function nextStep(b: BookingView, now: number): string {
   const settle = owed > 0 ? `ต้องคืนเงิน ${baht(owed)}` : `เก็บอีก ${baht(b.balance)}`;
   if (b.status === 'pending_deposit' && b.holdExpiresAt)
     return `มัดจำ ${baht(b.deposit)} เหลือเวลา ${timeLeft(b.holdExpiresAt, now)}`;
+  if (isAutoBooked(b)) return `เช็กยอดเข้าบัญชี ${baht(b.deposit)}`;
   if (b.status === 'confirmed') {
     const days = daysBetween(todayInThailand(now), b.checkIn);
     if (days === 0) return `เข้าพักวันนี้ ${settle}`;

@@ -64,6 +64,7 @@ async function fullStay() {
     heardFrom: 'friend',
   });
   at('2027-01-20T14:00:00+07:00');
+  b = await mustAct(await ok('GET', `/bookings/${b.id}`), 'confirm_money');
   b = await mustAct(b, 'check_in', { payment: { amount: 500, method: 'cash' } });
   at('2027-01-21T11:00:00+07:00');
   b = await mustAct(b, 'check_out');
