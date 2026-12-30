@@ -107,7 +107,7 @@ export interface PublicSite {
   photos: SitePhoto[];
   prices: Pick<
     Settings,
-    'cabinPrice' | 'campPrice' | 'campPeakMinimum' | 'extraBedPrice' | 'depositAmount'
+    'cabinPrice' | 'campPrice' | 'campPeakMinimum' | 'extraBedPrice' | 'commonFee' | 'depositAmount'
   >;
   policy: Pick<Settings, 'fullRefundDays' | 'moveWithinMonths'>;
   /** null คือตอนนี้จองบนเว็บไม่ได้ หน้าเว็บเป็นแบบโทรจอง */
@@ -138,6 +138,8 @@ export interface GuestBooking extends Stay, People {
   id: string;
   state: GuestState;
   total: number;
+  /** ค่าส่วนกลางที่รวมอยู่ใน total แล้ว 0 คือไม่ได้เก็บ */
+  commonFee: number;
   deposit: number;
   /** ยอดที่จ่ายวันเข้าพัก */
   dueAtCheckIn: number;
@@ -156,6 +158,10 @@ export interface GuestBooking extends Stay, People {
   datesStillFree: boolean;
   /** หมดเวลาแล้ว และได้รับสลิปหรือเงินไว้ ที่บ้านจะติดต่อกลับ */
   lateSlip: boolean;
+  /** ระบบรับสลิปแล้ว แต่ที่บ้านยังไม่ได้เช็กว่าเงินเข้า */
+  moneyUnchecked: boolean;
+  /** เงินคืนของการจองที่จบแบบไม่ได้มา paidOn เป็น null คือยังไม่ได้คืน ไม่มียอดคืนเป็น null */
+  refund: { amount: number; paidOn: string | null } | null;
 }
 
 /** คืนที่ไม่ว่าง ไม่บอกว่ามีคนจองหรือเราปิด */

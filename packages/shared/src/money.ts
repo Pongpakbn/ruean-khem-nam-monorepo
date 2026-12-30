@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { BookingStatus } from './booking.ts';
 import { addDays, addMonths, daysBetween, isDate } from './dates.ts';
-import type { Rates, Stay } from './pricing.ts';
+import { commonFeeOf, type Rates, type Stay } from './pricing.ts';
 
 export const PAYMENT_LABEL = {
   deposit: 'มัดจำ',
@@ -66,9 +66,11 @@ export interface StayIncome {
   cabin: number;
   camp: number;
   extraBeds: number;
+  /** ค่าส่วนกลาง */
+  common: number;
 }
 
-/** แบ่งเงินที่รับเป็นค่าบ้าน ลาน เตียงเสริม ตามสัดส่วนของยอดจอง ผลรวมเท่ากับเงินที่รับเสมอ */
+/** แบ่งเงินที่รับเป็นค่าบ้าน ลาน เตียงเสริม ค่าส่วนกลาง ตามสัดส่วนของยอดจอง ผลรวมเท่ากับเงินที่รับเสมอ */
 export function splitIncome(
   amount: number,
   b: Stay & { rates: Rates; total: number; adjustment: number },
@@ -76,17 +78,19 @@ export function splitIncome(
   const nights = daysBetween(b.checkIn, b.checkOut);
   const cabin = b.cabin ? nights * b.rates.cabinPrice : 0;
   const extraBeds = nights * b.extraBeds * (b.rates.extraBedPrice ?? 0);
-  const weights = [cabin, Math.max(0, b.total - b.adjustment - cabin - extraBeds), extraBeds];
+  const common = commonFeeOf(b, b.rates);
+  const camp = Math.max(0, b.total - b.adjustment - cabin - extraBeds - common);
+  const weights = [cabin, camp, extraBeds, common];
   let rest = weights.reduce((a, w) => a + w, 0);
-  if (rest === 0) return { cabin: amount, camp: 0, extraBeds: 0 };
+  if (rest === 0) return { cabin: amount, camp: 0, extraBeds: 0, common: 0 };
   let left = amount;
-  const [c = 0, k = 0, e = 0] = weights.map((w) => {
+  const [c = 0, k = 0, e = 0, f = 0] = weights.map((w) => {
     const part = rest > 0 ? Math.round((left * w) / rest) : 0;
     left -= part;
     rest -= w;
     return part;
   });
-  return { cabin: c, camp: k, extraBeds: e };
+  return { cabin: c, camp: k, extraBeds: e, common: f };
 }
 
 export type LedgerPayment = Payment & { guestName: string; split: StayIncome };
@@ -115,6 +119,8 @@ export interface MonthReport extends MonthTotals {
 export interface MoneyView {
   report: MonthReport;
   payments: LedgerPayment[];
+  /** มัดจำที่ระบบลงจากสลิปในเดือนนี้และยังไม่ได้เช็กว่าเงินเข้า ไม่อยู่ในยอดไหนเลยข้างบน */
+  unchecked: number;
   expenses: Expense[];
   /** 12 เดือนจนถึงเดือนที่ดู */
   months: MonthTotals[];
@@ -155,6 +161,7 @@ export function monthReport(
       cabin: staySum('cabin'),
       camp: staySum('camp'),
       extraBeds: staySum('extraBeds'),
+      common: staySum('common'),
       damage: sum(
         o.payments.filter((p) => p.kind === 'damage'),
         signed,

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { quote, type Stay, sleeps } from './pricing.ts';
+import { quote, type Rates, type Stay, sleeps } from './pricing.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
 
 // 2027-01-04 เป็นวันจันทร์ 2027-01-08 เป็นวันศุกร์
@@ -49,6 +49,18 @@ test('เตียงเสริมที่ยังไม่มีราค�
     deposit: 500,
     extraBedPricePending: false,
   });
+});
+
+test('ค่าส่วนกลางคิดต่อคืนต่อการจอง ไม่คูณจำนวนคน และบวกหลังขั้นต่ำของลาน', () => {
+  const rates = { ...DEFAULT_SETTINGS, commonFee: 100, campPeakMinimum: 1000 };
+  const total = (o: Partial<Stay>, r: Rates = rates) => quote(stay(o), r, none).total;
+  expect(total({ cabin: true, checkOut: '2027-01-06' })).toBe(2200);
+  expect(total({ campGuests: 1 })).toBe(250);
+  expect(total({ campGuests: 4 })).toBe(700);
+  expect(total({ checkIn: '2027-01-08', checkOut: '2027-01-09', campGuests: 1 })).toBe(1100);
+  // การจองก่อนมีค่าส่วนกลางไม่ถูกบวกย้อนหลัง
+  const { commonFee: _, ...before } = rates;
+  expect(total({ cabin: true }, before)).toBe(1000);
 });
 
 test('ส่วนลดและค่าเพิ่มเข้ายอดรวมครั้งเดียว ไม่คูณจำนวนคืน และมัดจำเท่าเดิมแต่ไม่เกินยอดใหม่', () => {

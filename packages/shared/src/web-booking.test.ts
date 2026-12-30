@@ -32,9 +32,24 @@ test('จองบนเว็บได้ตั้งแต่พรุ่ง�
   expect(field({ checkIn: '2027-07-11', checkOut: '2027-07-12' })).toBe('checkIn');
 });
 
+test('บ้านพักนอนได้ 2 คนรวมเด็ก เกินนั้นใช้เตียงเสริม กางเต็นท์ หรือโทรตกลง', () => {
+  expect(field({ adults: 1, children: 1 })).toBeUndefined();
+  expect(field({ children: 1 })).toBe('children');
+  expect(field({ children: 1, extraBeds: 1 })).toBeUndefined();
+  expect(field({ children: 2, extraBeds: 1 })).toBe('children');
+  expect(field({ children: 1, campGuests: 1 })).toBeUndefined();
+  const message = (l: object) =>
+    webStayProblem(stay({ children: 1 }), TODAY, { ...limits, ...l })?.message;
+  expect(message({})).toContain('เพิ่มเตียงเสริม');
+  // ยังไม่ตั้งราคาเตียงเสริม เว็บไม่มีช่องให้เลือก จึงให้โทรอย่างเดียว
+  expect(message({ extraBedPrice: null })).toContain('โทรคุยเรื่องเตียงเสริม');
+  // ลานคิดเงินตามคน เด็กต้องนับด้วย
+  expect(field({ cabin: false, campGuests: 5, children: 3 })).toBeUndefined();
+  expect(field({ cabin: false, campGuests: 2, children: 3 })).toBe('campGuests');
+});
+
 test('ที่นอนต้องพอ และเตียงเสริมเลือกได้เมื่อตั้งราคาแล้ว', () => {
   expect(field({ adults: 3 })).toBe('adults');
-  expect(field({ adults: 2, children: 1 })).toBeUndefined();
   expect(field({ adults: 3, extraBeds: 1 })).toBeUndefined();
   expect(field({ adults: 3, extraBeds: 1 }, { extraBedPrice: null })).toBe('extraBeds');
   expect(field({ adults: 4, extraBeds: 2 })).toBe('extraBeds');

@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import type { BookingView } from './api.ts';
-import { type BookingStatus, canEdit, hasLateSlip, STATUS_LABEL } from './booking.ts';
+import {
+  type BookingStatus,
+  canEdit,
+  hasLateSlip,
+  isMoneyUnchecked,
+  STATUS_LABEL,
+} from './booking.ts';
 import { phoneSchema } from './schemas.ts';
 import { baht } from './text.ts';
 import { needsRefund } from './today.ts';
@@ -67,6 +73,7 @@ export function eraseBlocker(
 ): string | null {
   if (canEdit(b.status)) return `สถานะ "${STATUS_LABEL[b.status]}" ยังไม่จบ`;
   if (hasLateSlip(b)) return 'มีสลิปที่ยังไม่ได้ตรวจ';
+  if (isMoneyUnchecked(b)) return 'ยังไม่ได้เช็กเงินเข้า';
   if (needsRefund(b)) return 'ยังไม่ได้คืนเงิน';
   // ยกเลิก ไม่มา หรือหมดเวลา ไม่ได้พักจึงไม่มีค่าที่พักให้ตามเก็บ
   if (b.status === 'checked_out' && b.balance > 0) return `ยังจ่ายไม่ครบ ค้าง ${baht(b.balance)}`;

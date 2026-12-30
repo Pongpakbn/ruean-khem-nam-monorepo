@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { type GuestBooking, promptPayText as paymentText } from '@rkn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { readBarcodes } from 'zxing-wasm/reader';
@@ -11,6 +11,9 @@ import { morningText, runJobs } from '../src/jobs.ts';
 import { rclone } from '../src/rclone.ts';
 import { act, admin, book, guest, line, mustAct, unavailable, upload } from './client.ts';
 import { promptPayText, qrImage, slipImage, slipText } from './qr.ts';
+
+// ยังเรียก rclone จริง เว้นแต่เทสต์นั้นสั่งแทน
+vi.mock('../src/rclone.ts', { spy: true });
 
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 const JPG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
@@ -259,6 +262,16 @@ describe('แนบสลิป', () => {
       slips: [{ check: 'found' }],
       payments: [{ kind: 'deposit', method: 'transfer', amount: b.deposit }],
     });
+    // QR ไม่ได้บอกว่าเงินเข้าจริง นับเป็นรายรับเมื่อที่บ้านเช็กแล้ว
+    const money = async () => (await admin('GET', '/money?month=2027-01')).body;
+    expect(await money()).toMatchObject({
+      report: { income: 0 },
+      unchecked: b.deposit,
+      payments: [],
+    });
+    expect((await admin('GET', '/today')).body.month.income).toBe(0);
+    await mustAct(b, 'confirm_money');
+    expect(await money()).toMatchObject({ report: { income: b.deposit }, unchecked: 0 });
     expect((await admin('GET', '/today')).body.month.income).toBe(b.deposit);
     expect((await attach(token, JPG)).status).toBe(409);
   });
@@ -297,6 +310,91 @@ describe('แนบสลิป', () => {
     const b = await mustAct(cancelled, 'restore');
     expect(b).toMatchObject({ status: 'confirmed', slipAt: Date.now() });
     expect(b.actions).toContain('confirm_money');
+  });
+
+  test('ยกเลิกก่อนเช็กเงิน คืนเงินไม่ได้จนกว่าจะเช็ก และลูกค้าเห็นตามจริง', async () => {
+    const token = await reserve();
+    await attach(token, await slipImage('REF0000000000001'));
+    expect(await view(token)).toMatchObject({ state: 'booked', moneyUnchecked: true });
+    let b = await mustAct(await home(token), 'cancel', { by: 'guest' });
+    expect(b).toMatchObject({ status: 'cancelled', refundDue: 500, slipAt: Date.now() });
+    expect(b.actions).toEqual(expect.arrayContaining(['confirm_money', 'reject_slip']));
+    expect(b.actions).not.toContain('pay_refund');
+    expect((await act(b, 'pay_refund')).status).toBe(409);
+    expect(await view(token)).toMatchObject({ moneyUnchecked: true, refund: null });
+    const today = (await admin('GET', '/today')).body;
+    expect(today).toMatchObject({ refunds: [], month: { income: 0 } });
+    expect(today.slipBooked).toHaveLength(1);
+
+    b = await mustAct(b, 'confirm_money');
+    expect(b).toMatchObject({ status: 'cancelled', refundDue: 500, paid: 500, slipAt: null });
+    expect((await admin('GET', '/today')).body.refunds).toHaveLength(1);
+    expect(await view(token)).toMatchObject({
+      moneyUnchecked: false,
+      refund: { amount: 500, paidOn: null },
+    });
+    b = await mustAct(b, 'pay_refund');
+    expect((await view(token)).refund).toEqual({ amount: 500, paidOn: '2027-01-10' });
+    expect((await act(b, 'reject_slip')).status).toBe(409);
+  });
+
+  test('ยกเลิกแล้วเช็กไม่พบเงิน ไม่มียอดคืน และรายการยังเป็นยกเลิก', async () => {
+    const token = await reserve();
+    await attach(token, await slipImage('REF0000000000001'));
+    const cancelled = await mustAct(await home(token), 'cancel', { by: 'us' });
+    const b = await mustAct(cancelled, 'reject_slip');
+    expect(b).toMatchObject({ status: 'cancelled', refundDue: 0, paid: 0, payments: [] });
+    expect((await act(b, 'pay_refund')).status).toBe(409);
+    expect((await admin('GET', '/today')).body.slipBooked).toEqual([]);
+    expect(await unavailable()).toEqual([]);
+    expect(await view(token)).toMatchObject({ moneyUnchecked: false, refund: null });
+    // เงินเข้าทีหลังยังรับไว้ได้
+    expect(b.actions).toContain('receive_late');
+  });
+
+  test('ยกเลิกช้าจนไม่มียอดคืน ก็ยังขึ้นให้เช็กเงิน และลบข้อมูลลูกค้าไม่ได้จนกว่าจะเช็ก', async () => {
+    const token = await reserve();
+    await attach(token, await slipImage('REF0000000000001'));
+    at('2027-01-18T12:00:00+07:00');
+    const b = await mustAct(await home(token), 'cancel', { by: 'guest' });
+    expect(b.refundDue).toBe(0);
+    expect((await admin('GET', '/today')).body.slipBooked).toHaveLength(1);
+    const erase = await admin('POST', `/customers/${b.customerId}/erase`, {
+      phone: '0811111111',
+      others: [],
+    });
+    expect(erase.status).toBe(409);
+    expect(JSON.stringify(erase.body)).toContain('ยังไม่ได้เช็กเงินเข้า');
+    await mustAct(b, 'confirm_money');
+    const today = (await admin('GET', '/today')).body;
+    expect(today).toMatchObject({ slipBooked: [], refunds: [], month: { income: 500 } });
+  });
+
+  test('เบอร์เดิมมีรายการที่ยังไม่เช็กเงินได้รายการเดียว', async () => {
+    const first = await reserve();
+    await attach(first, await slipImage('REF0000000000001'));
+    const more = { checkIn: '2027-02-01', checkOut: '2027-02-02' };
+    expect(await post('/bookings', form(more))).toMatchObject({
+      status: 429,
+      body: { error: { code: 'limited' } },
+    });
+    // เบอร์อื่นไม่ติด
+    await reserve({ checkIn: '2027-02-05', checkOut: '2027-02-06', phone: '0822222222' });
+    await mustAct(await home(first), 'confirm_money');
+    await reserve(more);
+  });
+
+  test('แนบสลิปช้าก็ข้ามเพดานต่อเบอร์ไม่ได้ แต่สลิปยังเก็บไว้ให้ที่บ้าน', async () => {
+    const late = await reserve();
+    at('2027-01-10T12:16:00+07:00');
+    const next = await reserve({ checkIn: '2027-02-01', checkOut: '2027-02-02' });
+    await attach(next, await slipImage('REF0000000000001'));
+    expect((await attach(late, await slipImage('REF0000000000002'))).body).toMatchObject({
+      state: 'expired',
+      lateSlip: true,
+    });
+    expect((await admin('GET', '/today')).body.lateSlips).toHaveLength(1);
+    expect(await unavailable()).toEqual(['2027-02-01']);
   });
 
   test('ระบบยืนยันแล้วแต่เงินไม่เข้า แจ้งปัญหาสลิปได้ มัดจำถูกเอาออกและลูกค้าต้องแนบใหม่', async () => {
@@ -683,7 +781,10 @@ describe('สำรองทุกวัน', () => {
     folder = await mkdtemp(join(tmpdir(), 'rkn-daily-'));
     vi.stubEnv('BACKUP_DIR', folder);
   });
-  afterEach(() => rm(folder, { recursive: true, force: true }));
+  afterEach(async () => {
+    vi.mocked(rclone).mockReset();
+    await rm(folder, { recursive: true, force: true });
+  });
   const run = () => backupDaily(getDb(), Date.now());
 
   test('วันละไฟล์ เก็บ 14 ไฟล์ล่าสุด และไม่ลบไฟล์สำรองแบบอื่น', async () => {
@@ -775,14 +876,11 @@ describe('สำรองทุกวัน', () => {
   const gone = 'daily-2026-01-01-01-00-00.sql.gz';
 
   test('สั่งลบถาวรเฉพาะตอนลบสำเนาที่ครบอายุ คำสั่งอื่นไม่ได้ตัวเลือกนี้ และไม่สั่งล้างถังขยะ', async () => {
-    const calls = join(folder, 'calls');
-    await writeFile(join(folder, 'rclone'), `#!/bin/sh\necho "$*" >> '${calls}'\n`, {
-      mode: 0o755,
-    });
-    vi.stubEnv('PATH', `${folder}${delimiter}${process.env.PATH}`);
+    // Windows เปิดสคริปต์ที่ทำแทน rclone ไม่ได้ จึงดักที่ฟังก์ชัน
+    vi.mocked(rclone).mockResolvedValue('');
     vi.stubEnv('BACKUP_REMOTE', 'backup:');
     await run();
-    const lines = (await readFile(calls, 'utf8')).trim().split('\n');
+    const lines = vi.mocked(rclone).mock.calls.map((args) => args.join(' '));
     const permanent = lines.filter((l) => l.includes('trash'));
     expect(permanent).toHaveLength(1);
     expect(permanent[0]).toMatch(/^delete backup: .*--min-age 90d .*--drive-use-trash=false$/);

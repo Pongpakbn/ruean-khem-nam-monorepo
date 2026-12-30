@@ -7,7 +7,7 @@ test('ไฟล์เงิน: เรียงตามวัน รายจ�
       {
         ...{ id: 1, bookingId: 'K-1', kind: 'deposit', method: 'cash', amount: 500 },
         ...{ paidOn: '2027-01-10', guestName: '=HYPERLINK("x")' },
-        split: { cabin: 500, camp: 0, extraBeds: 0 },
+        split: { cabin: 500, camp: 0, extraBeds: 0, common: 0 },
       },
     ],
     expenses: [

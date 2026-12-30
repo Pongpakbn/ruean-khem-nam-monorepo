@@ -457,6 +457,11 @@ export function BookingForm({
           max={settings.campMaxGuests ?? 200}
           onChange={(campGuests) => up({ campGuests })}
         />
+        {!!rates.commonFee && (
+          <p className="text-body-sm text-text-secondary">
+            รวมค่าส่วนกลางคืนละ {baht(rates.commonFee)} ให้แล้ว
+          </p>
+        )}
         <p className="border-t border-border-subtle pt-inset-sm text-body-sm text-text-secondary">
           {people > 0 ? `มา ${people} คน` : 'มากี่คน ไม่มีผลกับราคา ยังไม่รู้ก็มาใส่ทีหลังได้'}
         </p>

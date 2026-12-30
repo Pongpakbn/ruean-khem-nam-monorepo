@@ -223,6 +223,7 @@ export function NightDialog({
             ราคาเริ่มต้นต่อคืน บ้านพัก {baht(prices.cabinPrice)} ลานกางเต็นท์คนละ {baht(prices.campPrice)}
             {prices.campPeakMinimum > prices.campPrice &&
               ` (กางเต็นท์อย่างเดียว คืนศุกร์ เสาร์ และวันหยุดเริ่มที่ ${baht(prices.campPeakMinimum)})`}
+            {prices.commonFee > 0 && ` บวกค่าส่วนกลางคืนละ ${baht(prices.commonFee)} ต่อกลุ่ม`}
           </p>
         </ModalBody>
         <ModalFooter>

@@ -187,6 +187,7 @@ export const SETTING_LABEL: Record<keyof Settings, string> = {
   campPrice: 'กางเต็นท์ ต่อคนต่อคืน',
   extraBedPrice: 'เตียงเสริม ต่อเตียงต่อคืน',
   extraBedCount: 'จำนวนเตียงเสริมที่มี',
+  commonFee: 'ค่าส่วนกลาง ต่อคืน',
   campMaxGuests: 'ลานรับได้สูงสุด',
   campPeakMinimum: 'ลานอย่างเดียว ขั้นต่ำต่อคืนวันหยุด',
   depositAmount: 'มัดจำต่อการจอง',

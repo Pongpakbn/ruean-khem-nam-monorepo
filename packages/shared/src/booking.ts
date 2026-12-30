@@ -61,11 +61,12 @@ export type BookingAction = (typeof BOOKING_ACTIONS)[number];
 const ALLOWED_FROM: Record<BookingAction, readonly BookingStatus[]> = {
   receive_deposit: ['pending_deposit', 'pending_review'],
   // ระบบยืนยันเองแล้ว ที่บ้านเช็กว่าเงินเข้าจริง ดู isAutoBooked
-  confirm_money: ['confirmed'],
+  // ยกเลิกไปก่อนเช็กก็ยังต้องเช็ก ไม่อย่างนั้นจะคืนเงินที่ไม่เคยได้รับ ดู isMoneyUnchecked
+  confirm_money: ['confirmed', 'cancelled'],
   // โอนมาหลังวันหลุดไปแล้ว เก็บยอดไว้ก่อน แล้วค่อยนำกลับมา ย้ายวัน หรือคืนเงิน
   receive_late: ['expired', 'cancelled'],
-  // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่ ที่ confirmed ได้เฉพาะรายการที่ระบบยืนยันเอง ดู isAutoBooked
-  reject_slip: ['pending_review', 'confirmed'],
+  // สลิปไม่ถูก กลับไปรอมัดจำพร้อมเวลาใหม่ ที่ confirmed กับ cancelled ได้เฉพาะเงินที่ยังไม่เช็ก ดู isMoneyUnchecked
+  reject_slip: ['pending_review', 'confirmed', 'cancelled'],
   waive_deposit: ['pending_deposit', 'pending_review'],
   extend_hold: ['pending_deposit'],
   check_in: ['confirmed'],
@@ -121,6 +122,10 @@ export const isUncheckedLapse = (b: {
 export const isAutoBooked = (b: { status: BookingStatus; slipAt: number | null }): boolean =>
   b.status === 'confirmed' && b.slipAt !== null;
 
+/** มีมัดจำที่ระบบลงไว้เองและยังไม่มีใครเช็กว่าเงินเข้าจริง รวมรายการที่ยกเลิกไปก่อนเช็ก ห้ามนับเป็นรายรับและห้ามคืน */
+export const isMoneyUnchecked = (b: { status: BookingStatus; slipAt: number | null }): boolean =>
+  (b.status === 'confirmed' || b.status === 'cancelled') && b.slipAt !== null;
+
 /** ปุ่มที่ถือว่าเงินเข้าแล้ว */
 const AFTER_MONEY_CHECK: readonly BookingAction[] = [
   'check_in',
@@ -131,7 +136,7 @@ const AFTER_MONEY_CHECK: readonly BookingAction[] = [
 export const lockedUntilMoneyChecked = (
   action: BookingAction,
   b: { status: BookingStatus; slipAt: number | null },
-): boolean => isAutoBooked(b) && AFTER_MONEY_CHECK.includes(action);
+): boolean => isMoneyUnchecked(b) && AFTER_MONEY_CHECK.includes(action);
 
 export const actionsFor = (b: {
   status: BookingStatus;
@@ -144,11 +149,11 @@ export const actionsFor = (b: {
 }): BookingAction[] =>
   BOOKING_ACTIONS.filter((a) => {
     if (lockedUntilMoneyChecked(a, b)) return false;
-    if (a === 'confirm_money') return isAutoBooked(b);
+    if (a === 'confirm_money') return isMoneyUnchecked(b);
     if (a === 'receive_late') return canReceiveLate(b);
     if (a === 'dismiss_slip') return hasLateSlip(b);
     if (a === 'no_transfer') return isUncheckedLapse(b);
-    if (a === 'reject_slip' && b.status === 'confirmed') return isAutoBooked(b);
+    if (a === 'reject_slip' && b.status !== 'pending_review') return isMoneyUnchecked(b);
     if (a === 'write_off' && b.balance <= 0) return false;
     if (a === 'undo_write_off' && b.writtenOff === 0) return false;
     return canDo(a, b.status);

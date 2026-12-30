@@ -6,7 +6,7 @@ import {
   todayInThailand,
   WEB_MAX_NIGHTS,
 } from '@rkn/shared';
-import { Button, List, ListItem, SectionCard } from '@rkn/ui';
+import { Button, SectionCard } from '@rkn/ui';
 import { ExternalLinkIcon, MessageCircleIcon, PhoneIcon } from '@rkn/ui/icons';
 import type { Metadata } from 'next';
 import Image, { type StaticImageData } from 'next/image';
@@ -32,6 +32,8 @@ import { monthEnd, monthOf } from './_lib/month';
 export const dynamic = 'force-dynamic';
 
 const PLACE = 'ที่พักริมลำธาร กะปง พังงา';
+/** แผนที่ฝังในหน้าแรก ลิงก์แผนที่ในหน้าตั้งค่าใช้ฝังไม่ได้ จึงค้นด้วยชื่อที่พักเอง */
+const MAP_EMBED = `https://www.google.com/maps?q=${encodeURIComponent('เรือนเข็มน้ำ กะปง พังงา')}&z=13&hl=th&output=embed`;
 
 /** API ต่อไม่ได้ หน้าเว็บยังต้องมีเบอร์ให้โทร */
 const FALLBACK = {
@@ -156,6 +158,11 @@ function Kind({
 function Kinds({ prices }: { prices: PublicSite['prices'] | null }) {
   return (
     <div className="grid gap-stack-lg sm:grid-cols-2">
+      {!!prices && prices.commonFee > 0 && (
+        <p className="text-body-sm text-text-secondary sm:col-span-2">
+          ทุกการจองมีค่าส่วนกลางคืนละ {baht(prices.commonFee)} ต่อกลุ่ม สำหรับใช้ศาลาครัวกลาง
+        </p>
+      )}
       <Kind
         image={cabin}
         tag="Private Riverside Cabin"
@@ -260,20 +267,6 @@ const PILLARS = [
   ['03', 'เรียบง่ายและเป็นกันเอง', 'พักบ้านยกพื้น กางเต็นท์ใต้ร่มปาล์ม และทำกินกันเองที่ศาลา'],
 ];
 
-const NEARBY = [
-  ['น้ำตกหินลาด', 'อยู่ย่านเดียวกับที่พัก'],
-  ['ภูตาจอ', 'จุดชมทะเลหมอกและพระอาทิตย์'],
-  ['บ่อน้ำพุร้อนรมณีย์', 'บ่อน้ำร้อนธรรมชาติ ต.รมณีย์'],
-  ['น้ำพุร้อนคลองปลายพู่', 'มีทั้งน้ำร้อนและน้ำเย็น ต.ท่านา'],
-];
-
-const PACK = [
-  ['ของสดและน้ำดื่ม', 'แถวนี้ร้านค้าน้อย'],
-  ['รองเท้ากันลื่น', 'หินริมน้ำเปียกแล้วลื่น'],
-  ['เสื้อผ้าสำรอง', 'เผื่อเล่นน้ำและฝน'],
-  ['ไฟฉายกับยากันยุง', 'สำหรับตอนค่ำ'],
-];
-
 const FACTS = [
   ['ในห้อง', 'เตียงใหญ่ ทีวี หน้าต่างบานเลื่อนรับวิวสวนปาล์ม'],
   ['นอกห้อง', 'ระเบียงหน้า ระเบียงริมน้ำมีหลังคา สนามหญ้า'],
@@ -283,8 +276,8 @@ const FACTS = [
 function Directions({ map }: { map: string }) {
   return (
     <section className="sect band wabi-band-mist" id="go">
-      <div className="grid gap-stack-xl md:grid-cols-2 lg:grid-cols-3">
-        <Reveal className="grid content-start justify-items-start gap-stack-md md:max-lg:col-span-2">
+      <div className="grid gap-stack-xl md:grid-cols-3">
+        <Reveal className="grid content-center justify-items-start gap-stack-md">
           <Eyebrow num="07" label="Directions" />
           <h2 className="wabi-title">มายังไง</h2>
           <p className="text-text-secondary">อยู่บริเวณน้ำตกหินลาด ต.กะปง อ.กะปง จ.พังงา 82170</p>
@@ -297,20 +290,15 @@ function Directions({ map }: { map: string }) {
             </Button>
           )}
         </Reveal>
-        {[
-          { title: 'ใกล้ ๆ กันในกะปง', rows: NEARBY },
-          { title: 'ควรเตรียมมา', rows: PACK },
-        ].map(({ title, rows }, i) => (
-          <Reveal key={title} delay={(i + 1) * 90}>
-            <SectionCard title={title} titleAs="h3">
-              <List className="-mx-inline-md">
-                {rows.map(([name, text]) => (
-                  <ListItem key={name} title={name} description={text} />
-                ))}
-              </List>
-            </SectionCard>
-          </Reveal>
-        ))}
+        <Reveal className="md:col-span-2" delay={90}>
+          <iframe
+            title="แผนที่บริเวณที่พัก"
+            src={MAP_EMBED}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="aspect-[4/3] w-full rounded-container-md border border-border-subtle md:aspect-[2/1]"
+          />
+        </Reveal>
       </div>
     </section>
   );
@@ -339,6 +327,12 @@ export default async function HomePage() {
         {site.headline === DEFAULT_SETTINGS.siteHeadline && (
           <p lang="en" className="hero-subtitle">
             Sleep beside the stream
+          </p>
+        )}
+        {site.prices && (
+          <p className="text-body-md">
+            บ้านพักคืนละ {baht(site.prices.cabinPrice)} · กางเต็นท์คนละ {baht(site.prices.campPrice)}
+            {site.prices.commonFee > 0 && ` · ค่าส่วนกลางคืนละ ${baht(site.prices.commonFee)}`}
           </p>
         )}
       </Hero>

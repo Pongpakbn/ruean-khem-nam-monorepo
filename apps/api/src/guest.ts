@@ -1,13 +1,17 @@
 import { bookings } from '@rkn/db/schema';
 import {
   type BotCheckState,
+  commonFeeOf,
   type GuestBooking,
   type GuestState,
+  hasLateMoney,
+  isMoneyUnchecked,
   missingForWeb,
   nightsOf,
   type PublicSite,
   quote,
   ratesOf,
+  refundOwed,
   type Settings,
   todayInThailand,
   type WebBooking,
@@ -166,6 +170,18 @@ function stateOf(b: Detail): GuestState {
   }
 }
 
+/** ยอดที่คืนแล้วหรือจะคืน ไม่บอกตัวเลขจนกว่าจะเช็กว่าเงินเข้าจริง */
+function refundOf(b: Detail): GuestBooking['refund'] {
+  if (!['cancelled', 'no_show', 'expired'].includes(b.status) || isMoneyUnchecked(b)) return null;
+  // โอนมาหลังหมดเวลายังเลือกย้ายวันแทนได้ จึงยังไม่บอกว่าจะคืน
+  const owed = hasLateMoney(b) ? 0 : refundOwed(b);
+  if (owed > 0) return { amount: owed, paidOn: null };
+  const paid = b.payments.filter((p) => p.kind === 'refund');
+  const last = paid.at(-1);
+  if (!last || hasLateMoney(b)) return null;
+  return { amount: paid.reduce((sum, p) => sum + p.amount, 0), paidOn: last.paidOn };
+}
+
 export async function viewBooking(ctx: Context, token: string): Promise<GuestBooking> {
   const { db, now } = ctx;
   const id = await idOf(db, token);
@@ -196,6 +212,7 @@ export async function viewBooking(ctx: Context, token: string): Promise<GuestBoo
     adults: b.adults,
     children: b.children,
     total: b.total,
+    commonFee: commonFeeOf(b, b.rates),
     deposit: b.deposit,
     dueAtCheckIn: b.total - b.writtenOff - (b.paid || b.deposit),
     holdLeft: b.holdExpiresAt === null ? null : Math.max(0, b.holdExpiresAt - now),
@@ -203,6 +220,8 @@ export async function viewBooking(ctx: Context, token: string): Promise<GuestBoo
     canAttach: guestCanAttach(b.status, b.slips.length),
     datesStillFree,
     lateSlip,
+    moneyUnchecked: isMoneyUnchecked(b),
+    refund: refundOf(b),
   };
 }
 

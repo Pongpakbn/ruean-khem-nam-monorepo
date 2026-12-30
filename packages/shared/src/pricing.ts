@@ -1,4 +1,4 @@
-import { isWeekendNight, nightsOf } from './dates.ts';
+import { daysBetween, isWeekendNight, nightsOf } from './dates.ts';
 import type { Settings } from './settings.ts';
 
 export interface Stay {
@@ -21,7 +21,10 @@ export const sleeps = (s: Pick<Stay, 'cabin' | 'extraBeds' | 'campGuests'>): num
 export type Rates = Pick<
   Settings,
   'cabinPrice' | 'campPrice' | 'extraBedPrice' | 'campPeakMinimum' | 'depositAmount'
->;
+> & {
+  /** การจองก่อนมีค่าส่วนกลางไม่มีค่านี้ คือไม่คิด */
+  commonFee?: number;
+};
 
 export const ratesOf = (s: Rates): Rates => ({
   cabinPrice: s.cabinPrice,
@@ -29,7 +32,14 @@ export const ratesOf = (s: Rates): Rates => ({
   extraBedPrice: s.extraBedPrice,
   campPeakMinimum: s.campPeakMinimum,
   depositAmount: s.depositAmount,
+  commonFee: s.commonFee ?? 0,
 });
+
+/** ค่าส่วนกลางทั้งการจอง คิดต่อคืน ไม่คูณจำนวนคน เพราะรับคืนละกลุ่ม */
+export const commonFeeOf = (
+  s: Pick<Stay, 'checkIn' | 'checkOut'>,
+  rates: Pick<Rates, 'commonFee'>,
+): number => daysBetween(s.checkIn, s.checkOut) * (rates.commonFee ?? 0);
 
 export interface Quote {
   nights: { night: string; amount: number }[];
@@ -57,7 +67,8 @@ export function quote(
   const campOnly = !stay.cabin && stay.campGuests > 0;
   const nights = nightsOf(stay.checkIn, stay.checkOut).map((night) => {
     const peak = isWeekendNight(night) || holidays.has(night);
-    return { night, amount: campOnly && peak ? Math.max(base, rates.campPeakMinimum) : base };
+    const room = campOnly && peak ? Math.max(base, rates.campPeakMinimum) : base;
+    return { night, amount: room + (rates.commonFee ?? 0) };
   });
   const total = nights.reduce((sum, n) => sum + n.amount, adjustment);
   return {

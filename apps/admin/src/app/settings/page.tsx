@@ -107,7 +107,12 @@ const SECTIONS = {
         unit: 'บาท',
         hint: 'การจองที่ยังรอราคาเตียงเสริมจะคิดราคานี้ให้เอง มัดจำเท่าเดิม',
       },
-      { key: 'extraBedCount', unit: 'เตียง' },
+      { key: 'extraBedCount', unit: 'เตียง', hint: 'ใส่แล้วลูกค้าเลือกเตียงเสริมบนเว็บได้' },
+      {
+        key: 'commonFee',
+        unit: 'บาท',
+        hint: 'ค่าศาลาครัวกลางและอุปกรณ์ บวกทุกการจองใหม่ ไม่คูณจำนวนคน ใส่ 0 คือไม่เก็บ',
+      },
       { key: 'campMaxGuests', unit: 'คน' },
     ],
   },
@@ -140,7 +145,7 @@ const SECTIONS = {
   },
   webLimit: {
     title: 'เพดานการจองบนเว็บ',
-    note: 'นับรายการที่รอโอนหรือรอตรวจสลิป เต็มแล้วเว็บหยุดรับจองจนกว่าจะตรวจ กันคนจองเล่นจนวันเต็ม',
+    note: 'นับรายการที่รอโอนหรือรอตรวจสลิป เต็มแล้วเว็บหยุดรับจองจนกว่าจะตรวจ กันคนจองเล่นจนวันเต็ม และเบอร์เดิมจองเพิ่มไม่ได้จนกว่าจะเช็กเงินรายการก่อน',
     fields: [{ key: 'webOpenMax', unit: 'รายการ' }],
   },
   site: {
@@ -421,16 +426,6 @@ function WebBooking({ settings }: { settings: Settings }) {
       {bot === 'dev' && (
         <Alert tone="info" variant="outline" title="ตอนนี้ไม่มีตัวกันบอต ลองจองในเครื่องนี้ได้">
           ข้ามให้เฉพาะตอนรัน pnpm dev ตัวที่ใช้จริงต้องใส่กุญแจ Turnstile ก่อนจึงเปิดรับจองได้
-        </Alert>
-      )}
-      {settings.campPeakMinimum < settings.cabinPrice && (
-        <Alert
-          tone="info"
-          variant="outline"
-          title={`คืนศุกร์เสาร์ คนกางเต็นท์คนเดียวจองทั้งที่ได้ในราคา ${baht(Math.max(settings.campPrice, settings.campPeakMinimum))}`}
-        >
-          รับคืนละกลุ่มเดียว คืนนั้นจึงขายบ้านพัก {baht(settings.cabinPrice)} ไม่ได้ ถ้าไม่ต้องการ ให้เพิ่ม “
-          {SETTING_LABEL.campPeakMinimum}” ในหน้าราคา
         </Alert>
       )}
     </Panel>
