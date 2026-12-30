@@ -5,6 +5,7 @@ import {
   addMonths,
   type CalendarNight,
   type NightRange,
+  nightsOf,
   pickNight,
   quote,
   ratesOf,
@@ -74,12 +75,25 @@ function CloseDialog({ range, onDone }: { range: NightRange; onDone: (closed: bo
   );
 }
 
-/** ตอบว่าเดือนนี้ยังขายได้อีกกี่คืนโดยไม่ต้องนับช่องเอง */
-function MonthSummary({ month, nights }: { month: string; nights: CalendarNight[] }) {
+/** ตอบว่าเดือนนี้ยังขายได้อีกกี่คืนโดยไม่ต้องนับช่องเอง คืนที่ผ่านไปแล้วขายไม่ได้จึงไม่นับว่าว่าง */
+function MonthSummary({
+  month,
+  today,
+  nights,
+}: {
+  month: string;
+  today: string;
+  nights: CalendarNight[];
+}) {
   const mine = nights.filter((n) => n.night.startsWith(month.slice(0, 7)));
   const total = Number(monthRange(month).to.slice(8));
   const booked = mine.filter((n) => n.bookingId).length;
   const closed = mine.length - booked;
+  const { from, to } = monthRange(month);
+  const used = new Set(mine.map((n) => n.night));
+  const left = nightsOf(from > today ? from : today, addDays(to, 1)).filter(
+    (night) => !used.has(night),
+  ).length;
   return (
     <ul className="flex flex-wrap gap-inline-sm">
       <li>
@@ -88,7 +102,7 @@ function MonthSummary({ month, nights }: { month: string; nights: CalendarNight[
         </Badge>
       </li>
       <li>
-        <Badge>ว่าง {total - mine.length} คืน</Badge>
+        <Badge>ว่าง {left} คืน</Badge>
       </li>
       {closed > 0 && (
         <li>
@@ -209,7 +223,11 @@ export default function CalendarPage() {
     <Page>
       <Header title="ปฏิทินวันว่าง" description="กดคืนว่างเพื่อเพิ่มการจองหรือปิดวัน กดชื่อเพื่อเปิดการจอง" />
       <MonthCard
-        summary={calendar.data && <MonthSummary month={month} nights={calendar.data.nights} />}
+        summary={
+          calendar.data && (
+            <MonthSummary month={month} today={today} nights={calendar.data.nights} />
+          )
+        }
         detailed
         month={month}
         onMonth={(m) => setUrl({ month: m.slice(0, 7) })}

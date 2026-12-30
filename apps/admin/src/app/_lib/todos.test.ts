@@ -88,6 +88,13 @@ test('สลิปที่ระบบยืนยันเองขึ้น�
   expect(list.map((d) => [d.tag, d.action.label])).toEqual([['ด่วน เช็กเงินเข้า', 'เงินเข้าแล้ว']]);
 });
 
+test('ยกเลิกก่อนเช็กเงิน ให้เช็กก่อน ไม่ใช่ให้คืนเงิน', () => {
+  const ended = b({ status: 'cancelled', slipAt: NOW, refundDue: 500 });
+  const [todo] = todosOf(today({ slipBooked: [ended] }), NOW);
+  expect(todo?.action.label).toBe('เงินเข้าแล้ว');
+  expect(todo?.detail).toContain('ก่อนคืนเงิน');
+});
+
 test('ข้อความเตือนใส่แผนที่เมื่อมี', () => {
   const settings = { ...DEFAULT_SETTINGS, siteMap: 'https://maps.example.com/x' };
   const owing = reminderMessage(b({}), settings);

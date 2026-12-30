@@ -276,6 +276,18 @@ describe('แก้และเลื่อน', () => {
     expect(await get(waiting)).toMatchObject({ total: 2400, version: priced.version });
   });
 
+  test('เริ่มเก็บค่าส่วนกลาง การจองเดิมไม่ถูกบวก แม้แก้วันทีหลัง รายการใหม่บวกทุกคืน', async () => {
+    const before = await book({ checkIn: '2027-01-20', checkOut: '2027-01-21' });
+    expect((await admin('PATCH', '/settings', { commonFee: 100 })).status).toBe(200);
+    const longer = await admin('PATCH', `/bookings/${before.id}`, {
+      version: before.version,
+      checkOut: '2027-01-22',
+    });
+    expect(longer.body).toMatchObject({ total: 2000 });
+    const after = await book({ checkIn: '2027-01-25', checkOut: '2027-01-27', extraBeds: 0 });
+    expect(after).toMatchObject({ total: 2200, deposit: 500 });
+  });
+
   test('ส่วนลดเข้ายอดรวม แก้ทีหลังได้ เพิ่มคืนแล้วส่วนลดยังอยู่ และลดเกินยอดไม่ได้', async () => {
     const b = await book({ checkOut: '2027-01-22', adjustment: -200 });
     expect(b).toMatchObject({ total: 1800, deposit: 500, adjustment: -200 });

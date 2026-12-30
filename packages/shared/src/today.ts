@@ -1,6 +1,6 @@
 import type { BookingView } from './api.ts';
 import type { Repair } from './assets.ts';
-import { hasLateMoney, hasLateSlip, isAutoBooked, isUncheckedLapse } from './booking.ts';
+import { hasLateMoney, hasLateSlip, isMoneyUnchecked, isUncheckedLapse } from './booking.ts';
 import { addDays } from './dates.ts';
 import type { MonthReport } from './money.ts';
 
@@ -24,7 +24,7 @@ export interface TodayView {
   refunds: BookingView[];
   /** แนบสลิปมาหลังวันหลุด และได้วันเดิมคืนไม่ได้ */
   lateSlips: BookingView[];
-  /** ระบบยืนยันจากสลิปให้แล้ว ที่บ้านยังไม่ได้กดอะไร ใช้แจ้งทาง LINE ให้เช็กเงินเข้า */
+  /** ระบบยืนยันจากสลิปให้แล้ว ที่บ้านยังไม่ได้เช็กเงินเข้า รวมรายการที่ยกเลิกไปก่อนเช็ก */
   slipBooked: BookingView[];
   /** จองทางโทรหรือแชต เลยเวลาโอนแล้ว ยังไม่ได้เช็กว่าโอนมาหรือยัง */
   lapsed: BookingView[];
@@ -68,9 +68,9 @@ export function sortToday(
     overdue: of('confirmed', (b) => b.checkIn < today),
     // ลบซ้ำหลังกู้แล้วยอดคืนเดิมอาจกลับมา แต่ไม่รู้แล้วว่าต้องคืนใคร
     // ยังไม่ได้เช็กเงินเข้า คืนเงินไม่ได้ จึงรอให้เช็กก่อน
-    refunds: bookings.filter((b) => needsRefund(b) && !b.erased && !isAutoBooked(b)),
+    refunds: bookings.filter((b) => needsRefund(b) && !b.erased && !isMoneyUnchecked(b)),
     lateSlips: bookings.filter(hasLateSlip),
-    slipBooked: bookings.filter(isAutoBooked),
+    slipBooked: bookings.filter((b) => isMoneyUnchecked(b) && !b.erased),
     lapsed: bookings.filter((b) => isUncheckedLapse(b) && !b.erased),
     unpaid: of('checked_out', (b) => b.balance > 0 && !b.erased),
     unchecked: o.hasChecklist

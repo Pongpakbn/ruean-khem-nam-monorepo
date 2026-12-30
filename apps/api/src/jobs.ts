@@ -96,7 +96,7 @@ function slipMessages(t: TodayView, now: number): Message[] {
   const waiting = t.waiting.filter((b) => b.status === 'pending_review');
   return [
     ...t.slipBooked.flatMap((b) => {
-      if (b.source !== 'web' || b.slipAt === null) return [];
+      if (b.source !== 'web' || b.status !== 'confirmed' || b.slipAt === null) return [];
       return {
         key: `slip:${b.id}:${b.slipAt}`,
         text: `จองจากเว็บสำเร็จ: ${about(b, b.slipAt)}\nระบบยืนยันจาก QR สลิป ยังไม่รู้ว่าเงินเข้าจริง เทียบกับ LINE ธนาคาร แล้วกดเงินเข้าแล้ว หรือแจ้งปัญหาสลิป ในหลังบ้าน`,

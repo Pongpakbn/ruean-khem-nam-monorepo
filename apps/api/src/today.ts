@@ -37,6 +37,8 @@ export async function getToday(ctx: Context): Promise<TodayView> {
           ]),
           and(sql`${bookings.refundDue} > 0`, isNull(bookings.refundedOn)),
           eq(bookings.status, 'checked_out'),
+          // ยกเลิกไปก่อนเช็กเงิน ไม่มียอดคืนก็ยังต้องเช็ก
+          and(eq(bookings.status, 'cancelled'), isNotNull(bookings.slipAt)),
           // โอนหรือแนบสลิปมาหลังหมดเวลา ยังไม่ได้ย้ายวันหรือคืนเงิน
           and(
             eq(bookings.status, 'expired'),

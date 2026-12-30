@@ -29,6 +29,7 @@ export async function publicSite(ctx: Pick<Context, 'db' | 'now'>): Promise<Publ
       campPrice: s.campPrice,
       campPeakMinimum: s.campPeakMinimum,
       extraBedPrice: s.extraBedPrice,
+      commonFee: s.commonFee,
       depositAmount: s.depositAmount,
     },
     policy: { fullRefundDays: s.fullRefundDays, moveWithinMonths: s.moveWithinMonths },

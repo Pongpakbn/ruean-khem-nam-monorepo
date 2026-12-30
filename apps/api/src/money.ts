@@ -1,6 +1,7 @@
 import { bookings, expenses, nights, payments } from '@rkn/db/schema';
 import {
   type ExpenseInput,
+  isMoneyUnchecked,
   type LedgerPayment,
   type MoneyView,
   monthDays,
@@ -29,7 +30,7 @@ export async function getMoney({ db, now }: Context, month: string): Promise<Mon
   const list = monthsUntil(month, 12);
   const year = { from: monthDays(list[0] ?? month).from, to: monthDays(month).to };
   const { from, to } = monthDays(month);
-  const [paid, spent, taken, arrivals, since] = await Promise.all([
+  const [received, spent, taken, arrivals, since] = await Promise.all([
     db
       .select({ p: payments, b: bookings })
       .from(payments)
@@ -49,6 +50,11 @@ export async function getMoney({ db, now }: Context, month: string): Promise<Mon
     firstMoneyMonth(db, todayInThailand(now).slice(0, 7)),
   ]);
   const inMonth = (date: string) => date >= from && date <= to;
+  // เงินที่ยังไม่เช็กอาจไม่ได้เข้าจริง นับเมื่อที่บ้านกดว่าเงินเข้าแล้ว
+  const paid = received.filter(({ b }) => !isMoneyUnchecked(b));
+  const unchecked = received
+    .filter(({ p, b }) => isMoneyUnchecked(b) && inMonth(p.paidOn))
+    .reduce((sum, { p }) => sum + signed(p), 0);
   const ledger: LedgerPayment[] = paid
     .filter(({ p }) => inMonth(p.paidOn))
     .map(({ p: { createdAt, createdBy, ...p }, b }) => ({
@@ -68,6 +74,7 @@ export async function getMoney({ db, now }: Context, month: string): Promise<Mon
       today: todayInThailand(now),
     }),
     payments: ledger,
+    unchecked,
     expenses: monthExpenses,
     months: list.map((m) => ({
       month: m,

@@ -27,6 +27,7 @@ import {
   hasLateSlip,
   holdUntil,
   isAutoBooked,
+  isMoneyUnchecked,
   isUncheckedLapse,
   LATE_SLIP,
   lockedUntilMoneyChecked,
@@ -57,6 +58,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   ne,
   or,
@@ -65,6 +67,7 @@ import {
 } from 'drizzle-orm';
 import type { Context } from './context.ts';
 import {
+  bookingChanged,
   type Db,
   expireHolds,
   type Guard,
@@ -222,17 +225,42 @@ const OPEN: BookingRow['status'][] = ['pending_deposit', 'pending_review'];
 /** รายการจากเว็บที่ยังรอโอนหรือรอตรวจ */
 export const webOpen = (db: Pick<Db, 'select'>) =>
   db
-    .select({ id: bookings.id, phone: customers.phone })
+    .select({ id: bookings.id })
     .from(bookings)
-    .innerJoin(customers, eq(customers.id, bookings.customerId))
     .where(and(eq(bookings.source, 'web'), inArray(bookings.status, OPEN)));
+
+/**
+ * เบอร์หนึ่งมีรายการจากเว็บที่ยังไม่จบได้รายการเดียว รวมที่ระบบยืนยันจากสลิปแต่ยังไม่เช็กเงิน
+ * QR บนสลิปไม่ได้บอกว่าเงินเข้าจริง ไม่นับด้วยแล้วสลิปปลอมหลายใบจะกันวันได้ไม่จำกัด
+ */
+const phoneFree =
+  (phone: string): Guard =>
+  async (tx) => {
+    const [held] = await tx
+      .select({ id: bookings.id })
+      .from(bookings)
+      .innerJoin(customers, eq(customers.id, bookings.customerId))
+      .where(
+        and(
+          eq(bookings.source, 'web'),
+          eq(customers.phone, phone),
+          or(
+            inArray(bookings.status, OPEN),
+            // ตรงกับ isAutoBooked
+            and(eq(bookings.status, 'confirmed'), isNotNull(bookings.slipAt)),
+          ),
+        ),
+      )
+      .limit(1);
+    if (held) throw webBusy();
+  };
 
 /** ไม่เกินเพดานทั้งต่อเบอร์และทั้งเว็บ */
 const webRoom =
   (phone: string, max: number): Guard =>
   async (tx) => {
-    const open = await webOpen(tx);
-    if (open.length >= max || open.some((b) => b.phone === phone)) throw webBusy();
+    await phoneFree(phone)(tx);
+    if ((await webOpen(tx)).length >= max) throw webBusy();
   };
 
 export async function createBooking(ctx: Context, input: NewBooking, web?: FromWeb) {
@@ -505,6 +533,8 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
     throw new AppError('not_allowed', `รายการนี้สถานะ "${STATUS_LABEL[b.status]}" ทำแบบนี้ไม่ได้`);
   if (lockedUntilMoneyChecked(input.action, b))
     throw new AppError('not_allowed', 'ยังไม่ได้เช็กเงินเข้า กด "เงินเข้าแล้ว" หรือ "แจ้งปัญหาสลิป" ก่อน');
+  // ยอดข้างล่างคิดจากข้อมูลล่าสุด คนที่เปิดค้างไว้ต้องรู้ว่ารายการเปลี่ยน ไม่ใช่ว่าใส่ยอดผิด ตอนเขียนยังตรวจซ้ำอีกที
+  if (b.version !== input.version) throw bookingChanged();
 
   const settings = await loadSettings(db);
   const newHold = () => holdUntil(b.checkIn, today, now, settings);
@@ -552,7 +582,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       break;
     }
     case 'confirm_money':
-      if (!isAutoBooked(b)) throw new AppError('not_allowed', 'รายการนี้เช็กเงินไปแล้ว');
+      if (!isMoneyUnchecked(b)) throw new AppError('not_allowed', 'รายการนี้เช็กเงินไปแล้ว');
       detail.amount = b.paid;
       break;
     case 'receive_late': {
@@ -577,8 +607,8 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
       break;
     }
     case 'reject_slip':
-      if (b.status === 'confirmed') {
-        if (!isAutoBooked(b))
+      if (b.status !== 'pending_review') {
+        if (!isMoneyUnchecked(b))
           throw new AppError('not_allowed', 'รายการนี้ที่บ้านยืนยันเองแล้ว ให้เอามัดจำออกจากรายการเงินแทน');
         // เงินที่ระบบลงไว้ตอนยืนยันเองไม่ได้เข้าจริง เอาออกด้วย รายรับจะได้ไม่เกิน
         extra.push(
@@ -586,7 +616,11 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         );
         detail.amount = b.paid;
       }
-      values = { status: 'pending_deposit', depositPaid: 0, holdExpiresAt: newHold() };
+      // ยกเลิกไปแล้วไม่ต้องรอโอนใหม่ แค่ไม่มีเงินให้คืน
+      values =
+        b.status === 'cancelled'
+          ? { depositPaid: 0, refundDue: 0 }
+          : { status: 'pending_deposit', depositPaid: 0, holdExpiresAt: newHold() };
       extra.push(...rejectSlips(db, id));
       break;
     case 'dismiss_slip':
@@ -628,7 +662,7 @@ export async function actOnBooking(ctx: Context, id: string, input: BookingActio
         cancelReason: input.reason,
         refundDue,
         holdExpiresAt: null,
-        // นำกลับมาต้องยังรอเช็กเงินอยู่ ไม่อย่างนั้นยกเลิกแล้วนำกลับก็ข้ามการเช็กได้
+        // ยกเลิกหรือนำกลับมาก็ยังต้องเช็กเงิน ไม่อย่างนั้นจะคืนเงินที่ไม่เคยได้รับ
         ...(isAutoBooked(b) ? { slipAt: b.slipAt } : {}),
       };
       Object.assign(detail, { by: input.by, reason: input.reason, refundDue });
@@ -880,8 +914,9 @@ export async function attachSlip(ctx: Context, id: string, image: Image, byGuest
     const keep = { slipAt: b.slipAt ?? now };
     if (!canRetake(b, now)) return save(keep);
     const { webOpenMax } = await loadSettings(db);
-    // จองสำเร็จแล้วไม่นับเป็นรายการค้าง จึงไม่ต้องติดเพดาน
-    const room = accepted.status === 'confirmed' ? undefined : webRoom(b.phone, webOpenMax);
+    // จองสำเร็จแล้วไม่นับในเพดานทั้งเว็บ แต่ยังติดเพดานต่อเบอร์จนกว่าจะเช็กเงิน
+    const room =
+      accepted.status === 'confirmed' ? phoneFree(b.phone) : webRoom(b.phone, webOpenMax);
     try {
       await save(accepted, nightsOf(b.checkIn, b.checkOut), room);
     } catch (error) {

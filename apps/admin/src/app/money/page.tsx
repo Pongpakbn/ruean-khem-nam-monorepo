@@ -324,10 +324,12 @@ function Ledger({
 /** ตัวเลขของเดือนพร้อมยอดเดือนก่อนไว้เทียบ */
 function Totals({
   report: r,
+  unchecked,
   previous,
   loading,
 }: {
   report: MonthReport;
+  unchecked: number;
   previous: MonthTotals | undefined;
   loading: boolean;
 }) {
@@ -363,7 +365,11 @@ function Totals({
         icon={<ArrowDownIcon />}
         label="เงินเข้า"
         value={<Rolling text={baht(r.income)} />}
-        hint={`โอน ${baht(r.byMethod.transfer)} · เงินสด ${baht(r.byMethod.cash)}`}
+        hint={join(
+          `โอน ${baht(r.byMethod.transfer)}`,
+          `เงินสด ${baht(r.byMethod.cash)}`,
+          unchecked > 0 && `รอเช็กอีก ${baht(unchecked)} ยังไม่นับ`,
+        )}
       />
       <StatCard
         icon={<ArrowUpIcon />}
@@ -405,6 +411,7 @@ function IncomeSources({ report: r }: { report: MonthReport }) {
           { label: 'บ้านพัก', amount: r.byStay.cabin },
           { label: 'ลานกางเต็นท์', amount: r.byStay.camp },
           { label: 'เตียงเสริม', amount: r.byStay.extraBeds },
+          { label: 'ค่าส่วนกลาง', amount: r.byStay.common },
           { label: 'ค่าเสียหาย', amount: r.byStay.damage },
         ]}
       />
@@ -453,7 +460,12 @@ export default function MoneyPage() {
         <Waiting error={money.error} retry={() => void money.refetch()} />
       ) : (
         <>
-          <Totals report={r} previous={data.months.at(-2)} loading={money.isPlaceholderData} />
+          <Totals
+            report={r}
+            unchecked={data.unchecked}
+            previous={data.months.at(-2)}
+            loading={money.isPlaceholderData}
+          />
           <div className="grid gap-inline-lg xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <IncomeSources report={r} />
             <MoneyChart month={month} />

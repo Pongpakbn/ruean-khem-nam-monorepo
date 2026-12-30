@@ -3,7 +3,7 @@ import type { BookingView } from './api.ts';
 import { isAutoBooked } from './booking.ts';
 import { HEARD_FROM } from './customers.ts';
 import { addDays, addMonths, daysBetween, todayInThailand } from './dates.ts';
-import { CABIN_GUESTS } from './pricing.ts';
+import { CABIN_GUESTS, sleeps } from './pricing.ts';
 import { dateSchema, phoneSchema } from './schemas.ts';
 import type { Settings } from './settings.ts';
 
@@ -84,6 +84,17 @@ export function webStayProblem(
     return { field: 'extraBeds', message: `เตียงเสริมเลือกได้ไม่เกิน ${s.cabin ? beds : 0} เตียง` };
   if (s.adults > (s.cabin ? CABIN_GUESTS + s.extraBeds : 0) + s.campGuests)
     return { field: 'adults', message: 'ที่นอนไม่พอกับจำนวนผู้ใหญ่ เพิ่มคนกางเต็นท์หรือโทรหาเรา' };
+  // เด็กนับเป็นคนด้วย เกินที่นอนต้องใช้เตียงเสริม ซึ่งที่บ้านตกลงกับลูกค้าเอง และลงการจองให้ได้ไม่จำกัด
+  if (s.adults + s.children > sleeps(s))
+    return s.cabin
+      ? {
+          field: 'children',
+          message:
+            s.extraBeds < beds
+              ? 'ที่นอนไม่พอรวมเด็ก เพิ่มเตียงเสริมหรือโทรหาเรา'
+              : `บ้านพักนอนได้ ${CABIN_GUESTS + s.extraBeds} คนรวมเด็ก ถ้ามามากกว่านี้ โทรคุยเรื่องเตียงเสริมกับเราก่อน`,
+        }
+      : { field: 'campGuests', message: 'ลานคิดตามจำนวนคน ใส่คนกางเต็นท์ให้ครบทุกคนรวมเด็ก' };
   return null;
 }
 

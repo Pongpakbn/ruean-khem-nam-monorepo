@@ -16,18 +16,28 @@ const stay = {
 };
 
 test('แบ่งเงินเป็นบ้าน ลาน เตียงเสริม ผลรวมไม่ขาดไม่เกินแม้หารไม่ลงตัว', () => {
-  expect(splitIncome(3600, stay)).toEqual({ cabin: 2000, camp: 1200, extraBeds: 400 });
+  expect(splitIncome(3600, stay)).toEqual({ cabin: 2000, camp: 1200, extraBeds: 400, common: 0 });
   for (const amount of [1, 2, 7, 333, 1799, -1001]) {
     const s = splitIncome(amount, stay);
     expect(s.cabin + s.camp + s.extraBeds).toBe(amount);
   }
   // ขั้นต่ำวันหยุดของลานนับเป็นเงินค่าลาน
   const camp = { ...stay, cabin: false, extraBeds: 0, campGuests: 1, total: 2000 };
-  expect(splitIncome(1000, camp)).toEqual({ cabin: 0, camp: 1000, extraBeds: 0 });
+  expect(splitIncome(1000, camp)).toEqual({ cabin: 0, camp: 1000, extraBeds: 0, common: 0 });
   // ส่วนลดเฉลี่ยทุกส่วน ไม่ได้หักจากค่าลานอย่างเดียว
   const less = splitIncome(1800, { ...stay, adjustment: -1800, total: 1800 });
-  expect(less).toEqual({ cabin: 1000, camp: 600, extraBeds: 200 });
+  expect(less).toEqual({ cabin: 1000, camp: 600, extraBeds: 200, common: 0 });
   expect(splitIncome(500, { ...stay, total: 0, cabin: false, extraBeds: 0 }).cabin).toBe(500);
+  // ค่าส่วนกลางแยกจากค่าลาน
+  const shared = { ...stay, rates: { ...rates, commonFee: 100 }, total: 3800 };
+  expect(splitIncome(3800, shared)).toEqual({
+    cabin: 2000,
+    camp: 1200,
+    extraBeds: 400,
+    common: 200,
+  });
+  const part = splitIncome(333, shared);
+  expect(part.cabin + part.camp + part.extraBeds + part.common).toBe(333);
 });
 
 test('สรุปเดือน: รับหักคืน แยกวิธีจ่าย และเฉลี่ยค่าไฟเฉพาะคืนที่พักแล้ว', () => {

@@ -5,9 +5,11 @@ import {
   type BookingActionRequest,
   type BookingDetail,
   type BookingStatus,
+  commonFeeOf,
   hasLateMoney,
   hasLateSlip,
   isAutoBooked,
+  isMoneyUnchecked,
   isUncheckedLapse,
   METHOD_LABEL,
   needsRefund,
@@ -103,17 +105,23 @@ function Money({
   onVoid: (paymentId: number) => Promise<unknown>;
 }) {
   const last = b.payments.at(-1);
+  const commonFee = commonFeeOf(b, b.rates);
   const notes = [
     b.adjustment !== 0 && `${b.adjustment < 0 ? 'ลดให้' : 'คิดเพิ่ม'} ${baht(Math.abs(b.adjustment))}`,
     b.depositWaived && 'ไม่ต้องมัดจำ',
     b.writtenOff > 0 && `ยกยอดค้าง ${baht(b.writtenOff)}`,
+    commonFee > 0 && `รวมค่าส่วนกลาง ${baht(commonFee)}`,
     b.extraBedPricePending && 'ยอดรวมยังไม่รวมเตียงเสริม รอราคา',
   ].filter(Boolean);
   return (
     <Panel icon={<DatabaseIcon />} title="เงิน">
       <div className="flex gap-inline-sm [&>*]:flex-1">
         <Amount label="ยอดรวม" value={b.total} />
-        <Amount label="รับแล้ว" value={b.paid} />
+        <Amount
+          label={isMoneyUnchecked(b) ? 'รอเช็กเงินเข้า' : 'รับแล้ว'}
+          value={b.paid}
+          warn={isMoneyUnchecked(b)}
+        />
         <Outstanding b={b} />
       </div>
       {notes.length > 0 && <Muted>{notes.join(' · ')}</Muted>}
@@ -231,6 +239,13 @@ function noticeOf(b: BookingDetail, now: number) {
         {b.slipAt !== null && `แนบเมื่อ ${dateTime(b.slipAt)} `}
         ระบบเห็นแค่ว่าสลิปมี QR และไม่ซ้ำ เช็กยอดเข้าบัญชี ถ้าเข้าแล้วกด “เงินเข้าแล้ว” ถ้าไม่เข้ากด “แจ้งปัญหาสลิป”
         ยังไม่เช็กจะกดเข้าพักไม่ได้
+      </Alert>
+    );
+  if (isMoneyUnchecked(b))
+    return (
+      <Alert tone="warning" title={`ยกเลิกแล้ว แต่ยังไม่ได้เช็กเงิน ${baht(b.paid)}`}>
+        {b.slipAt !== null && `แนบสลิปเมื่อ ${dateTime(b.slipAt)} `}
+        เช็กยอดเข้าบัญชีก่อนคืนเงิน ถ้าเข้าแล้วกด “เงินเข้าแล้ว” ถ้าไม่เข้ากด “ไม่พบเงิน”
       </Alert>
     );
   if (hasLateSlip(b))
@@ -369,6 +384,7 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
   const { version } = b;
   const late = hasLateMoney(b);
   const refundable = can('pay_refund') && needsRefund(b);
+  const uncheckedEnd = b.status === 'cancelled' && can('reject_slip');
   const toCheck =
     b.status === 'checked_out' && !b.check && !b.erased && items.data?.some((i) => i.inCheck);
   const checkStay = { label: 'เช็กของ', href: `/bookings/${b.id}/check` };
@@ -464,7 +480,22 @@ export function BookingPanel({ id, inDrawer = false }: { id: string; inDrawer?: 
           {REFUNDED}
         </Button>
       )}
+      {uncheckedEnd && (
+        <ConfirmButton
+          {...other}
+          size="md"
+          title="ไม่พบเงินของสลิปนี้"
+          description={`มัดจำ ${baht(b.paid)} ที่ระบบลงไว้จะถูกเอาออก และไม่มียอดต้องคืน ถ้าเงินเข้าทีหลังยังกดลูกค้าโอนมาแล้วได้`}
+          confirm="ไม่พบเงิน"
+          onConfirm={() =>
+            act.mutateAsync({ action: 'reject_slip', version }).then(() => done('บันทึกว่าไม่พบเงินแล้ว'))
+          }
+        >
+          ไม่พบเงิน
+        </ConfirmButton>
+      )}
       {can('reject_slip') &&
+        !uncheckedEnd &&
         (b.source === 'web' || b.status === 'confirmed' ? (
           // ลูกค้าเว็บไม่ได้คุยกับเรามาก่อน กดโดยไม่บอก วันจะหลุดทั้งที่ลูกค้าคิดว่าจองสำเร็จแล้ว
           <ConfirmButton

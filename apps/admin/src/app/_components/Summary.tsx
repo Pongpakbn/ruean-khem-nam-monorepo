@@ -84,10 +84,12 @@ function Occupancy({ t, today }: { t: TodayView; today: string }) {
   const { nightsBooked, nightsInMonth } = t.month;
   const percent = Math.round((nightsBooked / nightsInMonth) * 100);
   const used = new Set(taken?.map((n) => n.night));
-  const closed = taken?.filter((n) => !n.bookingId).length ?? 0;
-  const weekendLeft = nightsOf(today, addDays(to, 1)).filter(
-    (night) => isWeekendNight(night) && !used.has(night),
-  ).length;
+  // คืนที่ผ่านไปแล้วขายไม่ได้ นับตั้งแต่คืนนี้
+  const closed = taken?.filter((n) => !n.bookingId && n.night >= today).length ?? 0;
+  const ahead = nightsOf(today, addDays(to, 1));
+  const left = ahead.filter((night) => !used.has(night)).length;
+  const weekends = ahead.filter(isWeekendNight);
+  const weekendLeft = weekends.filter((night) => !used.has(night)).length;
   return (
     <CardLink href="/calendar">
       <StatCard
@@ -99,12 +101,17 @@ function Occupancy({ t, today }: { t: TodayView; today: string }) {
         hint={
           taken && (
             <>
-              ว่างอีก {nightsInMonth - nightsBooked - closed} คืน
+              ว่างอีก {left} คืน
               {closed > 0 && ` · ปิด ${closed} คืน`}
-              {/* ตัดบรรทัดทั้งวลี ไม่ให้ตัวเลขหลุดไปอยู่บรรทัดใหม่ตัวเดียว */}{' '}
-              <span className="whitespace-nowrap">
-                {weekendLeft > 0 ? `· ศุกร์เสาร์ยังว่าง ${weekendLeft}` : '· ศุกร์เสาร์เต็มแล้ว'}
-              </span>
+              {/* ปลายเดือนไม่มีศุกร์เสาร์เหลือ ไม่ได้แปลว่าเต็ม จึงไม่ขึ้น */}
+              {weekends.length > 0 && (
+                <>
+                  {/* ตัดบรรทัดทั้งวลี ไม่ให้ตัวเลขหลุดไปอยู่บรรทัดใหม่ตัวเดียว */}{' '}
+                  <span className="whitespace-nowrap">
+                    {weekendLeft > 0 ? `· ศุกร์เสาร์ยังว่าง ${weekendLeft}` : '· ศุกร์เสาร์เต็มแล้ว'}
+                  </span>
+                </>
+              )}
             </>
           )
         }

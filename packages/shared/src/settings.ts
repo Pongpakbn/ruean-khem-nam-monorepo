@@ -14,6 +14,8 @@ export const settingsSchema = z.strictObject({
   campPrice: baht,
   extraBedPrice: baht.nullable(),
   extraBedCount: z.int().min(0).max(20).nullable(),
+  /** ค่าใช้ศาลาครัวกลางและอุปกรณ์ ต่อคืนต่อการจอง 0 คือไม่เก็บ */
+  commonFee: baht,
   campMaxGuests: z.int().min(1).max(200).nullable(),
   /** ยอดขั้นต่ำต่อคืน เมื่อจองลานอย่างเดียวในคืนศุกร์ เสาร์ หรือวันหยุด */
   campPeakMinimum: baht,
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   campPrice: 150,
   extraBedPrice: null,
   extraBedCount: null,
+  commonFee: 0,
   campMaxGuests: null,
   campPeakMinimum: 100,
   depositAmount: 500,

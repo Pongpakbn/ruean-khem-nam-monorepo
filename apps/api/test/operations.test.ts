@@ -147,6 +147,17 @@ describe('เงิน', () => {
       expect(after.paid + after.writtenOff).toBe(1000);
     });
 
+    test('เปิดหน้าค้างไว้แล้วอีกคนรับเงินไปก่อน บอกว่ารายการถูกแก้ ไม่ใช่ว่าใส่ยอดผิด', async () => {
+      const b = await checkedOut();
+      const cash = { kind: 'balance', amount: 500, method: 'cash' };
+      await mustAct(b, 'receive_payment', cash);
+      for (const late of [
+        await act(b, 'receive_payment', cash),
+        await act(b, 'write_off', { amount: 500 }),
+      ])
+        expect(late).toMatchObject({ status: 409, body: { error: { code: 'stale' } } });
+    });
+
     test('กดผิดหรือลูกค้ากลับมาจ่าย เปิดยอดค้างอีกครั้งแล้วรับเงินตามปกติ', async () => {
       let b = await mustAct(await checkedOut(), 'write_off', { amount: 500 });
       expect(b.actions).toContain('undo_write_off');

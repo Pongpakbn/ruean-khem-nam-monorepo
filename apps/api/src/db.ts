@@ -64,6 +64,8 @@ const RULES: Record<string, string> = {
   bookings_web_open: 'ลูกค้าคนนี้มีการจองบนเว็บที่ยังไม่จบอยู่แล้ว จัดการรายการนั้นก่อน',
 };
 
+export const bookingChanged = () => new AppError('stale', 'รายการนี้เพิ่งถูกแก้ไป เปิดดูใหม่ก่อนแก้อีกครั้ง');
+
 export type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** ด่านที่ต้องตรวจหลังได้คิวเขียนแล้ว ตรวจก่อนหน้านั้นคนที่กดพร้อมกันจะหลุดไปได้ โยน AppError ถ้าไม่ผ่าน */
 export type Guard = (tx: Transaction) => Promise<void>;
@@ -94,8 +96,7 @@ export async function runBatch(
       const taken = await takenAmong(db, wantedNights);
       throw new AppError('night_taken', 'ช่วงวันที่เลือกไม่ว่างแล้ว', { nights: taken });
     }
-    if (rule === 'booking_version')
-      throw new AppError('stale', 'รายการนี้เพิ่งถูกแก้ไป เปิดดูใหม่ก่อนแก้อีกครั้ง');
+    if (rule === 'booking_version') throw bookingChanged();
     if (rule === 'item_quantity')
       throw new AppError('stale', 'จำนวนของเพิ่งเปลี่ยน ปิดแล้วเปิดดูใหม่ก่อนแก้อีกครั้ง');
     if (rule && RULES[rule]) throw new AppError('not_allowed', RULES[rule]);

@@ -49,20 +49,35 @@ function messageFor(b: GuestBooking): Message {
       return {
         tone: 'success',
         title: 'จองสำเร็จ',
-        text: 'คุณไม่ต้องทำอะไรต่อ มาตามวันเข้าพักได้เลย ที่บ้านจะตรวจยอดโอนภายหลัง ถ้าไม่พบเงินจะโทรหา และอาจต้องยกเลิกการจอง',
+        text: b.moneyUnchecked
+          ? 'คุณไม่ต้องทำอะไรต่อ มาตามวันเข้าพักได้เลย ที่บ้านจะตรวจยอดโอนภายหลัง ถ้าไม่พบเงินจะโทรหา และอาจต้องยกเลิกการจอง'
+          : 'ที่บ้านยืนยันการจองแล้ว คุณไม่ต้องทำอะไรต่อ มาตามวันเข้าพักได้เลย',
       };
     case 'cancelled':
-      return {
-        tone: 'danger',
-        title: 'การจองนี้ยกเลิกแล้ว',
-        text: 'ถ้าโอนเงินมาแล้วหรือมีข้อสงสัย โทรหาเรา',
-      };
+      return { tone: 'danger', title: 'การจองนี้ยกเลิกแล้ว', text: endedText(b) };
     case 'expired':
       return expiredMessage(b);
   }
 }
 
+const refundedText = ({ amount, paidOn }: { amount: number; paidOn: string }) =>
+  `คืนเงินแล้ว ${baht(amount)} เมื่อ${longDate(paidOn)} ถ้ายังไม่ได้รับ โทรหาเรา`;
+
+function endedText(b: GuestBooking): string {
+  if (b.moneyUnchecked)
+    return 'ที่บ้านกำลังเช็กยอดโอนของคุณ ถ้ามียอดที่ต้องคืน หน้านี้จะบอกหลังเช็กเสร็จ มีข้อสงสัยโทรหาเรา';
+  if (b.refund?.paidOn) return refundedText({ ...b.refund, paidOn: b.refund.paidOn });
+  if (b.refund) return `ที่บ้านจะคืนเงินให้ ${baht(b.refund.amount)} ถ้ามีข้อสงสัย โทรหาเรา`;
+  return 'ถ้าโอนเงินมาแล้วหรือมีข้อสงสัย โทรหาเรา';
+}
+
 function expiredMessage(b: GuestBooking): Message {
+  if (b.refund?.paidOn)
+    return {
+      tone: 'info',
+      title: 'การจองนี้หมดเวลาแล้ว',
+      text: refundedText({ ...b.refund, paidOn: b.refund.paidOn }),
+    };
   if (b.lateSlip)
     return {
       tone: 'warning',
@@ -378,7 +393,10 @@ function Summary({ booking: b }: { booking: GuestBooking }) {
     ['ออก', `${longDate(b.checkOut)} (${nightsText(b.checkIn, b.checkOut)})`],
     ['ที่พัก', describeStay(b)],
     ['มากี่คน', describePeople(b)],
-    ['ราคารวม', baht(b.total)],
+    [
+      'ราคารวม',
+      b.commonFee > 0 ? `${baht(b.total)} (รวมค่าส่วนกลาง ${baht(b.commonFee)})` : baht(b.total),
+    ],
     ['มัดจำ', baht(b.deposit)],
     ...(b.state === 'expired' || b.state === 'cancelled'
       ? []

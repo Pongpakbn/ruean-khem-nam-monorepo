@@ -5,6 +5,7 @@ import {
   hasLateMoney,
   hasLateSlip,
   isAutoBooked,
+  isMoneyUnchecked,
   isUncheckedLapse,
   refundOwed,
   todayInThailand,
@@ -34,7 +35,7 @@ export function endedCause(b: BookingView): string {
 
 /** รายการที่ไม่ได้มาแล้วแต่ยังมีเงินหรือสลิปต้องจัดการ */
 export const needsFollowUp = (b: BookingView) =>
-  refundOwed(b) > 0 || hasLateSlip(b) || (isUncheckedLapse(b) && !b.erased);
+  refundOwed(b) > 0 || isMoneyUnchecked(b) || hasLateSlip(b) || (isUncheckedLapse(b) && !b.erased);
 
 /** สิ่งที่ต้องรู้หรือทำต่อกับรายการนี้ */
 export function nextStep(b: BookingView, now: number): string {
@@ -43,6 +44,7 @@ export function nextStep(b: BookingView, now: number): string {
   if (b.status === 'pending_deposit' && b.holdExpiresAt)
     return `มัดจำ ${baht(b.deposit)} เหลือเวลา ${timeLeft(b.holdExpiresAt, now)}`;
   if (isAutoBooked(b)) return `เช็กยอดเข้าบัญชี ${baht(b.deposit)}`;
+  if (isMoneyUnchecked(b)) return `ยกเลิกแล้ว เช็กยอดเข้าบัญชี ${baht(b.paid)} ก่อนคืนเงิน`;
   if (b.status === 'confirmed') {
     const days = daysBetween(todayInThailand(now), b.checkIn);
     if (days === 0) return `เข้าพักวันนี้ ${settle}`;

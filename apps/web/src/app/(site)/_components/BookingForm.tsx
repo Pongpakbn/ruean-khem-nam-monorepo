@@ -2,6 +2,7 @@
 
 import {
   baht,
+  commonFeeOf,
   HEARD_LABEL,
   type HeardFrom,
   type PublicSite,
@@ -170,6 +171,7 @@ export function BookingForm({
   const problem = webStayProblem(stay, today, { ...options, ...prices });
   const priced = useQuote(problem ? null : stay, priceRound);
   const quote = priced?.quote;
+  const commonFee = commonFeeOf(stay, prices);
 
   useEffect(() => {
     if (error?.field) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
@@ -306,6 +308,12 @@ export function BookingForm({
                 <dt>ราคารวม</dt>
                 <dd className="text-label-lg">{baht(quote.total)}</dd>
               </div>
+              {commonFee > 0 && (
+                <div className="text-body-sm text-text-secondary">
+                  <dt className="sr-only">ค่าส่วนกลาง</dt>
+                  <dd>รวมค่าส่วนกลาง {baht(commonFee)} สำหรับใช้ศาลาครัวกลางแล้ว</dd>
+                </div>
+              )}
               <div className="flex justify-between gap-inline-md">
                 <dt>มัดจำที่ต้องโอนตอนนี้</dt>
                 <dd className="text-heading-md">{baht(quote.deposit)}</dd>
