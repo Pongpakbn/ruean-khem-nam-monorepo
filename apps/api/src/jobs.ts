@@ -1,152 +1,123 @@
 import { backupFolder, removeOldBefore } from '@rkn/db/backup-files';
 import { describeError } from '@rkn/db/errors';
+import { bookings } from '@rkn/db/schema';
 import {
-  addDays,
   type BookingView,
   baht,
-  type CalendarNight,
+  describePeople,
   describeStay,
   hourInThailand,
-  isFirstWebHold,
+  isMoneyUnchecked,
   nightsOf,
-  refundOwed,
-  reviewOverdue,
-  reviewUrgent,
-  STATUS_LABEL,
   shortDate,
-  TIME_ZONE,
-  type TodayView,
+  todayInThailand,
 } from '@rkn/shared';
-import { adminCalendar } from './calendar.ts';
-import type { Context } from './context.ts';
+import { and, eq, gte, inArray, not, or } from 'drizzle-orm';
+import { present, selectBookings } from './bookings.ts';
 import { backupDaily } from './daily-backup.ts';
-import { getDb, loadSettings } from './db.ts';
+import { type Db, expireHolds, getDb, loadSettings } from './db.ts';
 import { syncErasedList } from './erased-list.ts';
 import { cleanUp } from './files.ts';
 import { lineReady, sendOnce, tryEach } from './line.ts';
-import { getToday } from './today.ts';
 
-/** สรุปเช้า ไม่มีอะไรต้องรู้ก็ไม่ส่ง และไม่ใส่เบอร์ลูกค้าลงไปใน LINE */
-export function morningText(t: TodayView, now: number): string | null {
-  const collect = (b: BookingView) => (b.balance > 0 ? ` เก็บ ${baht(b.balance)}` : '');
-  const lines = [
-    ...t.arriving.map((b) => `เข้าวันนี้: ${b.guestName} ${describeStay(b)}${collect(b)}`),
-    ...t.leaving.map((b) => `ออกวันนี้: ${b.guestName}${collect(b)}`),
-    ...t.tomorrow.map((b) => `เข้าพรุ่งนี้: ${b.guestName} ${describeStay(b)}`),
-    // แนบสลิปแล้ววันถูกกันไว้ไม่มีกำหนด ลืมตรวจจะเสียวันนั้นไปเปล่า ๆ
-    ...t.waiting
-      .filter((b) => b.status === 'pending_review')
-      .map(
-        (b) =>
-          `สลิปรอตรวจ${b.slipAt !== null && reviewUrgent(b, now) ? ' (ด่วน)' : ''}: ${b.guestName} มัดจำ ${baht(b.deposit)}`,
-      ),
-    ...t.slipBooked.map(
-      (b) =>
-        `เช็กเงินเข้า${reviewUrgent(b, now) ? ' (ด่วน)' : ''}: ${b.guestName} มัดจำ ${baht(b.deposit)}`,
-    ),
-    ...t.lateSlips.map((b) => `แนบสลิปช้า วันหลุดไปแล้ว: ${b.guestName}`),
-    ...t.lapsed.map((b) => `เลยเวลาโอน เช็กว่าเงินเข้าหรือยัง: ${b.guestName} มัดจำ ${baht(b.deposit)}`),
-    ...t.overdue.map((b) => `เลยวันเข้าพัก ยังไม่ได้กด: ${b.guestName}`),
-    ...t.refunds.map((b) => `ต้องคืนเงิน: ${b.guestName} ${baht(refundOwed(b))}`),
-    ...(t.missingBill ? ['ยังไม่ได้ลงค่าไฟเกิน 1 เดือน'] : []),
-  ];
-  return lines.length > 0 ? [`เรือนเข็มน้ำ ${shortDate(t.date)}`, ...lines].join('\n') : null;
+/** ชื่อ เบอร์ จองอะไร และกี่คน ส่วนที่ทั้งสองข้อความบอกเหมือนกัน */
+const guestLines = (b: BookingView) => [
+  [b.guestName, b.phone].filter(Boolean).join(' '),
+  [describeStay(b), describePeople(b)].filter(Boolean).join(' · '),
+];
+
+function depositLine(b: BookingView): string {
+  if (b.depositWaived) return 'ไม่เก็บมัดจำ';
+  const amount = `มัดจำ ${baht(b.deposit)}`;
+  // สลิปบนเว็บไม่ได้บอกว่าเงินเข้าจริง ที่บ้านต้องเทียบกับธนาคารเอง
+  if (b.status === 'pending_review')
+    return `${amount} มีสลิปแล้ว\nเทียบกับเงินเข้าใน LINE ธนาคาร แล้วกดรับมัดจำในหลังบ้าน`;
+  if (isMoneyUnchecked(b))
+    return `${amount} ยืนยันจาก QR สลิป\nยังไม่รู้ว่าเงินเข้าจริง เทียบกับ LINE ธนาคาร แล้วกดเงินเข้าแล้ว หรือแจ้งปัญหาสลิป ในหลังบ้าน`;
+  return `${amount} รับแล้ว`;
 }
 
-/** ดูล่วงหน้ากี่คืนในข้อความตอนเย็น */
-const EVENING_NIGHTS = 14;
+export function bookedText(b: BookingView): string {
+  const nights = nightsOf(b.checkIn, b.checkOut).length;
+  return [
+    'จองใหม่จากเว็บ',
+    ...guestLines(b),
+    `เข้าพัก ${shortDate(b.checkIn)} (${nights} คืน)`,
+    depositLine(b),
+  ].join('\n');
+}
 
-/** ทีละคืนว่าใครจองหรือว่าง ไว้รับสายตอนเปิดหลังบ้านไม่ได้ ไม่ใส่เบอร์ลูกค้า */
-export function eveningText(today: string, taken: CalendarNight[]): string {
-  const byNight = new Map(taken.map((n) => [n.night, n]));
-  const lines = nightsOf(today, addDays(today, EVENING_NIGHTS)).map((night) => {
-    const n = byNight.get(night);
-    if (!n) return `${shortDate(night)}: ว่าง`;
-    if (!n.bookingId) return `${shortDate(night)}: ปิด ${n.closedReason ?? ''}`.trim();
-    const status = n.status?.startsWith('pending') ? ` (${STATUS_LABEL[n.status]})` : '';
-    return `${shortDate(night)}: ${n.guestName}${status}`;
+export function arrivalText(today: string, arriving: BookingView[]): string {
+  const rows = arriving.map((b) => {
+    const collect = b.balance > 0 ? `เก็บ ${baht(b.balance)}` : 'จ่ายครบแล้ว';
+    const unpaid =
+      b.status === 'pending_deposit'
+        ? ' (ยังไม่ได้มัดจำ)'
+        : b.status === 'pending_review' || isMoneyUnchecked(b)
+          ? ' (ยังไม่ได้เช็กเงินมัดจำ)'
+          : '';
+    return [...guestLines(b), `${collect}${unpaid}`].join('\n');
   });
-  return [`คืนที่จองแล้ว ${EVENING_NIGHTS} คืนข้างหน้า`, ...lines].join('\n');
+  return [`แขกเข้าพักวันนี้ ${shortDate(today)}`, ...rows].join('\n\n');
 }
+
+/** จองจากเว็บแล้วส่ง LINE ไม่ผ่าน ลองใหม่ได้นานเท่านี้ ต้องสั้นกว่าอายุบันทึกการส่ง ไม่อย่างนั้นจะส่งซ้ำ */
+const NEW_BOOKING_WINDOW = 48 * 3_600_000;
+
+/** เว็บแจ้งตอนแนบสลิป จึงนับเวลาลองใหม่จากตอนนั้น */
+const bookedAt = (b: BookingView) => Math.max(b.createdAt, b.slipAt ?? 0);
 
 interface Message {
   key: string;
   text: string;
 }
 
-function holdMessages(t: TodayView, now: number): Message[] {
-  return t.waiting.flatMap((b) => {
-    // ลูกค้าเพิ่งกดจองบนเว็บและกำลังโอนอยู่ ที่บ้านยังไม่ต้องทำอะไร
-    if (b.holdExpiresAt === null || isFirstWebHold(b)) return [];
-    const left = b.holdExpiresAt - now;
-    if (left > 30 * 60_000) return [];
-    return {
-      key: `hold:${b.id}:${b.holdExpiresAt}`,
-      text: `ใกล้หมดเวลาโอน: ${b.guestName} มัดจำ ${baht(b.deposit)} เหลือ ${Math.ceil(left / 60_000)} นาที\nถ้าโอนแล้วให้กดรับมัดจำ ไม่อย่างนั้นวันจะกลับมาว่าง`,
-    };
-  });
-}
-
-/** สลิปที่ลูกค้าแนบเองบนเว็บ ที่บ้านไม่ได้คุยกับลูกค้ามาก่อน จึงต้องบอกทันทีและตามถ้าลืม */
-function slipMessages(t: TodayView, now: number): Message[] {
-  const time = (at: number) =>
-    new Intl.DateTimeFormat('th-TH', { timeStyle: 'short', timeZone: TIME_ZONE }).format(at);
-  const about = (b: BookingView, at: number) =>
-    `${b.guestName} เข้าพัก ${shortDate(b.checkIn)} มัดจำ ${baht(b.deposit)} แนบเมื่อ ${time(at)}`;
-  const waiting = t.waiting.filter((b) => b.status === 'pending_review');
-  return [
-    ...t.slipBooked.flatMap((b) => {
-      if (b.source !== 'web' || b.status !== 'confirmed' || b.slipAt === null) return [];
-      return {
-        key: `slip:${b.id}:${b.slipAt}`,
-        text: `จองจากเว็บสำเร็จ: ${about(b, b.slipAt)}\nระบบยืนยันจาก QR สลิป ยังไม่รู้ว่าเงินเข้าจริง เทียบกับ LINE ธนาคาร แล้วกดเงินเข้าแล้ว หรือแจ้งปัญหาสลิป ในหลังบ้าน`,
-      };
-    }),
-    ...[...waiting, ...t.lateSlips].flatMap((b) => {
-      if (b.source !== 'web' || b.slipAt === null) return [];
-      const late = b.status === 'expired';
-      return {
-        key: `slip:${b.id}:${b.slipAt}`,
-        text: late
-          ? `แนบสลิปช้า วันเดิมหลุดไปแล้ว: ${about(b, b.slipAt)}\nถ้าเงินเข้าจริง โทรหาลูกค้าเพื่อย้ายวันหรือคืนเงิน`
-          : `มีสลิปเข้า: ${about(b, b.slipAt)}\nเทียบกับเงินเข้าใน LINE ธนาคาร แล้วกดรับมัดจำในหลังบ้าน`,
-      };
-    }),
-    ...waiting
-      .filter((b) => reviewOverdue(b, now))
-      .map((b) => ({
-        key: `review:${b.id}:${b.slipAt}`,
-        text: `สลิปค้างตรวจเกิน 24 ชม.: ${b.guestName} เข้าพัก ${shortDate(b.checkIn)}`,
-      })),
-    ...(t.webFull
-      ? [
-          {
-            key: `webfull:${t.date}`,
-            text: 'การจองบนเว็บที่ยังไม่จบเต็มเพดานแล้ว เว็บหยุดรับจองจนกว่าจะตรวจสลิปที่ค้างอยู่',
-          },
-        ]
-      : []),
-  ];
+/** รายการที่ยังไม่ยกเลิกและยังไม่หมดเวลา ตามเงื่อนไขที่ให้ */
+async function openBookings(db: Db, now: number, today: string) {
+  const [rows, settings] = await Promise.all([
+    selectBookings(db)
+      .where(
+        and(
+          not(inArray(bookings.status, ['cancelled', 'expired'])),
+          or(
+            gte(bookings.createdAt, now - NEW_BOOKING_WINDOW),
+            gte(bookings.slipAt, now - NEW_BOOKING_WINDOW),
+            eq(bookings.checkIn, today),
+          ),
+        ),
+      )
+      .orderBy(bookings.createdAt),
+    loadSettings(db),
+  ]);
+  return rows.map((b) => present(b, settings, now)).filter((b) => !b.erased);
 }
 
 /** งานตามเวลา เรียกทุกนาที */
 export async function runJobs(now: number) {
   const db = getDb();
   if (!lineReady()) return;
-  const settings = await loadSettings(db);
-  const ctx: Context = { db, user: 'system', now };
+  await expireHolds(db, now);
+  const today = todayInThailand(now);
+  const list = await openBookings(db, now, today);
+  const messages: Message[] = list
+    .filter(
+      (b) =>
+        // ที่บ้านลงเองรู้อยู่แล้ว ไม่ต้องแจ้ง รอข้อความเช้าวันเข้าพัก
+        b.source === 'web' &&
+        bookedAt(b) >= now - NEW_BOOKING_WINDOW &&
+        // ลูกค้ากดจองแต่ยังไม่แนบสลิป ยังไม่ใช่การจองที่ที่บ้านต้องรู้
+        b.status !== 'pending_deposit',
+    )
+    .map((b) => ({ key: `booked:${b.id}`, text: bookedText(b) }));
   const hour = hourInThailand(now);
-  const today = await getToday(ctx);
-  const messages: Message[] = [...slipMessages(today, now)];
-  const summary = settings.notifyMorning && hour >= 7 && hour < 11 && morningText(today, now);
-  if (summary) messages.push({ key: `morning:${today.date}`, text: summary });
-  if (settings.notifyHold) messages.push(...holdMessages(today, now));
-  if (settings.notifyEvening && hour >= 18 && hour < 22) {
-    const range = { from: today.date, to: addDays(today.date, EVENING_NIGHTS - 1) };
-    const { nights } = await adminCalendar(ctx, range);
-    messages.push({ key: `evening:${today.date}`, text: eveningText(today.date, nights) });
-  }
-  // สรุปเช้าส่งไม่ผ่าน เตือนใกล้หมดเวลาต้องยังไปถึง
+  const arriving = list.filter(
+    (b) =>
+      b.checkIn === today &&
+      ['pending_deposit', 'pending_review', 'confirmed', 'checked_in'].includes(b.status),
+  );
+  if (hour >= 6 && hour < 11 && arriving.length > 0)
+    messages.push({ key: `arrive:${today}`, text: arrivalText(today, arriving) });
+  // ข้อความหนึ่งส่งไม่ผ่าน ข้อความอื่นต้องยังไปถึง
   await tryEach(messages, ({ key, text }) => sendOnce(db, key, now, text));
 }
 

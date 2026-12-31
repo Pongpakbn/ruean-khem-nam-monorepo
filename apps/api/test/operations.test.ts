@@ -749,96 +749,88 @@ describe('วันนี้และ LINE', () => {
     expect(later.overdue).toHaveLength(2);
   });
 
-  test('LINE: สรุปเช้าส่งครั้งเดียวต่อวัน ไม่มีเบอร์ลูกค้า ส่งไม่สำเร็จลองใหม่', async () => {
-    await confirmed();
-    at('2027-01-20T07:05:00+07:00');
-    await runJobs(Date.now());
-    expect(line.sent).toEqual([]);
+  const useLine = (to = 'U1') => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
-    vi.stubEnv('LINE_TO', 'U1, U2');
+    vi.stubEnv('LINE_TO', to);
+  };
+  const tick = (iso?: string) => {
+    if (iso) at(iso);
+    return runJobs(Date.now());
+  };
+  const texts = () => line.sent.map((s) => s.text);
+
+  test('LINE: ที่บ้านลงจองเองไม่แจ้ง รอเช้าวันเข้าพัก', async () => {
+    useLine();
+    await book();
+    await confirmed({ checkIn: '2027-01-21', checkOut: '2027-01-22' });
+    await tick();
+    expect(line.sent).toEqual([]);
+  });
+
+  test('LINE: ส่งไม่ผ่านลองใหม่ คนที่ได้แล้วไม่ได้ซ้ำ', async () => {
+    await confirmed();
+    useLine('BAD, U2');
     line.status = 500;
-    await expect(runJobs(Date.now())).rejects.toThrow('LINE');
+    await expect(tick('2027-01-20T06:00:00+07:00')).rejects.toThrow('LINE');
     line.status = 200;
-    await Promise.all([runJobs(Date.now()), runJobs(Date.now())]);
-    expect(line.sent.map((s) => s.to)).toEqual(['U1', 'U2']);
-    expect(line.sent[0]).toMatchObject({ auth: 'Bearer token' });
-    expect(line.sent[0]?.text).toContain('เข้าวันนี้: ลูกค้า ก บ้านพัก เก็บ 500 บาท');
-    expect(line.sent[0]?.text).not.toMatch(/08\d/);
-    await ok('PATCH', '/settings', { notifyMorning: false });
-    at('2027-01-21T07:05:00+07:00');
-    await runJobs(Date.now());
-    expect(line.sent).toHaveLength(2);
-  });
-
-  test('LINE: ผู้รับคนหนึ่งส่งไม่ได้ คนอื่นได้ครบและไม่ได้ซ้ำ', async () => {
-    await confirmed();
-    at('2027-01-20T09:00:00+07:00');
-    await book({ checkIn: '2027-01-21', checkOut: '2027-01-22' });
-    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
-    vi.stubEnv('LINE_TO', 'BAD,U2');
     line.broken = 'BAD';
-    for (const minute of [35, 36, 37]) {
-      at(`2027-01-20T09:${minute}:00+07:00`);
-      await expect(runJobs(Date.now())).rejects.toThrow('LINE');
-    }
-    expect(line.sent.map((s) => s.to)).toEqual(['U2', 'U2']);
-    expect(line.sent.map((s) => s.text).join()).toMatch(/ใกล้หมดเวลาโอน/);
+    for (const minute of [1, 2])
+      await expect(tick(`2027-01-20T06:0${minute}:00+07:00`)).rejects.toThrow('LINE');
+    expect(line.sent.map((s) => s.to)).toEqual(['U2']);
     line.broken = '';
-    at('2027-01-20T09:38:00+07:00');
-    await runJobs(Date.now());
-    expect(line.sent.map((s) => s.to)).toEqual(['U2', 'U2', 'BAD', 'BAD']);
+    at('2027-01-20T06:03:00+07:00');
+    await Promise.all([tick(), tick()]);
+    expect(line.sent.map((s) => s.to)).toEqual(['U2', 'BAD']);
+    expect(line.sent[0]).toMatchObject({ auth: 'Bearer token' });
   });
 
-  test('LINE: เตือนใกล้หมดเวลาโอนครั้งเดียว และเงียบเมื่อรับมัดจำแล้ว', async () => {
-    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
-    vi.stubEnv('LINE_TO', 'U1');
-    const b = await book();
-    at('2027-01-10T14:29:00+07:00');
-    await runJobs(Date.now());
+  test('LINE: 6 โมงเช้าของวันที่มีแขก บอกเบอร์และยอดที่ต้องเก็บ วันละครั้ง', async () => {
+    await confirmed({ campGuests: 3, adults: 4, children: 1 });
+    useLine();
+    await tick('2027-01-20T05:59:00+07:00');
     expect(line.sent).toEqual([]);
-    at('2027-01-10T14:31:00+07:00');
-    await runJobs(Date.now());
-    await runJobs(Date.now());
+    await tick('2027-01-20T06:00:00+07:00');
+    await tick('2027-01-20T06:01:00+07:00');
     expect(line.sent).toHaveLength(1);
-    expect(line.sent[0]?.text).toContain('เหลือ 29 นาที');
-    await mustAct(await mustAct(b, 'extend_hold'), 'receive_deposit');
-    await runJobs(Date.parse('2027-01-10T17:20:00+07:00'));
-    expect(line.sent).toHaveLength(1);
-  });
-
-  test('LINE: สรุปเช้าเตือนรายการที่เลยเวลาโอน จนกว่าจะเช็กเงิน', async () => {
-    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
-    vi.stubEnv('LINE_TO', 'U1');
-    const { id } = await book();
-    at('2027-01-11T07:05:00+07:00');
-    await runJobs(Date.now());
-    expect(line.sent).toHaveLength(1);
-    expect(line.sent[0]?.text).toContain('เลยเวลาโอน เช็กว่าเงินเข้าหรือยัง: ลูกค้า ก มัดจำ 500 บาท');
-    await mustAct(await ok('GET', `/bookings/${id}`), 'no_transfer');
-    at('2027-01-12T07:05:00+07:00');
-    await runJobs(Date.now());
+    expect(String(texts()[0]).split('\n')).toEqual([
+      'แขกเข้าพักวันนี้ พ. 20 ม.ค.',
+      '',
+      'ลูกค้า ก 0812345678',
+      'บ้านพัก + กางเต็นท์ 3 คน · 5 คน (ผู้ใหญ่ 4 เด็ก 1)',
+      'เก็บ 950 บาท',
+    ]);
+    await tick('2027-01-21T06:00:00+07:00');
     expect(line.sent).toHaveLength(1);
   });
 
-  test('LINE: สรุปเช้าเตือนสลิปที่ยังไม่ได้ตรวจทุกวัน จนกว่าจะตรวจ', async () => {
-    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
-    vi.stubEnv('LINE_TO', 'U1');
-    const { id } = await book();
-    await upload(`/bookings/${id}/slips`, JPG);
-    for (const day of [11, 12]) {
-      at(`2027-01-${day}T07:05:00+07:00`);
-      await runJobs(Date.now());
-    }
-    const summaries = line.sent.filter((s) => s.text.includes('สลิปรอตรวจ'));
-    expect(summaries).toHaveLength(2);
-    for (const { text } of summaries) expect(text).toContain('ลูกค้า ก มัดจำ 500 บาท');
-    // วันที่สองค้างเกิน 24 ชม. แล้ว มีข้อความตามแยกอีกหนึ่ง
-    expect(line.sent.filter((s) => s.text.includes('ค้างตรวจเกิน 24 ชม.'))).toHaveLength(1);
-    expect(line.sent).toHaveLength(3);
-    await mustAct(await ok('GET', `/bookings/${id}`), 'receive_deposit');
-    at('2027-01-13T07:05:00+07:00');
-    await runJobs(Date.now());
-    expect(line.sent).toHaveLength(3);
+  test('LINE: เครื่องเพิ่งเปิดส่งได้ถึง 11 โมง', async () => {
+    await confirmed();
+    await confirmed({ checkIn: '2027-01-22', checkOut: '2027-01-23' });
+    useLine();
+    await tick('2027-01-20T11:00:00+07:00');
+    expect(line.sent).toEqual([]);
+    await tick('2027-01-22T10:59:00+07:00');
+    expect(line.sent).toHaveLength(1);
+  });
+
+  test('LINE: รายการยกเลิกหรือหมดเวลาไม่แจ้งเลย', async () => {
+    const cancelled = await confirmed();
+    await mustAct(cancelled, 'cancel', { by: 'guest', reason: 'ติดธุระ' });
+    await book({ checkIn: '2027-01-21', checkOut: '2027-01-22' });
+    useLine();
+    await tick('2027-01-11T12:00:00+07:00');
+    await tick('2027-01-20T07:00:00+07:00');
+    await tick('2027-01-21T07:00:00+07:00');
+    expect(line.sent).toEqual([]);
+  });
+
+  test('LINE: ใกล้หมดเวลาโอนและตอนเย็นไม่ส่งอะไร', async () => {
+    useLine();
+    await book();
+    await tick();
+    await tick('2027-01-10T14:31:00+07:00');
+    await tick('2027-01-10T18:00:00+07:00');
+    expect(line.sent).toEqual([]);
   });
 
   test('คนที่เข้าใช้ มาจากประวัติ ไม่รวมระบบ', async () => {

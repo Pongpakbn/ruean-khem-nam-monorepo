@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { readBarcodes } from 'zxing-wasm/reader';
 import { backupDaily } from '../src/daily-backup.ts';
 import { getDb } from '../src/db.ts';
-import { morningText, runJobs } from '../src/jobs.ts';
+import { runJobs } from '../src/jobs.ts';
 import { rclone } from '../src/rclone.ts';
 import { act, admin, book, guest, line, mustAct, unavailable, upload } from './client.ts';
 import { promptPayText, qrImage, slipImage, slipText } from './qr.ts';
@@ -282,7 +282,6 @@ describe('แนบสลิป', () => {
     at('2027-01-19T08:00:00+07:00');
     const today = (await admin('GET', '/today')).body;
     expect(today.slipBooked).toHaveLength(1);
-    expect(morningText(today, Date.now())).toContain('เช็กเงินเข้า (ด่วน): ลูกค้าเว็บ');
     at('2027-01-20T14:00:00+07:00');
     let b = await home(token);
     for (const [action, o] of [
@@ -693,34 +692,52 @@ describe('ไม่มีกุญแจกันบอต', () => {
 describe('แจ้งเตือน', () => {
   const tick = () => runJobs(Date.now());
   const texts = () => line.sent.map((m) => m.text);
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
     vi.stubEnv('LINE_TO', 'U1');
-    await setSettings({ notifyMorning: false, notifyEvening: false });
   });
 
-  test('กดจองเฉย ๆ ไม่เตือน มีสลิปเข้าบอกครั้งเดียว ค้างเกิน 24 ชม. เตือนอีกครั้ง', async () => {
+  test('กดจองเฉย ๆ ไม่แจ้ง แนบสลิปแล้วแจ้งครั้งเดียว แม้ให้แนบใหม่', async () => {
     const token = await reserve();
     await tick();
     expect(texts()).toEqual([]);
     await attach(token, JPG);
-    await attach(token, JPG);
     await tick();
     await tick();
     expect(texts()).toHaveLength(1);
-    expect(texts()[0]).toContain('มีสลิปเข้า: ลูกค้าเว็บ');
-    expect(texts()[0]).toContain('500 บาท');
-    expect(texts()[0]).not.toContain('0811111111');
+    expect(String(texts()[0]).split('\n')).toEqual([
+      'จองใหม่จากเว็บ',
+      'ลูกค้าเว็บ 0811111111',
+      'บ้านพัก · ผู้ใหญ่ 2 คน',
+      'เข้าพัก พ. 20 ม.ค. (1 คืน)',
+      'มัดจำ 500 บาท มีสลิปแล้ว',
+      'เทียบกับเงินเข้าใน LINE ธนาคาร แล้วกดรับมัดจำในหลังบ้าน',
+    ]);
+    // ค้างตรวจเกิน 24 ชม. ไม่ตามใน LINE แล้ว ดูจากแดชบอร์ด
     at('2027-01-11T12:00:00+07:00');
     await tick();
-    await tick();
-    expect(texts()).toHaveLength(2);
-    expect(texts()[1]).toContain('ค้างตรวจเกิน 24 ชม.');
-    // ให้แนบใหม่ เป็นสลิปรอบใหม่ที่ต้องบอกอีก
     await mustAct(await home(token), 'reject_slip');
     await attach(token, JPG);
     await tick();
-    expect(texts()).toHaveLength(3);
+    expect(texts()).toHaveLength(1);
+  });
+
+  test('ที่บ้านต่อเวลาจนแนบสลิปหลังจองเกิน 48 ชม. ยังแจ้ง', async () => {
+    const token = await reserve();
+    for (let hour = 0; hour < 50; hour += 2) {
+      at(new Date(Date.parse('2027-01-10T12:00:00+07:00') + hour * 3_600_000).toISOString());
+      await mustAct(await home(token), 'extend_hold');
+    }
+    await attach(token, JPG);
+    await tick();
+    expect(texts()).toHaveLength(1);
+  });
+
+  test('ระบบยืนยันจาก QR สลิป บอกให้เช็กเงินเข้า', async () => {
+    await attach(await reserve(), await slipImage('REF0000000000001'));
+    await tick();
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toContain('ยังไม่รู้ว่าเงินเข้าจริง');
   });
 
   test('LINE ล่ม จองและแนบสลิปได้ ขึ้นเตือนในแดชบอร์ด กลับมาแล้วส่งให้เอง', async () => {
@@ -737,41 +754,20 @@ describe('แจ้งเตือน', () => {
     expect(await problems()).toEqual([]);
   });
 
-  test('แนบช้าและวันไม่ว่าง กับเต็มเพดาน เตือนทาง LINE', async () => {
+  test('ต่อ LINE ทีหลัง ไม่ส่งการจองเก่าเกิน 48 ชม.', async () => {
+    await attach(await reserve(), JPG);
+    at('2027-01-12T12:01:00+07:00');
+    await tick();
+    expect(texts()).toEqual([]);
+  });
+
+  test('แนบช้าและวันไม่ว่าง ไม่แจ้งทาง LINE', async () => {
     const token = await reserve();
     at('2027-01-10T12:16:00+07:00');
     await book({ phone: '0899999999' });
     await attach(token, JPG);
     await tick();
-    expect(texts()).toHaveLength(1);
-    expect(texts()[0]).toContain('วันเดิมหลุดไปแล้ว');
-    await setSettings({ webOpenMax: 1 });
-    await reserve({ checkIn: '2027-02-01', checkOut: '2027-02-02' });
-    await tick();
-    await tick();
-    expect(texts()).toHaveLength(2);
-    expect(texts()[1]).toContain('เต็มเพดาน');
-  });
-
-  test('ทุกเย็นส่งคืนที่จองและคืนที่ปิด 14 วัน ครั้งเดียว ไม่มีเบอร์ลูกค้า', async () => {
-    await setSettings({ notifyEvening: true });
-    await reserve({ checkIn: '2027-01-12', checkOut: '2027-01-14', total: 2000 });
-    await admin('POST', '/closures', { from: '2027-01-15', to: '2027-01-15', reason: 'ซ่อม' });
-    await tick();
     expect(texts()).toEqual([]);
-    at('2027-01-10T12:10:00+07:00');
-    const b = (await admin('GET', '/bookings')).body[0];
-    await mustAct(b, 'waive_deposit');
-    at('2027-01-10T18:00:00+07:00');
-    await tick();
-    await tick();
-    expect(texts()).toHaveLength(1);
-    const rows = String(texts()[0]).split('\n');
-    expect(rows).toHaveLength(15);
-    expect(rows.filter((r) => r.endsWith('ลูกค้าเว็บ'))).toHaveLength(2);
-    expect(rows.filter((r) => r.endsWith('ปิด ซ่อม'))).toHaveLength(1);
-    expect(rows.filter((r) => r.endsWith('ว่าง'))).toHaveLength(11);
-    expect(texts()[0]).not.toContain('0811111111');
   });
 });
 
@@ -858,7 +854,7 @@ describe('สำรองทุกวัน', () => {
     ]);
   });
 
-  test('สำรองไม่ได้ เตือนใน LINE ครั้งเดียวและในแดชบอร์ด แล้วลองใหม่จนสำเร็จ', async () => {
+  test('สำรองไม่ได้ เตือนในแดชบอร์ดอย่างเดียว แล้วลองใหม่จนสำเร็จ', async () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'token');
     vi.stubEnv('LINE_TO', 'U1');
     const file = join(folder, 'file');
@@ -866,7 +862,7 @@ describe('สำรองทุกวัน', () => {
     vi.stubEnv('BACKUP_DIR', file);
     await expect(run()).rejects.toThrow();
     await expect(run()).rejects.toThrow();
-    expect(line.sent).toHaveLength(1);
+    expect(line.sent).toEqual([]);
     expect((await admin('GET', '/today')).body.problems).toMatchObject([{ key: 'backup' }]);
     vi.stubEnv('BACKUP_DIR', folder);
     await run();

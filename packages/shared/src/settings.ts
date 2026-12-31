@@ -36,11 +36,6 @@ export const settingsSchema = z.strictObject({
     .string()
     .transform((v) => v.replace(/[\s-]/g, ''))
     .pipe(z.string().regex(/^(0\d{9}|\d{13})?$/, 'พร้อมเพย์ใส่เบอร์มือถือ 10 หลักหรือเลข 13 หลัก')),
-  /** แจ้งเตือนทาง LINE */
-  notifyMorning: z.boolean(),
-  notifyHold: z.boolean(),
-  /** ส่งรายการจองล่วงหน้าทุกเย็น ไว้ดูวันว่างตอนเน็ตที่บ้านดับ */
-  notifyEvening: z.boolean(),
   /** ลูกค้าจองเองบนเว็บได้ */
   webBooking: z.boolean(),
   /** รายการจากเว็บที่ยังรอโอนหรือรอตรวจ มีได้พร้อมกันกี่รายการ กันคนป่วนจองจนเต็มปฏิทิน */
@@ -77,9 +72,6 @@ export const DEFAULT_SETTINGS: Settings = {
   bankAccountName: '',
   bankAccountNumber: '',
   promptPayId: '',
-  notifyMorning: true,
-  notifyHold: true,
-  notifyEvening: true,
   webBooking: false,
   webOpenMax: 5,
   // ข้อความและช่องทางติดต่อจาก landing page เดิม แก้ได้ในหน้าตั้งค่า

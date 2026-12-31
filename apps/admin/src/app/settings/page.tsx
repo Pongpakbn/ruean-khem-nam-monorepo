@@ -432,15 +432,9 @@ function WebBooking({ settings }: { settings: Settings }) {
   );
 }
 
-function Line({ settings }: { settings: Settings }) {
+function Line() {
   const line = useLine();
   const test = useTestLine();
-  const save = useSaveSettings();
-  const set = (o: Partial<Settings>) =>
-    save.mutate(o, {
-      onSuccess: () => done('บันทึกแล้ว'),
-      onError: failed,
-    });
   return (
     <Panel
       icon={<SendIcon />}
@@ -469,7 +463,7 @@ function Line({ settings }: { settings: Settings }) {
           tone={line.data.ready ? 'success' : 'info'}
           title={line.data.ready ? 'ต่อ LINE แล้ว' : 'ยังไม่ได้ต่อ LINE'}
         >
-          {!line.data.ready && 'ใส่รหัสของ LINE ในไฟล์ .env ตามวิธีใน README ตัวเลือกข้างล่างตั้งไว้ก่อนได้'}
+          {!line.data.ready && 'ใส่รหัสของ LINE ในไฟล์ .env ตามวิธีใน README'}
         </Alert>
       )}
       {line.data?.quota && (
@@ -477,24 +471,9 @@ function Line({ settings }: { settings: Settings }) {
           เดือนนี้ส่งไปแล้ว {line.data.quota.used} จาก {line.data.quota.limit} ข้อความ นับแยกตามจำนวนคนรับ
         </Muted>
       )}
-      <Switch
-        label={SETTING_LABEL.notifyMorning}
-        description="ใครเข้า ใครออก เก็บเงินเท่าไร และสลิปที่รอตรวจ"
-        checked={settings.notifyMorning}
-        onCheckedChange={(notifyMorning) => set({ notifyMorning })}
-      />
-      <Switch
-        label={SETTING_LABEL.notifyHold}
-        description="ก่อนวันกลับมาว่าง 30 นาที"
-        checked={settings.notifyHold}
-        onCheckedChange={(notifyHold) => set({ notifyHold })}
-      />
-      <Switch
-        label={SETTING_LABEL.notifyEvening}
-        description="คืนไหนว่าง คืนไหนมีคนจอง ไว้รับสายตอนเน็ตหรือไฟที่บ้านดับ"
-        checked={settings.notifyEvening}
-        onCheckedChange={(notifyEvening) => set({ notifyEvening })}
-      />
+      <Muted>
+        ส่งเมื่อมีการจองจากเว็บ และ 6 โมงเช้าของวันที่มีแขกเข้าพัก มีชื่อและเบอร์ของแขก เรื่องอื่นดูในแดชบอร์ด
+      </Muted>
     </Panel>
   );
 }
@@ -630,7 +609,7 @@ const TABS: { id: string; label: string; content: (settings: Settings) => ReactN
       <>
         <Section settings={s} section={SECTIONS.bank} />
         <BankPreview settings={s} />
-        <Line settings={s} />
+        <Line />
       </>
     ),
   },
