@@ -1,3 +1,4 @@
+import { shortDate } from '@rkn/shared';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getDb } from '../src/db.ts';
@@ -793,7 +794,7 @@ describe('วันนี้และ LINE', () => {
     await tick('2027-01-20T06:01:00+07:00');
     expect(line.sent).toHaveLength(1);
     expect(String(texts()[0]).split('\n')).toEqual([
-      'แขกเข้าพักวันนี้ พ. 20 ม.ค.',
+      `แขกเข้าพักวันนี้ ${shortDate('2027-01-20')}`,
       '',
       'ลูกค้า ก 0812345678',
       'บ้านพัก + กางเต็นท์ 3 คน · 5 คน (ผู้ใหญ่ 4 เด็ก 1)',

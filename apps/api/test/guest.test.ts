@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type GuestBooking, promptPayText as paymentText } from '@rkn/shared';
+import { type GuestBooking, promptPayText as paymentText, shortDate } from '@rkn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { readBarcodes } from 'zxing-wasm/reader';
 import { backupDaily } from '../src/daily-backup.ts';
@@ -709,7 +709,7 @@ describe('แจ้งเตือน', () => {
       'จองใหม่จากเว็บ',
       'ลูกค้าเว็บ 0811111111',
       'บ้านพัก · ผู้ใหญ่ 2 คน',
-      'เข้าพัก พ. 20 ม.ค. (1 คืน)',
+      `เข้าพัก ${shortDate('2027-01-20')} (1 คืน)`,
       'มัดจำ 500 บาท มีสลิปแล้ว',
       'เทียบกับเงินเข้าใน LINE ธนาคาร แล้วกดรับมัดจำในหลังบ้าน',
     ]);
