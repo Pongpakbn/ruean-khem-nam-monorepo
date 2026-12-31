@@ -10,7 +10,6 @@ import type { Db } from './db.ts';
 import { sendErasedList } from './erased-list.ts';
 import { reportHealth } from './health.ts';
 import { AppError } from './http.ts';
-import { lineReady, sendOnce } from './line.ts';
 import { rclone } from './rclone.ts';
 
 const PREFIX = 'daily';
@@ -83,13 +82,6 @@ export async function backupDaily(db: Db, now: number) {
     await reportHealth(db, 'backup', now);
   } catch (error) {
     await reportHealth(db, 'backup', now, error);
-    if (lineReady())
-      await sendOnce(
-        db,
-        `backup:${today}`,
-        now,
-        'สำรองข้อมูลวันนี้ไม่สำเร็จ ระบบจะลองใหม่ทุกชั่วโมง ถ้ายังขึ้นเตือนในแดชบอร์ดพรุ่งนี้ให้ตามคนดูแลระบบ',
-      );
     throw error;
   }
 }
